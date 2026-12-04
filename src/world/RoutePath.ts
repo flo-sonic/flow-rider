@@ -96,15 +96,19 @@ export class RoutePath {
     )
   }
 
-  /** The path resampled every `stepM` metres, as route points (for building the road). */
-  densify(stepM: number): RoutePoint[] {
+  /**
+   * The path resampled every `stepM` metres, as route points (for building the road).
+   * `extendM` continues it straight before the start and past the finish, so the chase
+   * camera never looks at bare ground where the road would begin or end.
+   */
+  densify(stepM: number, extendM = 0): RoutePoint[] {
     const out: RoutePoint[] = []
     const pos = new THREE.Vector3()
     const tan = new THREE.Vector3()
-    const steps = Math.ceil(this.length / stepM)
+    const steps = Math.ceil((this.length + 2 * extendM) / stepM)
     let j = 0
     for (let k = 0; k <= steps; k++) {
-      const dist = Math.min(this.length, k * stepM)
+      const dist = Math.min(this.length + extendM, k * stepM - extendM)
       while (j < this.points.length - 2 && this.points[j + 1].distanceFromStartM <= dist) j++
       this.sample(dist, pos, tan)
       out.push({ ...this.points[j], distanceFromStartM: dist, x: pos.x, elevationM: pos.y, z: -pos.z })

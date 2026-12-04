@@ -15,6 +15,7 @@ const RIDER_LANE_OFFSET = 1.4 // keep right
 const ROAD_VISIBLE_RADIUS = 600 // road chunk centres; terrain streams to 700 m
 const ROAD_STEP_M = 2.5 // road mesh resolution along the smooth path
 const TERRAIN_STEP_M = 5 // resolution of the path the terrain is shaped around
+const ROAD_EXTEND_M = 100 // road continues this far before the start and past the finish
 const CURVATURE_WINDOW_M = 3 // heading difference over ±3 m gives the curvature for the lean
 const MAX_LEAN = 0.6 // rad (~35°)
 const LEAN_TAU_S = 0.3 // lean follows the corner with this time constant
@@ -41,6 +42,7 @@ export class WorldScene {
   private camOffset = new THREE.Vector3() // camera position relative to the rider (smoothed)
   private camTarget = new THREE.Vector3() // look-at point relative to the rider (smoothed)
   private camReady = false
+  private lastDistanceM = 0
   private pos = new THREE.Vector3()
   private tan = new THREE.Vector3()
   private terrain: TerrainMesh | null = null
@@ -85,12 +87,13 @@ export class WorldScene {
     this.points = smoothRoutePoints(points)
     this.path = new RoutePath(this.points)
     this.camReady = false
+    this.lastDistanceM = 0
     this.lean = 0
     // Terrain follows the smooth path itself (not the 10 m chords), so it stays under the road.
-    const field = new TerrainField(this.path.densify(TERRAIN_STEP_M))
+    const field = new TerrainField(this.path.densify(TERRAIN_STEP_M, ROAD_EXTEND_M))
     this.terrain = new TerrainMesh(field)
     this.scenery = new ScenerySpawner(this.points, field)
-    this.road = buildRoadMesh(this.path.densify(ROAD_STEP_M))
+    this.road = buildRoadMesh(this.path.densify(ROAD_STEP_M, ROAD_EXTEND_M))
     this.world.add(this.terrain.group, this.road, this.scenery.group)
     // Build the tiles around the start up front so the first frame is complete.
     const start = this.points[0]
@@ -133,6 +136,9 @@ export class WorldScene {
     const d = frame.distanceM
     const dt = Math.min(dtMs / 1000, 0.1)
     const riderPos = this.lanePoint(d)
+    // Back at the bottom for the next lap: build the terrain there up front, as at the start.
+    if (d < this.lastDistanceM - 100) this.terrain?.update(riderPos.x, riderPos.z, 400)
+    this.lastDistanceM = d
     this.world.position.copy(riderPos).negate()
 
     // Face along the smooth path and lean into the corner: tan(lean) = v² · curvature / g.

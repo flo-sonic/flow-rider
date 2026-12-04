@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { WORKOUTS, averageFraction, positionAt, powerZone, totalDurationS } from '../../src/workout/workouts'
+import { WORKOUTS, averageFraction, positionAt, powerZone, rampTestFtp, totalDurationS } from '../../src/workout/workouts'
 
 const byId = (id: string) => WORKOUTS.find((w) => w.id === id)!
 
 describe('workouts', () => {
-  it('ships ten trainings, each warm-up → efforts → cool-down', () => {
-    expect(WORKOUTS).toHaveLength(10)
-    expect(new Set(WORKOUTS.map((w) => w.id)).size).toBe(10)
+  it('ships ten trainings and a ramp test, each warm-up → efforts → cool-down', () => {
+    expect(WORKOUTS).toHaveLength(11)
+    expect(new Set(WORKOUTS.map((w) => w.id)).size).toBe(11)
     for (const w of WORKOUTS) {
       expect(w.steps[0].kind).toBe('warmup')
       expect(w.steps.at(-1)!.kind).toBe('cooldown')
@@ -55,5 +55,22 @@ describe('workouts', () => {
 
   it('maps % FTP to Coggan zones', () => {
     expect([0.5, 0.6, 0.85, 0.95, 1.12, 1.4, 2].map(powerZone)).toEqual([1, 2, 3, 4, 5, 6, 7])
+  })
+
+  it('ramps the test by 6 % of FTP every minute after a 5-minute warm-up', () => {
+    const w = byId('ramp-test')
+    expect(w.test).toBe('ramp')
+    const ramp = w.steps.filter((s) => s.kind === 'work')
+    expect(ramp.every((s) => s.durationS === 60 && s.from === s.to)).toBe(true)
+    expect(ramp[0].from).toBeCloseTo(0.6)
+    expect(ramp[1].from - ramp[0].from).toBeCloseTo(0.06)
+    expect(positionAt(w, 5 * 60)!.step.label).toBe('Ramp · step 1')
+  })
+
+  it('takes 75 % of the best minute as the ramp-test FTP', () => {
+    // 2 min easy, then a minute at 300 W, then a fading 30 s
+    const power = [...Array(120).fill(100), ...Array(60).fill(300), ...Array(30).fill(150)]
+    expect(rampTestFtp(power)).toEqual({ bestMinuteW: 300, ftpW: 225 })
+    expect(rampTestFtp(Array(59).fill(300))).toBeNull()
   })
 })

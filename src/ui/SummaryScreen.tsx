@@ -14,6 +14,8 @@ import {
 import { StravaStore } from '../strava/StravaStore'
 import { WorkoutStore } from '../workout/WorkoutStore'
 import { trainingResult } from '../workout/result'
+import { rampTestFtp } from '../workout/workouts'
+import { HR_ZONES, timeInHrZones } from '../ride/zones'
 import TrainingResultTable, { trainingStatus } from './TrainingResultTable'
 import AppHeader from './AppHeader'
 import StravaUploadDialog from './StravaUploadDialog'
@@ -24,9 +26,16 @@ const CURVE_LABEL: Record<number, string> = { 1: '1s', 5: '5s', 10: '10s', 30: '
 export default function SummaryScreen() {
   const s = useMemo(() => summarize(metricsBuffer.samples), [])
   const training = useMemo(() => {
-    const workout = WorkoutStore.getState().workout
-    return workout && metricsBuffer.length ? trainingResult(workout, metricsBuffer.samples, SettingsStore.getState().ftpW) : null
+    const { workout, adjustments } = WorkoutStore.getState()
+    return workout && !workout.test && metricsBuffer.length
+      ? trainingResult(workout, metricsBuffer.samples, SettingsStore.getState().ftpW, adjustments)
+      : null
   }, [])
+  // undefined: not a ramp test; null: a ramp test too short to estimate FTP.
+  const rampTest = useMemo(
+    () => (WorkoutStore.getState().workout?.test === 'ramp' ? rampTestFtp(metricsBuffer.samples.map((x) => x.power)) : undefined),
+    [],
+  )
   const routeName = RouteStore((st) => st.name)
   const settings = SettingsStore()
   const u = settings.units
@@ -75,6 +84,16 @@ export default function SummaryScreen() {
           <Stat label="Cadence" value={s.avgCadence ? String(s.avgCadence) : '--'} unit="rpm" sub={s.maxCadence ? `max ${s.maxCadence}` : undefined} />
         </div>
 
+        {rampTest && <FtpResult bestMinuteW={rampTest.bestMinuteW} ftpW={rampTest.ftpW} isDemo={isDemo} />}
+        {rampTest === null && hasData && (
+          <section className="summary-card">
+            <div>
+              <h3>No FTP from this test</h3>
+              <p className="muted">The test needs at least a minute of riding to estimate your FTP. Ride the ramp until you can't hold the target.</p>
+            </div>
+          </section>
+        )}
+
         {training && (
           <section className="training-result">
             <h2>{training.name}</h2>
@@ -82,6 +101,8 @@ export default function SummaryScreen() {
             <TrainingResultTable result={training} />
           </section>
         )}
+
+        {settings.maxHrBpm > 0 && s.avgHeartRate > 0 && <HrZones samples={metricsBuffer.samples} maxHr={settings.maxHrBpm} />}
 
         <h2>Power curve</h2>
         <svg className="power-curve" viewBox="0 0 700 200" role="img" aria-label="Best average power by duration">
@@ -154,6 +175,50 @@ function StravaCard({ activityId, onUpload, onSaveFit }: { activityId: string | 
           </>
         )}
       </div>
+    </section>
+  )
+}
+
+/** Ramp test result, with the choice to use it as the new FTP. */
+function FtpResult({ bestMinuteW, ftpW, isDemo }: { bestMinuteW: number; ftpW: number; isDemo: boolean }) {
+  const current = SettingsStore((st) => st.ftpW)
+  const update = SettingsStore((st) => st.update)
+  const applied = current === ftpW
+  return (
+    <section className="summary-card ftp-result">
+      <div>
+        <h3>Your FTP: {ftpW} W</h3>
+        <p className="muted">
+          75 % of your best minute ({bestMinuteW} W). Your current FTP is {current} W.
+          {isDemo ? ' This was a demo ride with simulated power.' : ''}
+        </p>
+      </div>
+      <div className="summary-card-actions">
+        {applied ? (
+          <span className="training-done">FTP set to {ftpW} W</span>
+        ) : (
+          <button className="primary-button" onClick={() => { update({ ftpW }); toast(`FTP set to ${ftpW} W`) }}>Set FTP to {ftpW} W</button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** Share of the ride's heart-rate seconds in each zone. */
+function HrZones({ samples, maxHr }: { samples: { heartRate: number }[]; maxHr: number }) {
+  const secs = timeInHrZones(samples, maxHr)
+  const total = secs.reduce((a, b) => a + b, 0) || 1
+  return (
+    <section className="hr-zones">
+      <h2>Heart-rate zones</h2>
+      <p className="muted">Share of max heart rate ({maxHr} bpm).</p>
+      {HR_ZONES.map((z, i) => (
+        <div key={z.zone} className="hr-zone-row">
+          <span className="hr-zone-name">Z{z.zone} {z.name}</span>
+          <span className="hr-zone-bar"><span className={`hz${z.zone}`} style={{ width: `${(secs[i] / total) * 100}%` }} /></span>
+          <span className="hr-zone-time">{fmtDuration(secs[i])}</span>
+        </div>
+      ))}
     </section>
   )
 }

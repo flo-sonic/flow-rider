@@ -34,7 +34,9 @@ export const OP_START_RESUME = 0x07
 export const OP_SET_TARGET_RESISTANCE = 0x04
 export const OP_SET_TARGET_POWER = 0x05
 export const OP_SET_SIMULATION = 0x11
+export const OP_SPIN_DOWN = 0x13
 export const OP_RESPONSE = 0x80
+export const SPIN_DOWN_START = 0x01
 export const RESULT_SUCCESS = 0x01
 
 export const DEFAULT_CRR = 0.004
@@ -71,12 +73,37 @@ export function encodeTargetPower(watts: number): Uint8Array<ArrayBuffer> {
   return new Uint8Array(dv.buffer)
 }
 
-export interface ControlPointResponse { requestOp: number; result: number }
+export interface ControlPointResponse { requestOp: number; result: number; params: Uint8Array }
 
-/** Control Point indication: 0x80, request op code, result code (0x01 = success). */
+/** Control Point indication: 0x80, request op code, result code (0x01 = success), then op-specific parameters. */
 export function parseControlPointResponse(dv: DataView): ControlPointResponse | null {
   if (dv.byteLength < 3 || dv.getUint8(0) !== OP_RESPONSE) return null
-  return { requestOp: dv.getUint8(1), result: dv.getUint8(2) }
+  return {
+    requestOp: dv.getUint8(1),
+    result: dv.getUint8(2),
+    params: new Uint8Array(dv.buffer.slice(dv.byteOffset + 3, dv.byteOffset + dv.byteLength)),
+  }
+}
+
+/** Spin Down Control's response parameters: target speed range (uint16, 0.01 km/h each). */
+export function parseSpinDownTarget(params: Uint8Array): { lowKmh: number; highKmh: number } | null {
+  if (params.byteLength < 4) return null
+  const dv = new DataView(params.buffer, params.byteOffset, params.byteLength)
+  return { lowKmh: dv.getUint16(0, true) / 100, highKmh: dv.getUint16(2, true) / 100 }
+}
+
+// Fitness Machine Status (0x2ADA) notifications, op code 0x14 = Spin Down Status.
+export const FTMS_STATUS_SPIN_DOWN = 0x14
+export const SPIN_DOWN_STATUS = { requested: 0x01, success: 0x02, error: 0x03, stopPedaling: 0x04 } as const
+
+/** Spin Down Status from a Fitness Machine Status notification, or null for any other status. */
+export function parseSpinDownStatus(dv: DataView): number | null {
+  return dv.byteLength >= 2 && dv.getUint8(0) === FTMS_STATUS_SPIN_DOWN ? dv.getUint8(1) : null
+}
+
+/** Fitness Machine Feature (0x2ACC): uint32 machine features, uint32 target-setting features; bit 15 = spin down. */
+export function parseSpinDownSupported(dv: DataView): boolean | null {
+  return dv.byteLength >= 8 ? (dv.getUint32(4, true) & (1 << 15)) !== 0 : null
 }
 
 /**
@@ -84,7 +111,7 @@ export function parseControlPointResponse(dv: DataView): ControlPointResponse | 
  * indication. FTMS requires Request Control (0x00) before any other command.
  */
 export class FTMSController {
-  private pending: { op: number; resolve: (r: number) => void } | null = null
+  private pending: { op: number; resolve: (r: ControlPointResponse) => void } | null = null
   private queue: Promise<unknown> = Promise.resolve()
   private useResistanceFallback = false
   /** The trainer refused Set Target Power: ERG isn't available on it. */
@@ -95,7 +122,7 @@ export class FTMSController {
     cp.addEventListener('characteristicvaluechanged', () => {
       const res = cp.value && parseControlPointResponse(cp.value)
       if (res && this.pending && res.requestOp === this.pending.op) {
-        this.pending.resolve(res.result)
+        this.pending.resolve(res)
         this.pending = null
       }
     })
@@ -137,9 +164,25 @@ export class FTMSController {
     return !this.ergUnsupported
   }
 
-  private send(bytes: Uint8Array<ArrayBuffer>): Promise<number> {
+  /**
+   * Spin-down calibration: takes control and asks the trainer to start one. Resolves with the
+   * speed range to reach, or null when the trainer refuses. Progress then arrives as Fitness
+   * Machine Status notifications (parseSpinDownStatus).
+   */
+  async startSpinDown(): Promise<{ lowKmh: number; highKmh: number } | null> {
+    await this.startSession()
+    const res = await this.request(new Uint8Array([OP_SPIN_DOWN, SPIN_DOWN_START]))
+    if (res.result !== RESULT_SUCCESS) return null
+    return parseSpinDownTarget(res.params) ?? { lowKmh: 0, highKmh: 0 }
+  }
+
+  private async send(bytes: Uint8Array<ArrayBuffer>): Promise<number> {
+    return (await this.request(bytes)).result
+  }
+
+  private request(bytes: Uint8Array<ArrayBuffer>): Promise<ControlPointResponse> {
     const run = () =>
-      new Promise<number>((resolve, reject) => {
+      new Promise<ControlPointResponse>((resolve, reject) => {
         const timeout = setTimeout(() => {
           this.pending = null
           reject(new Error(`FTMS op 0x${bytes[0].toString(16)} timed out`))

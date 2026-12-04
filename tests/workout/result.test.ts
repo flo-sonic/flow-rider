@@ -47,4 +47,17 @@ describe('trainingResult', () => {
     const w: Workout = byId('sprints-6x15')
     expect(trainingResult(w, ride(120, () => 100), 250).efforts).toEqual([])
   })
+
+  it('follows skipped steps and intensity changes', () => {
+    const w = byId('threshold-2x20') // 10 warm-up, 20 on, 5 off, 20 on, 5 cool-down
+    // Skip the warm-up after 60 s; from 300 s on, ride at 90 %.
+    const adjustments = [{ atS: 60, skipS: 540 }, { atS: 300, intensity: 0.9 }]
+    const r = trainingResult(w, ride(1200, () => 220), 250, adjustments)
+    // Interval 1 runs from moving second 60 to 1260: 240 s at 238 W, then 900 s at 214 W.
+    expect(r.efforts).toEqual([
+      { label: 'Interval 1 of 2', durationS: 1140, targetW: Math.round((240 * 238 + 900 * 214) / 1140), avgPower: 220, avgHeartRate: 140 },
+    ])
+    expect(r.completed).toBe(false)
+    expect(trainingResult(w, ride(totalDurationS(w) - 540, () => 220), 250, [{ atS: 0, skipS: 540 }]).completed).toBe(true)
+  })
 })

@@ -6,6 +6,7 @@ import { getActiveSource } from '../sensors/activeSource'
 import {
   SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, fmtSpeed, speedUnit,
 } from '../settings/SettingsStore'
+import { hrZone } from '../ride/zones'
 import { WorkoutStore } from '../workout/WorkoutStore'
 import { positionAt, powerZone, totalDurationS, watts } from '../workout/workouts'
 import ElevationProfile from './ElevationProfile'
@@ -21,14 +22,15 @@ function ElapsedTime() {
 
 function RouteProgress() {
   const name = RouteStore((s) => s.name)
+  const lap = RouteStore((s) => s.lap)
   const units = SettingsStore((s) => s.units)
   const remaining = RouteStore((s) =>
     s.points.length ? Math.round(fmtDistance(s.points[s.points.length - 1].distanceFromStartM - s.currentDistanceM, units) * 100) / 100 : 0,
   )
   return (
     <div className="hud-top-item center">
-      <span className="hud-label">{name}</span>
-      <span className="hud-value">{remaining.toFixed(2)} <small>{distanceUnit(units)} to go</small></span>
+      <span className="hud-label">{lap > 0 ? `${name} · Lap ${lap + 1}` : name}</span>
+      <span className="hud-value">{remaining.toFixed(2)} <small>{distanceUnit(units)} to the top</small></span>
     </div>
   )
 }
@@ -44,14 +46,24 @@ function PowerPanel() {
   const power3s = RideStore((s) => Math.round(s.power3s))
   const cadence = RideStore((s) => Math.round(s.cadence))
   const hr = RideStore((s) => Math.round(s.heartRate))
+  const massKg = SettingsStore((s) => s.riderMassKg)
+  const maxHr = SettingsStore((s) => s.maxHrBpm)
+  const zone = hrZone(hr, maxHr)
   const src = getActiveSource()
   const interactive = src instanceof MockSensorSource && src.behaviour === 'interactive'
   return (
     <div className="hud-panel left">
       <div className="hud-big">{power}<small>W</small></div>
       <div className="hud-row"><span className="hud-label">3s avg</span><b>{power3s} W</b></div>
+      <div className="hud-row"><span className="hud-label">W/kg</span><b>{(power3s / massKg).toFixed(1)}</b></div>
       <div className="hud-row"><span className="hud-label">Cadence</span><b className={cadence ? '' : 'na'}>{cadence} rpm</b></div>
-      <div className="hud-row"><span className="hud-label">Heart rate</span><b className={hr ? 'hr' : 'na'}>{hr ? `${hr} bpm` : '-- bpm'}</b></div>
+      <div className="hud-row">
+        <span className="hud-label">Heart rate</span>
+        <b className={hr ? 'hr' : 'na'}>
+          {hr ? `${hr} bpm` : '-- bpm'}
+          {zone && <span className={`hr-zone hz${zone}`}>Z{zone}</span>}
+        </b>
+      </div>
       {interactive && <div className="hud-hint">↑ / ↓ power · Shift ×5</div>}
     </div>
   )
@@ -99,8 +111,10 @@ function MiniProfile() {
 /** Current training step: target, countdown, how close the rider is, what comes next. */
 function WorkoutPanel() {
   const workout = WorkoutStore((s) => s.workout)
+  const intensity = WorkoutStore((s) => s.intensity)
   const ftpW = SettingsStore((s) => s.ftpW)
-  const elapsed = RideStore((s) => Math.floor(s.elapsedS))
+  // The training's clock: moving time plus skipped steps.
+  const elapsed = RideStore((s) => Math.floor(s.elapsedS)) + Math.floor(WorkoutStore((s) => s.skippedS))
   const power3s = RideStore((s) => Math.round(s.power3s))
   const erg = WorkoutStore((s) => s.ergActive)
   if (!workout) return null
@@ -110,11 +124,11 @@ function WorkoutPanel() {
       <div className="hud-workout done">
         <span className="hud-label">{workout.name}</span>
         <strong>Training complete</strong>
-        <span className="wk-next">Ride on to the finish, or end the ride.</span>
+        <span className="wk-next">Ride on freely, or end the ride.</span>
       </div>
     )
   }
-  const target = watts(pos.target, ftpW)
+  const target = watts(pos.target * intensity, ftpW)
   const ratio = target ? power3s / target : 1
   const fit = ratio < 0.95 ? 'low' : ratio > 1.05 ? 'high' : 'ok'
   return (
@@ -124,8 +138,10 @@ function WorkoutPanel() {
         <span className={`wk-mode ${erg ? 'erg' : ''}`} title={erg ? 'The trainer holds the target power' : 'Riding the road gradient'}>
           {erg ? 'ERG' : 'Road'}
         </span>
+        {intensity !== 1 && <span className="wk-intensity" title="All targets are scaled by this (− / + to change)">{Math.round(intensity * 100)} %</span>}
         <span className="wk-time">{fmtDuration(Math.ceil(pos.remainingS))}</span>
       </div>
+      {workout.test && pos.step.kind !== 'cooldown' && <span className="wk-next">Hold the target as long as you can. When you can't, press End test (N).</span>}
       <div className="wk-target">
         <b className={`zone-text z${powerZone(pos.target)}`}>{target}</b><small>W target</small>
         <span className={`wk-actual ${fit}`}>{power3s} W</span>
@@ -133,7 +149,7 @@ function WorkoutPanel() {
       <WorkoutChart workout={workout} width={420} height={40} atS={elapsed} className="wk-chart" />
       <div className="wk-foot">
         <span className="wk-next">
-          {pos.next ? `Next: ${pos.next.label} · ${fmtDuration(pos.next.durationS)} @ ${watts(pos.next.from, ftpW)} W` : 'Last step'}
+          {pos.next ? `Next: ${pos.next.label} · ${fmtDuration(pos.next.durationS)} @ ${watts(pos.next.from * intensity, ftpW)} W` : 'Last step'}
         </span>
         <span className="wk-next">{fmtDuration(Math.max(0, totalDurationS(workout) - elapsed))} left</span>
       </div>

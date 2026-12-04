@@ -1,9 +1,13 @@
 import * as BLE from '../ble/BLEManager'
 import { CadenceCalculator } from '../ble/parsers/cadence'
-import { FTMSController, parseIndoorBikeData } from '../ble/parsers/ftms'
+import {
+  FTMSController, SPIN_DOWN_STATUS, parseIndoorBikeData, parseSpinDownStatus, parseSpinDownSupported,
+} from '../ble/parsers/ftms'
 import { parseHeartRate } from '../ble/parsers/heartrate'
 import { parseCyclingPower } from '../ble/parsers/power'
+import { logEvent } from '../support/diagnostics'
 import { toast } from '../ui/toast'
+import { CalibrationStore, calibrating } from './CalibrationStore'
 import { DeviceStore, type DeviceType } from './DeviceStore'
 import { RememberedDevices, isSameDevice } from './RememberedDevices'
 import type { Reading, SensorSource } from './SensorSource'
@@ -16,6 +20,10 @@ const LABEL: Record<DeviceType, string> = {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+const FTMS_FEATURE = 0x2acc
+const FTMS_STATUS = 0x2ada
+const SPIN_DOWN_TIMEOUT_MS = 120_000
 
 /**
  * Real sensors over Web Bluetooth. Source priority when several devices report the same
@@ -185,6 +193,7 @@ export class BLESensorSource implements SensorSource {
     } else {
       await BLE.subscribe(server, service, measurement, (dv) => {
         const d = parseIndoorBikeData(dv)
+        if (d.speedKmh !== undefined && calibrating()) CalibrationStore.setState({ speedKmh: d.speedKmh })
         const r: Partial<Reading> = {}
         if (d.power !== undefined && !has('power')) r.power = d.power
         if (d.cadence !== undefined && !has('cadence')) r.cadence = Math.round(d.cadence)
@@ -196,10 +205,56 @@ export class BLESensorSource implements SensorSource {
       try {
         const svc = await server.getPrimaryService(service)
         this.ftms = new FTMSController(await svc.getCharacteristic(BLE.FTMS_CONTROL_POINT))
+        await this.setUpCalibration(server, svc)
       } catch (e) {
         this.ftms = null
         console.warn('FTMS Control Point not available; trainer is read-only:', e)
       }
+    }
+  }
+
+  /** Reads whether the trainer supports spin-down and listens to its status (both optional in FTMS). */
+  private async setUpCalibration(server: BluetoothRemoteGATTServer, svc: BluetoothRemoteGATTService) {
+    try {
+      const supported = parseSpinDownSupported(await (await svc.getCharacteristic(FTMS_FEATURE)).readValue())
+      CalibrationStore.setState({ supported })
+      logEvent(`trainer: spin-down ${supported === null ? 'support unknown' : supported ? 'supported' : 'not supported'}`)
+    } catch {
+      CalibrationStore.setState({ supported: null })
+    }
+    try {
+      await BLE.subscribe(server, BLE.SERVICES.trainer.service, FTMS_STATUS, (dv) => this.onSpinDownStatus(parseSpinDownStatus(dv)))
+    } catch (e) {
+      console.warn('FTMS status not available; spin-down progress is not reported:', e)
+    }
+  }
+
+  private onSpinDownStatus(status: number | null) {
+    if (status === null || !calibrating()) return
+    if (status === SPIN_DOWN_STATUS.stopPedaling) CalibrationStore.setState({ phase: 'coast' })
+    else if (status === SPIN_DOWN_STATUS.success) CalibrationStore.setState({ phase: 'success', message: '' })
+    else if (status === SPIN_DOWN_STATUS.error) {
+      CalibrationStore.setState({ phase: 'error', message: 'The trainer reported a failed spin-down. Try again, and keep the speed steady before you stop pedalling.' })
+    }
+  }
+
+  /** Spin-down calibration (FTMS op 0x13). Progress is in CalibrationStore. */
+  async calibrate(): Promise<void> {
+    const fail = (message: string) => CalibrationStore.setState({ phase: 'error', message })
+    const ftms = this.ftms
+    if (!ftms) return fail('Connect a trainer with resistance control first.')
+    CalibrationStore.setState({ phase: 'starting', message: '', speedKmh: 0 })
+    try {
+      const target = await ftms.startSpinDown()
+      if (!target) return fail("This trainer doesn't accept a spin-down over Bluetooth. Most direct-drive trainers calibrate themselves; otherwise use the manufacturer's app.")
+      CalibrationStore.setState({ phase: 'speedup', targetLowKmh: target.lowKmh, targetHighKmh: target.highKmh })
+    } catch (e) {
+      return fail(`Could not start the spin-down: ${(e as Error).message}`)
+    }
+    const started = Date.now()
+    while (calibrating()) {
+      if (Date.now() - started > SPIN_DOWN_TIMEOUT_MS) return fail('The spin-down timed out. Try again.')
+      await sleep(500)
     }
   }
 

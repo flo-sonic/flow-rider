@@ -3,8 +3,8 @@
 Solo indoor cycling for macOS: pair a smart trainer (or ride in demo mode), climb real roads
 rebuilt in 3D from OpenStreetMap and terrain data, and export the ride as a FIT file.
 
-Electron + React + Three.js + Web Bluetooth. V1 scope: free ride with gradient simulation;
-no multiplayer, workouts or ERG mode.
+Electron + React + Three.js + Web Bluetooth. Scope: solo free rides with gradient simulation
+and structured trainings with ERG mode; no multiplayer.
 
 ## Run
 
@@ -29,21 +29,37 @@ If `npm run dev` reports that Electron failed to install, run `node node_modules
 
 1. **First launch**: a short setup (weight and units, pair your trainer, optionally Strava). Every
    step can be skipped.
-2. **Home**: pick a climb; the panel on the right shows its profile, an estimated time at
-   2.5 W/kg and whether your trainer is ready. Paired devices are remembered and reconnect on
+2. **Home**: **Free ride** on top, **Training** below. Pick a route (three climbs, a flat and a
+   rolling road, or your own via **Import a route…**: a GPX file or an OSM relation ID; imported
+   routes are kept and can be removed from their panel). The panel on the right shows the
+   profile, an estimated time at 2.5 W/kg and whether your trainer is ready. Paired devices are remembered and reconnect on
    their own; the chips in the header show their status and open the **Devices** panel. With
    no trainer connected, **Start demo ride** uses simulated power (scripted intervals, or
    interactive: ↑/↓ = ±10 W, Shift = ±50 W).
-   The **Training** tab offers ten interval trainings (2 × 20 threshold, 4 × 5 VO2max,
-   over-unders, sprints, …) with targets at your FTP (Settings). Pick one, then a route. In
-   **ERG mode** (default, `E` toggles in the ride) the trainer holds each target power;
-   all-out sprints and ERG off ride the road's gradient. The summary and History show each
-   effort's target against what you rode.
+   **Training** offers ten interval trainings (2 × 20 threshold, 4 × 5 VO2max, over-unders,
+   sprints, …) with targets at your FTP (Settings), plus a **Ramp FTP Test** (1-minute steps,
+   +6 % FTP each; your FTP is 75 % of your best minute, applied from the summary if you choose).
+   Pick one, then a route. In **ERG mode** (default, `E` toggles in the ride) the trainer holds
+   each target power; all-out sprints and ERG off ride the road's gradient. During a training,
+   `-` / `+` make every target 5 % easier / harder and `N` skips to the next step (in the ramp
+   test: ends the test). The summary and History show each effort's target against what you rode.
+   Past the top of a route you start again at the bottom; the ride ends when you end it.
 3. **Ride**: the clock starts with your first pedal stroke and pauses itself when you stop.
    Move the mouse for on-screen controls, or use `Space` pause · `Esc` end · `F` fullscreen ·
-   `D` debug overlay (raw readings, physics, commanded grade, fps).
-4. **Summary**: totals, NP and power curve. Upload to Strava (title and description editable)
-   or save the FIT file; nothing uploads on its own. Real rides are saved to **History**.
+   `D` debug overlay (raw readings, physics, commanded grade, fps). The HUD shows W/kg and, with
+   a max heart rate set in Settings, your heart-rate zone.
+4. **Summary**: totals, NP, power curve and time in heart-rate zones. Upload to Strava (title
+   and description editable) or save the FIT file; nothing uploads on its own. Real rides are
+   saved to **History**.
+
+**Calibration.** Devices → Smart trainer → **Calibrate (spin-down)** runs an FTMS spin-down
+(op `0x13`, progress from Fitness Machine Status `0x2ADA`). Offered when the trainer's feature
+flags allow it; mainly useful for wheel-on trainers.
+
+**Support.** Settings → **Copy diagnostics** copies a plain-text report (versions, settings,
+device states, the last 300 events: connections, warnings, errors, messages) for bug reports.
+Settings → **About, privacy and licences** lists supported devices, what goes over the network,
+a health notice and third-party licences.
 
 ## Strava
 
@@ -89,6 +105,8 @@ OPENTOPOGRAPHY_API_KEY=... python3 scripts/gen-elevation.py  # SRTM GL1 30 m (ne
 | Alpe d'Huez (D211) | 13.9 km | ~1110 m | 13.8 km, ~1120 m |
 | Mont Ventoux from Bédoin (D974) | 21.3 km | ~1585 m | 21.5 km, ~1610 m |
 | Stelvio from Prato (SS38) | 24.7 km | ~1875 m | 24.3 km, ~1840 m |
+| Oosterscheldekering (N57), flat | 16.5 km | ~55 m | storm-surge barrier, sea level |
+| Chiantigiana (SR222), rolling | 20.2 km | ~360 m | Grassina → Greve in Chianti |
 
 Road geometry © OpenStreetMap contributors (ODbL). Elevation: AWS Open Data terrain tiles.
 

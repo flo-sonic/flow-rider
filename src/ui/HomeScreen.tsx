@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { fetchElevations } from '../route/ElevationSource'
 import { fetchRoute, relationQuery } from '../route/OSMFetcher'
-import { buildRoute, resampleWaypoints, routeStats, type RoutePoint } from '../route/RouteBuilder'
+import { parseGpx } from '../route/GPXParser'
+import { ImportedRoutes } from '../route/ImportedRoutes'
+import { buildRoute, resampleWaypoints, routeStats, type RoutePoint, type Waypoint } from '../route/RouteBuilder'
 import { RouteStore } from '../route/RouteStore'
 import { estimateRideTimeS, typicalPowerW } from '../route/estimate'
 import { PRESETS } from '../route/presets'
@@ -11,7 +13,7 @@ import { MockSensorSource, type MockBehaviour } from '../sensors/MockSensorSourc
 import { getActiveSource, setActiveSource } from '../sensors/activeSource'
 import { bleSource } from '../sensors/bleSource'
 import {
-  SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, physicsConfig,
+  SettingsStore, type Settings, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, physicsConfig,
 } from '../settings/SettingsStore'
 import { WorkoutStore, currentTargetW } from '../workout/WorkoutStore'
 import { WORKOUTS, averageFraction, powerZone, totalDurationS, watts, type Workout } from '../workout/workouts'
@@ -26,101 +28,118 @@ interface RouteChoice { id: string; name: string; subtitle: string; points: Rout
 export default function HomeScreen() {
   const firstRunDone = SettingsStore((s) => s.firstRunDone)
   const units = SettingsStore((s) => s.units)
-  const [custom, setCustom] = useState<RouteChoice | null>(null)
+  const imported = ImportedRoutes((s) => s.routes)
   const [selectedId, setSelectedId] = useState(() => PRESETS.find((p) => p.name === RouteStore.getState().name)?.id ?? PRESETS[0].id)
-  const [customOpen, setCustomOpen] = useState(false)
-  // Training: pick a workout first, then a route.
-  const [mode, setMode] = useState<'free' | 'training'>(() => (WorkoutStore.getState().workout ? 'training' : 'free'))
-  const [workoutId, setWorkoutId] = useState(() => WorkoutStore.getState().workout?.id ?? WORKOUTS[0].id)
+  // Which section's "Import a route…" opened the dialog; the imported route gets selected there.
+  const [customFor, setCustomFor] = useState<'free' | 'training' | null>(null)
+  // Training: pick a workout first, then a route. `?training=<id>` (e.g. from Settings) preselects one.
+  const [params] = useSearchParams()
+  const [workoutId, setWorkoutId] = useState(() => params.get('training') ?? WorkoutStore.getState().workout?.id ?? WORKOUTS[0].id)
+  const trainingRef = useRef<HTMLElement>(null)
+  const [trainingRouteId, setTrainingRouteId] = useState(selectedId)
   const [pickingRoute, setPickingRoute] = useState(false)
 
   // Back from a demo ride: listen to the real devices again (this also reconnects remembered ones).
   useEffect(() => {
     if (getActiveSource()?.mode !== 'ble') void setActiveSource(bleSource)
+    if (params.get('training')) trainingRef.current?.scrollIntoView({ block: 'start' })
   }, [])
 
   if (!firstRunDone) return <Navigate to="/welcome" replace />
 
-  const routes: RouteChoice[] = custom ? [...PRESETS, custom] : PRESETS
+  const routes: RouteChoice[] = [...PRESETS, ...imported]
   const selected = routes.find((r) => r.id === selectedId) ?? routes[0]
+  const trainingRoute = routes.find((r) => r.id === trainingRouteId) ?? routes[0]
   const workout = WORKOUTS.find((w) => w.id === workoutId) ?? WORKOUTS[0]
-  const training = mode === 'training'
 
   return (
     <div className="screen home">
       <AppHeader />
       <main className="home-main">
-        <div className="segmented home-tabs" role="tablist" aria-label="Ride type">
-          <button role="tab" aria-selected={!training} className={!training ? 'active' : ''} onClick={() => setMode('free')}>
-            Free ride <small>Pick a route and go</small>
-          </button>
-          <button role="tab" aria-selected={training} className={training ? 'active' : ''} onClick={() => { setMode('training'); setPickingRoute(false) }}>
-            Training <small>Structured intervals</small>
-          </button>
-        </div>
-        {training && !pickingRoute ? (
-          <>
-            <section className="home-workouts">
-              <div className="route-heading"><h1>Pick a training</h1></div>
+        <section className="home-section" aria-labelledby="free-ride-title">
+          <div className="route-heading">
+            <div>
+              <h1 id="free-ride-title">Free ride</h1>
+              <p className="muted">Pick a route and go.</p>
+            </div>
+            <button className="secondary-button" onClick={() => setCustomFor('free')}>Import a route…</button>
+          </div>
+          <div>
+            <RouteGrid routes={routes} selectedId={selected.id} onSelect={setSelectedId} units={units} />
+            <p className="attribution">
+              Road geometry © OpenStreetMap contributors (ODbL). Elevation: SRTM / EU-DEM terrain data. Preset routes work offline.
+            </p>
+          </div>
+          <RoutePreview route={selected} workout={null} />
+        </section>
+
+        <section className="home-section" aria-labelledby="training-title" ref={trainingRef}>
+          {pickingRoute ? (
+            <>
+              <div className="route-heading">
+                <div>
+                  <button className="ghost-button" onClick={() => setPickingRoute(false)}>← Change training</button>
+                  <h1 id="training-title">Pick a route for {workout.name}</h1>
+                </div>
+                <button className="secondary-button" onClick={() => setCustomFor('training')}>Import a route…</button>
+              </div>
+              <RouteGrid routes={routes} selectedId={trainingRoute.id} onSelect={setTrainingRouteId} units={units} />
+              <RoutePreview route={trainingRoute} workout={workout} />
+            </>
+          ) : (
+            <>
+              <div className="route-heading">
+                <div>
+                  <h1 id="training-title">Training</h1>
+                  <p className="muted">Structured intervals. Pick a training, then a route.</p>
+                </div>
+              </div>
               <div className="workout-grid">
                 {WORKOUTS.map((w) => (
                   <WorkoutCard key={w.id} workout={w} selected={w.id === workout.id} onSelect={() => setWorkoutId(w.id)} />
                 ))}
               </div>
-            </section>
-            <WorkoutPreview workout={workout} onNext={() => setPickingRoute(true)} />
-          </>
-        ) : (
-          <>
-          <section className="home-routes">
-            <div className="route-heading">
-              {training ? (
-                <div>
-                  <button className="ghost-button" onClick={() => setPickingRoute(false)}>← Change training</button>
-                  <h1>Pick a route for {workout.name}</h1>
-                </div>
-              ) : (
-                <h1>Pick a climb</h1>
-              )}
-              <button className="secondary-button" onClick={() => setCustomOpen(true)}>Load an OSM route…</button>
-            </div>
-            <div className="route-grid">
-              {routes.map((r) => (
-                <button
-                  key={r.id}
-                  className={`route-card ${r.id === selected.id ? 'selected' : ''}`}
-                  aria-pressed={r.id === selected.id}
-                  onClick={() => setSelectedId(r.id)}
-                >
-                  <ElevationProfile points={r.points} width={360} height={110} className="route-thumb" />
-                  <div className="route-name">{r.name}</div>
-                  <div className="route-sub">{r.subtitle}</div>
-                  <div className="route-stats">
-                    <span><b>{fmtDistance(r.distanceM, units).toFixed(1)}</b> {distanceUnit(units)}</span>
-                    <span><b>{Math.round(fmtElevation(r.elevationGainM, units))}</b> {elevationUnit(units)} ↑</span>
-                    <span><b>{((r.elevationGainM / r.distanceM) * 100).toFixed(1)}</b> % avg</span>
-                  </div>
-                </button>
-              ))}
-            </div>
-            <p className="attribution">
-              Road geometry © OpenStreetMap contributors (ODbL). Elevation: SRTM / EU-DEM terrain data. Preset routes work offline.
-            </p>
-          </section>
-          <RoutePreview route={selected} workout={training ? workout : null} />
-          </>
-        )}
+              <WorkoutPreview workout={workout} onNext={() => setPickingRoute(true)} />
+            </>
+          )}
+        </section>
       </main>
-      {customOpen && (
-        <CustomRouteModal
-          onClose={() => setCustomOpen(false)}
+      {customFor && (
+        <ImportRouteModal
+          onClose={() => setCustomFor(null)}
           onLoaded={(r) => {
-            setCustom(r)
-            setSelectedId(r.id)
-            setCustomOpen(false)
+            if (customFor === 'training') setTrainingRouteId(r.id)
+            else setSelectedId(r.id)
+            setCustomFor(null)
           }}
         />
       )}
+    </div>
+  )
+}
+
+function RouteGrid({ routes, selectedId, onSelect, units }: {
+  routes: RouteChoice[]; selectedId: string; onSelect: (id: string) => void; units: Settings['units']
+}) {
+  return (
+    <div className="route-grid">
+      {routes.map((r) => (
+        <button
+          key={r.id}
+          className={`route-card ${r.id === selectedId ? 'selected' : ''}`}
+          aria-pressed={r.id === selectedId}
+          onClick={() => onSelect(r.id)}
+        >
+          <ElevationProfile points={r.points} width={360} height={110} className="route-thumb" />
+          <div className="route-name">{r.name}</div>
+          <div className="route-sub">{r.subtitle}</div>
+          <div className="route-stats">
+            <span><b>{fmtDistance(r.distanceM, units).toFixed(1)}</b> {distanceUnit(units)}</span>
+            <span><b>{Math.round(fmtElevation(r.elevationGainM, units))}</b> {elevationUnit(units)} ↑</span>
+            <span><b>{((r.elevationGainM / r.distanceM) * 100).toFixed(1)}</b> % avg</span>
+          </div>
+        </button>
+      ))}
     </div>
   )
 }
@@ -131,6 +150,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   const settings = SettingsStore()
   const devices = DeviceStore((s) => s.devices)
   const [demo, setDemo] = useState<MockBehaviour>('scripted')
+  const imported = ImportedRoutes((s) => s.routes.some((r) => r.id === route.id))
   const u = settings.units
 
   // With a training, estimate at its average target; otherwise at an endurance pace.
@@ -153,9 +173,12 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
 
   return (
     <aside className="route-preview" aria-label="Selected route">
-      <div className="preview-kicker">{workout ? `Training · ${workout.name}` : 'Selected climb'}</div>
+      <div className="preview-kicker">{workout ? `Training · ${workout.name}` : 'Selected route'}</div>
       <h2>{route.name}</h2>
-      <p className="muted">{route.subtitle}</p>
+      <p className="muted">
+        {route.subtitle}
+        {imported && <button className="link-button" onClick={() => ImportedRoutes.getState().remove(route.id)}>Remove route</button>}
+      </p>
       <ElevationProfile points={route.points} width={360} height={130} className="preview-profile" />
       <dl className="preview-stats">
         <div><dt>Distance</dt><dd>{fmtDistance(route.distanceM, u).toFixed(1)} <small>{distanceUnit(u)}</small></dd></div>
@@ -214,17 +237,16 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   )
 }
 
-/** Whether the training fits on the route: the ride ends at the finish line. */
+/** How the training fits on the route: past the top, the route starts again at the bottom. */
 function TrainingFit({ workout, etaS }: { workout: Workout; etaS: number }) {
   const durationS = totalDurationS(workout)
-  const short = etaS < durationS
   return (
-    <div className={`training-fit ${short ? 'short' : ''}`}>
+    <div className="training-fit">
       <WorkoutChart workout={workout} width={340} height={44} />
       <p>
-        {short
-          ? `The route takes about ${fmtDuration(etaS)}, shorter than the ${fmtDuration(durationS)} training. The ride ends at the finish, so pick a longer route to complete it.`
-          : `The ${fmtDuration(durationS)} training fits. After it, ride on freely to the finish.`}
+        {etaS < durationS
+          ? `The route takes about ${fmtDuration(etaS)}, shorter than the ${fmtDuration(durationS)} training. At the top you start again at the bottom until the training is done.`
+          : `The ${fmtDuration(durationS)} training fits in one climb. After it, ride on freely.`}
       </p>
     </div>
   )
@@ -256,14 +278,25 @@ function WorkoutPreview({ workout, onNext }: { workout: Workout; onNext: () => v
       <h2>{workout.name}</h2>
       <p className="muted">{workout.summary}</p>
       <WorkoutChart workout={workout} width={340} height={110} className="preview-profile" />
-      <dl className="preview-stats">
-        <div><dt>Duration</dt><dd>{fmtDuration(totalDurationS(workout))}</dd></div>
-        <div><dt>Time in efforts</dt><dd>{fmtDuration(workS)}</dd></div>
-        <div><dt>Effort target</dt><dd className={`zone-text z${powerZone(hardest)}`}>{watts(hardest, ftpW)} <small>W · {Math.round(hardest * 100)} %</small></dd></div>
-        <div><dt>Average</dt><dd>{watts(averageFraction(workout), ftpW)} <small>W</small></dd></div>
-      </dl>
+      {workout.test ? (
+        <dl className="preview-stats">
+          <div><dt>Warm-up</dt><dd>{fmtDuration(workout.steps[0].durationS)}</dd></div>
+          <div><dt>Ramp</dt><dd>+{watts(work[1].from - work[0].from, ftpW)} <small>W / min</small></dd></div>
+          <div><dt>Starts at</dt><dd>{watts(work[0].from, ftpW)} <small>W</small></dd></div>
+          <div><dt>Typical length</dt><dd>20–30 <small>min</small></dd></div>
+        </dl>
+      ) : (
+        <dl className="preview-stats">
+          <div><dt>Duration</dt><dd>{fmtDuration(totalDurationS(workout))}</dd></div>
+          <div><dt>Time in efforts</dt><dd>{fmtDuration(workS)}</dd></div>
+          <div><dt>Effort target</dt><dd className={`zone-text z${powerZone(hardest)}`}>{watts(hardest, ftpW)} <small>W · {Math.round(hardest * 100)} %</small></dd></div>
+          <div><dt>Average</dt><dd>{watts(averageFraction(workout), ftpW)} <small>W</small></dd></div>
+        </dl>
+      )}
       <p className="preview-note">
-        Targets for an FTP of {ftpW} W. <Link to="/settings">Change FTP</Link>
+        {workout.test
+          ? `Steps are based on your current FTP of ${ftpW} W; the result replaces it if you choose.`
+          : <>Targets for an FTP of {ftpW} W. <Link to="/settings">Change FTP</Link></>}
       </p>
       <div className="workout-improves">
         <h3>What it improves</h3>
@@ -285,11 +318,35 @@ function ReadyRow({ ok, label, value, optional }: { ok: boolean; label: string; 
   )
 }
 
-function CustomRouteModal({ onClose, onLoaded }: { onClose: () => void; onLoaded: (r: RouteChoice) => void }) {
+/** Brings in a route from a GPX file or an OpenStreetMap relation; imported routes are kept. */
+function ImportRouteModal({ onClose, onLoaded }: { onClose: () => void; onLoaded: (r: RouteChoice) => void }) {
   const [relationId, setRelationId] = useState('')
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'loading'; step: string } | { kind: 'error'; message: string }>({ kind: 'idle' })
+  const fileRef = useRef<HTMLInputElement>(null)
 
-  const load = async () => {
+  /** Even 10 m spacing, elevation from the source or looked up, then saved with the other imported routes. */
+  const finish = async (raw: Waypoint[], id: string, name: string, subtitle: string) => {
+    const spaced = resampleWaypoints(raw, 10)
+    if (spaced.some((w) => w.elevationM === undefined)) setState({ kind: 'loading', step: 'Looking up elevation…' })
+    const waypoints = await fetchElevations(spaced, (msg) => toast(msg, 'error'))
+    if (routeStats(buildRoute(waypoints)).distanceM < 200) throw new Error('That route is shorter than 200 m')
+    const { route, persisted } = ImportedRoutes.getState().add({ id, name, subtitle, waypoints })
+    if (!persisted) toast("The route couldn't be saved on this computer; it's available until you close Spinroad.", 'error')
+    onLoaded(route)
+  }
+
+  const loadGpx = async (file: File) => {
+    try {
+      setState({ kind: 'loading', step: `Reading ${file.name}…` })
+      const { name, waypoints } = parseGpx(await file.text())
+      const title = name ?? file.name.replace(/\.gpx$/i, '')
+      await finish(waypoints, `gpx-${file.name}-${waypoints.length}`, title, `Imported from ${file.name}`)
+    } catch (e) {
+      setState({ kind: 'error', message: (e as Error).message })
+    }
+  }
+
+  const loadOsm = async () => {
     const id = Number(relationId.trim())
     if (!Number.isInteger(id) || id <= 0) {
       setState({ kind: 'error', message: 'Enter a numeric OSM relation ID.' })
@@ -299,40 +356,48 @@ function CustomRouteModal({ onClose, onLoaded }: { onClose: () => void; onLoaded
       setState({ kind: 'loading', step: 'Fetching road geometry from OpenStreetMap…' })
       const raw = await fetchRoute(relationQuery(id))
       if (raw.length < 2) throw new Error('The relation has fewer than two points')
-      setState({ kind: 'loading', step: 'Looking up elevation…' })
-      const withElevation = await fetchElevations(resampleWaypoints(raw, 10), (msg) => toast(msg, 'error'))
-      const points = buildRoute(withElevation)
-      const stats = routeStats(points)
-      if (stats.distanceM < 200) throw new Error('That route is shorter than 200 m')
-      onLoaded({ id: `osm-${id}`, name: `OSM relation ${id}`, subtitle: 'Loaded from OpenStreetMap', points, ...stats })
+      await finish(raw, `osm-${id}`, `OSM relation ${id}`, 'Loaded from OpenStreetMap')
     } catch (e) {
       setState({ kind: 'error', message: (e as Error).message })
     }
   }
 
+  const busy = state.kind === 'loading'
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h2>Load a route from OpenStreetMap</h2>
-        <p className="muted">
-          Paste the ID of an OSM route relation (e.g. a cycling route: openstreetmap.org/relation/<b>ID</b>). Elevation is
-          looked up live when possible; otherwise the route is interpolated or ridden flat.
-        </p>
-        <input
-          className="text-input"
-          placeholder="OSM relation ID"
-          value={relationId}
-          onChange={(e) => setRelationId(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && void load()}
-          autoFocus
-        />
+        <h2>Import a route</h2>
+        <div className="import-option">
+          <h3>GPX file</h3>
+          <p className="muted">
+            A route or recorded ride from Strava, Komoot, Garmin Connect, RideWithGPS and others. Elevation comes from the
+            file; if it has none, it is looked up online.
+          </p>
+          <input ref={fileRef} type="file" accept=".gpx,application/gpx+xml" hidden
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void loadGpx(f) }} />
+          <button className="primary-button" disabled={busy} onClick={() => fileRef.current?.click()}>Choose a GPX file…</button>
+        </div>
+        <div className="import-option">
+          <h3>OpenStreetMap route relation</h3>
+          <p className="muted">
+            The ID from openstreetmap.org/relation/<b>ID</b>, e.g. a signposted cycling route. Elevation is looked up online
+            when possible; otherwise the route is interpolated or ridden flat.
+          </p>
+          <div className="import-row">
+            <input
+              className="text-input"
+              placeholder="OSM relation ID"
+              value={relationId}
+              onChange={(e) => setRelationId(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void loadOsm()}
+            />
+            <button className="secondary-button" disabled={busy} onClick={() => void loadOsm()}>Load</button>
+          </div>
+        </div>
         {state.kind === 'loading' && <p className="muted">{state.step}</p>}
         {state.kind === 'error' && <p className="error-text">{state.message}</p>}
         <div className="modal-actions">
           <button className="ghost-button" onClick={onClose}>Cancel</button>
-          <button className="primary-button" disabled={state.kind === 'loading'} onClick={() => void load()}>
-            {state.kind === 'error' ? 'Retry' : 'Load route'}
-          </button>
         </div>
       </div>
     </div>
