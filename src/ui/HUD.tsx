@@ -6,7 +6,10 @@ import { getActiveSource } from '../sensors/activeSource'
 import {
   SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, fmtSpeed, speedUnit,
 } from '../settings/SettingsStore'
+import { WorkoutStore } from '../workout/WorkoutStore'
+import { positionAt, powerZone, totalDurationS, watts } from '../workout/workouts'
 import ElevationProfile from './ElevationProfile'
+import WorkoutChart from './WorkoutChart'
 
 // Every value is its own Zustand subscription with a rounded selector, so a component
 // only re-renders when its displayed number changes.
@@ -93,6 +96,51 @@ function MiniProfile() {
   )
 }
 
+/** Current training step: target, countdown, how close the rider is, what comes next. */
+function WorkoutPanel() {
+  const workout = WorkoutStore((s) => s.workout)
+  const ftpW = SettingsStore((s) => s.ftpW)
+  const elapsed = RideStore((s) => Math.floor(s.elapsedS))
+  const power3s = RideStore((s) => Math.round(s.power3s))
+  const erg = WorkoutStore((s) => s.ergActive)
+  if (!workout) return null
+  const pos = positionAt(workout, elapsed)
+  if (!pos) {
+    return (
+      <div className="hud-workout done">
+        <span className="hud-label">{workout.name}</span>
+        <strong>Training complete</strong>
+        <span className="wk-next">Ride on to the finish, or end the ride.</span>
+      </div>
+    )
+  }
+  const target = watts(pos.target, ftpW)
+  const ratio = target ? power3s / target : 1
+  const fit = ratio < 0.95 ? 'low' : ratio > 1.05 ? 'high' : 'ok'
+  return (
+    <div className={`hud-workout ${pos.remainingS <= 5 ? 'ending' : ''}`}>
+      <div className="wk-head">
+        <span className="hud-label">{pos.step.label}</span>
+        <span className={`wk-mode ${erg ? 'erg' : ''}`} title={erg ? 'The trainer holds the target power' : 'Riding the road gradient'}>
+          {erg ? 'ERG' : 'Road'}
+        </span>
+        <span className="wk-time">{fmtDuration(Math.ceil(pos.remainingS))}</span>
+      </div>
+      <div className="wk-target">
+        <b className={`zone-text z${powerZone(pos.target)}`}>{target}</b><small>W target</small>
+        <span className={`wk-actual ${fit}`}>{power3s} W</span>
+      </div>
+      <WorkoutChart workout={workout} width={420} height={40} atS={elapsed} className="wk-chart" />
+      <div className="wk-foot">
+        <span className="wk-next">
+          {pos.next ? `Next: ${pos.next.label} · ${fmtDuration(pos.next.durationS)} @ ${watts(pos.next.from, ftpW)} W` : 'Last step'}
+        </span>
+        <span className="wk-next">{fmtDuration(Math.max(0, totalDurationS(workout) - elapsed))} left</span>
+      </div>
+    </div>
+  )
+}
+
 export default function HUD() {
   return (
     <div className="hud">
@@ -101,6 +149,7 @@ export default function HUD() {
         <RouteProgress />
         <ElevationGain />
       </div>
+      <WorkoutPanel />
       <PowerPanel />
       <MiniProfile />
       <SpeedPanel />

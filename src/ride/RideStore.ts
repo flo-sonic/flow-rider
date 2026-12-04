@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
-export type RideStatus = 'idle' | 'riding' | 'paused' | 'finished'
+// waiting: started, but the rider hasn't pedalled yet; autopaused: stopped riding (see autoPause.ts)
+export type RideStatus = 'idle' | 'waiting' | 'riding' | 'paused' | 'autopaused' | 'finished'
 
 export interface TickSample {
   dtS: number

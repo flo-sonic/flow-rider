@@ -32,6 +32,7 @@ export function parseIndoorBikeData(dv: DataView): IndoorBikeData {
 export const OP_REQUEST_CONTROL = 0x00
 export const OP_START_RESUME = 0x07
 export const OP_SET_TARGET_RESISTANCE = 0x04
+export const OP_SET_TARGET_POWER = 0x05
 export const OP_SET_SIMULATION = 0x11
 export const OP_RESPONSE = 0x80
 export const RESULT_SUCCESS = 0x01
@@ -62,6 +63,14 @@ export function encodeTargetResistance(gradePercent: number): Uint8Array<ArrayBu
   return new Uint8Array([OP_SET_TARGET_RESISTANCE, Math.round(level * 10)])
 }
 
+/** Op 0x05 Set Target Power (sint16 watts): ERG mode, the trainer holds this power whatever the cadence. */
+export function encodeTargetPower(watts: number): Uint8Array<ArrayBuffer> {
+  const dv = new DataView(new ArrayBuffer(3))
+  dv.setUint8(0, OP_SET_TARGET_POWER)
+  dv.setInt16(1, Math.round(Math.max(0, Math.min(4000, watts))), true)
+  return new Uint8Array(dv.buffer)
+}
+
 export interface ControlPointResponse { requestOp: number; result: number }
 
 /** Control Point indication: 0x80, request op code, result code (0x01 = success). */
@@ -78,6 +87,9 @@ export class FTMSController {
   private pending: { op: number; resolve: (r: number) => void } | null = null
   private queue: Promise<unknown> = Promise.resolve()
   private useResistanceFallback = false
+  /** The trainer refused Set Target Power: ERG isn't available on it. */
+  ergUnsupported = false
+  private session: Promise<void> | null = null
 
   constructor(private readonly cp: BluetoothRemoteGATTCharacteristic) {
     cp.addEventListener('characteristicvaluechanged', () => {
@@ -89,14 +101,23 @@ export class FTMSController {
     })
   }
 
-  async init(): Promise<void> {
-    await this.cp.startNotifications() // Control Point uses indications
-    const ok = await this.send(new Uint8Array([OP_REQUEST_CONTROL]))
-    if (ok !== RESULT_SUCCESS) throw new Error(`FTMS Request Control rejected (result ${ok})`)
-    await this.send(new Uint8Array([OP_START_RESUME]))
+  /**
+   * Takes control and starts the trainer's session. Deliberately not done at pairing:
+   * Start/Resume makes the trainer begin a workout, which should only happen once a ride
+   * starts. Runs once; later calls reuse the same promise.
+   */
+  startSession(): Promise<void> {
+    this.session ??= (async () => {
+      await this.cp.startNotifications() // Control Point uses indications
+      const ok = await this.send(new Uint8Array([OP_REQUEST_CONTROL]))
+      if (ok !== RESULT_SUCCESS) throw new Error(`FTMS Request Control rejected (result ${ok})`)
+      await this.send(new Uint8Array([OP_START_RESUME]))
+    })()
+    return this.session
   }
 
   async setGrade(gradePercent: number): Promise<void> {
+    await this.startSession()
     if (!this.useResistanceFallback) {
       const result = await this.send(encodeSimulationParams(gradePercent))
       if (result === RESULT_SUCCESS) return
@@ -105,6 +126,15 @@ export class FTMSController {
     }
     const result = await this.send(encodeTargetResistance(gradePercent))
     if (result !== RESULT_SUCCESS) throw new Error(`FTMS resistance write rejected (result ${result})`)
+  }
+
+  /** ERG: holds `watts`. Resolves false (and stays false) if the trainer refuses the command. */
+  async setTargetPower(watts: number): Promise<boolean> {
+    if (this.ergUnsupported) return false
+    await this.startSession()
+    const result = await this.send(encodeTargetPower(watts))
+    if (result !== RESULT_SUCCESS) this.ergUnsupported = true
+    return !this.ergUnsupported
   }
 
   private send(bytes: Uint8Array<ArrayBuffer>): Promise<number> {

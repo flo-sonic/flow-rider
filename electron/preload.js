@@ -8,9 +8,12 @@ contextBridge.exposeInMainWorld('bridge', {
     return () => ipcRenderer.removeListener('ble:devices', listener)
   },
   selectBleDevice: (deviceId) => ipcRenderer.send('ble:select', deviceId),
+  bleUserGesture: () => ipcRenderer.invoke('ble:user-gesture'),
   saveFit: (bytes, defaultName) => ipcRenderer.invoke('fit:save', bytes, defaultName),
   loadSettings: () => ipcRenderer.invoke('settings:load'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
+  loadRides: () => ipcRenderer.invoke('rides:load'),
+  saveRides: (rides) => ipcRenderer.invoke('rides:save', rides),
   cacheRead: (key) => ipcRenderer.invoke('cache:read', key),
   cacheWrite: (key, text) => ipcRenderer.invoke('cache:write', key, text),
   stravaStatus: () => ipcRenderer.invoke('strava:status'),

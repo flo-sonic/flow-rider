@@ -1,12 +1,14 @@
 import * as THREE from 'three'
 import type { RoutePoint } from '../route/RouteBuilder'
 import { fbm } from './noise'
+import { forestDensity } from './ScenerySpawner'
 
 // World convention: three.x = east, three.y = elevation, three.z = -north.
 
 const CELL = 50 // spatial-hash cell size (m)
 const BLEND_RADIUS = 150 // road segments that shape the terrain around a point
 export const ROAD_CLEARANCE = 6 // within this distance the terrain sits just under the road
+const ROAD_EDGE = 4.5 // road half-width plus verge (m)
 
 /**
  * Height field around the route. Near the road the ground sits just below the tarmac;
@@ -46,7 +48,8 @@ export class TerrainField {
         }
     }
     for (const [k, v] of lists) this.cells.set(k, Int32Array.from(v))
-    this.coarse = points.filter((_, i) => i % 20 === 0)
+    // About one far-field sample per 200 m of route, whatever the point spacing.
+    this.coarse = points.filter((p, i) => i === 0 || Math.floor(p.distanceFromStartM / 200) !== Math.floor(points[i - 1].distanceFromStartM / 200))
   }
 
   /** Visits road segments within `radius` of (x, z) with distance and road elevation there. */
@@ -96,11 +99,16 @@ export class TerrainField {
     let nearElev = 0
     let wSum = 0
     let hSum = 0
+    // Never above any nearby road: 0.3 m under it up to the verge edge, then at most a 1:1
+    // cutting. (The nearest segment alone is not enough on the inside of climbing hairpins,
+    // where it can be the higher part of the road.)
+    let cap = Infinity
     this.forEachSegment(x, z, BLEND_RADIUS, (d, e) => {
       if (d < nearDist) { nearDist = d; nearElev = e }
       const w = 1 / (d * d + 4) ** 2
       wSum += w
       hSum += w * e
+      cap = Math.min(cap, e - 0.3 + Math.max(0, d - ROAD_EDGE))
     })
     // Far field: smooth inverse-distance blend over coarse route points, faded in between
     // 60 and 150 m from the road (a nearest-point lookup would make terraced cliffs).
@@ -125,7 +133,7 @@ export class TerrainField {
     const nearBase = nearElev - 0.3 + (hSum / wSum - nearElev + 0.3) * t
     const base = nearBase + (farElev - nearBase) * far
     const amp = t * (6 + Math.min(nearDist, 400) * 0.12)
-    return base + amp * fbm(x / 180, z / 180, 7)
+    return Math.min(cap, base + amp * fbm(x / 180, z / 180, 7))
   }
 }
 
@@ -143,6 +151,8 @@ const UNLOAD_RADIUS = 900
 
 const GRASS = new THREE.Color(0x5f8f3e)
 const GRASS_DARK = new THREE.Color(0x3f6b2c)
+const GRASS_DRY = new THREE.Color(0x8c9150)
+const FOREST_FLOOR = new THREE.Color(0x2f4a24)
 const ROCK = new THREE.Color(0x8a8378)
 const SNOW = new THREE.Color(0xf1f4f7)
 
@@ -216,6 +226,9 @@ export class TerrainMesh {
       p.pos[k + 2] = z
       const v = fbm(x / 40, z / 40, 3)
       c.copy(GRASS).lerp(GRASS_DARK, 0.5 + 0.5 * v)
+      // Large patches of drier meadow, and darker ground where the forests are.
+      c.lerp(GRASS_DRY, 0.55 * smoothstep(0.05, 0.45, fbm(x / 400, z / 400, 23)))
+      c.lerp(FOREST_FLOOR, 0.7 * forestDensity(x, z))
       const rock = smoothstep(2050, 2350, y + v * 80)
       if (rock > 0) c.lerp(ROCK, rock)
       const snow = smoothstep(2550, 2750, y + v * 120)
@@ -233,7 +246,16 @@ export class TerrainMesh {
     geo.setAttribute('color', new THREE.BufferAttribute(p.col, 3))
     geo.setIndex(tileIndex(n))
     geo.computeVertexNormals()
+    // Steep ground shows bare rock, whatever the altitude.
+    const normals = geo.getAttribute('normal')
+    const c = new THREE.Color()
+    for (let v = 0; v < normals.count; v++) {
+      const rock = smoothstep(0.7, 0.5, normals.getY(v))
+      if (rock <= 0) continue
+      c.fromArray(p.col, v * 3).lerp(ROCK, rock).toArray(p.col, v * 3)
+    }
     const mesh = new THREE.Mesh(geo, this.material)
+    mesh.receiveShadow = true
     this.tiles.set(p.i + ',' + p.j, mesh)
     this.group.add(mesh)
   }

@@ -10,5 +10,7 @@ export interface SensorSource {
   stop(): void
   onReading(cb: (r: Partial<Reading>) => void): void // emits as data arrives
   setGrade(gradientPercent: number): Promise<void> // no-op for mock, FTMS write for BLE
+  /** ERG mode: the trainer holds this power. Resolves false when it can't (no trainer, no ERG support). */
+  setTargetPower(watts: number): Promise<boolean>
   pairedDevices(): Record<string, string> // deviceType -> name
 }
