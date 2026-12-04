@@ -20,5 +20,7 @@ contextBridge.exposeInMainWorld('bridge', {
   stravaConnect: (clientId, clientSecret) => ipcRenderer.invoke('strava:connect', clientId, clientSecret),
   stravaDisconnect: () => ipcRenderer.invoke('strava:disconnect'),
   stravaUpload: (bytes, meta) => ipcRenderer.invoke('strava:upload', bytes, meta),
+  stravaExploreSegments: (boxes) => ipcRenderer.invoke('strava:explore-segments', boxes),
+  stravaSegmentRecords: (ids) => ipcRenderer.invoke('strava:segment-records', ids),
   openStravaActivity: (activityId) => ipcRenderer.invoke('strava:open-activity', activityId),
 })

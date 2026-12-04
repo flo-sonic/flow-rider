@@ -6,13 +6,15 @@ interface Props {
   fromM?: number
   toM?: number
   markerM?: number
+  /** Stretches to shade, e.g. Strava segments. */
+  segments?: { startM: number; endM: number }[]
   width: number
   height: number
   className?: string
 }
 
-/** Filled elevation profile (SVG) for a distance window, with an optional position marker. */
-export default function ElevationProfile({ points, fromM = 0, toM, markerM, width, height, className }: Props) {
+/** Filled elevation profile (SVG) for a distance window, with optional shaded stretches and a position marker. */
+export default function ElevationProfile({ points, fromM = 0, toM, markerM, segments, width, height, className }: Props) {
   const end = points[points.length - 1].distanceFromStartM
   const to = Math.min(toM ?? end, end)
   const { path, area, yOf } = useMemo(() => {
@@ -32,8 +34,14 @@ export default function ElevationProfile({ points, fromM = 0, toM, markerM, widt
   const markerX = markerM !== undefined && to > fromM ? ((markerM - fromM) / (to - fromM)) * width : null
   const markerY = markerM !== undefined ? yOf(sampleRoute(points, markerM).elevationM) : 0
 
+  const xOf = (m: number) => ((m - fromM) / (to - fromM)) * width
+  const bands = to > fromM
+    ? (segments ?? []).filter((s) => s.endM > fromM && s.startM < to).map((s) => ({ x: xOf(Math.max(s.startM, fromM)), x2: xOf(Math.min(s.endM, to)) }))
+    : []
+
   return (
     <svg className={className} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden>
+      {bands.map((b, i) => <rect key={i} x={b.x} y={0} width={Math.max(1, b.x2 - b.x)} height={height} className="profile-segment" />)}
       <path d={area} className="profile-area" />
       <path d={path} className="profile-line" />
       {markerX !== null && (

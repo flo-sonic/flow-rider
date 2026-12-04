@@ -10,6 +10,7 @@ import { WorkoutStore, ergTargetW } from '../workout/WorkoutStore'
 import { metricsBuffer } from './MetricsBuffer'
 import { RideStore } from './RideStore'
 import { initialMotion, nextMotion, type Motion } from './autoPause'
+import { SegmentTimer } from './segmentTimer'
 
 const TRAINER_COMMAND_INTERVAL_MS = 1000
 const LOOK_AHEAD_S = 5
@@ -151,6 +152,7 @@ export class RideEngine {
     const pos = sampleRoute(route.points, routeM)
 
     RideStore.getState().addSample({ dtS, power, speedMs, cadence, heartRate, gradient, distanceM, elevationM: pos.elevationM })
+    SegmentTimer.getState().update(routeM, RideStore.getState().elapsedS, route.points[route.points.length - 1].distanceFromStartM)
     Object.assign(this.debug, { speedMs, stale })
 
     this.sampleAccumMs += dtMs

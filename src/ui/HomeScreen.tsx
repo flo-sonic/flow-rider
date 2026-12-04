@@ -8,6 +8,8 @@ import { buildRoute, resampleWaypoints, routeStats, type RoutePoint, type Waypoi
 import { RouteStore } from '../route/RouteStore'
 import { estimateRideTimeS, typicalPowerW } from '../route/estimate'
 import { PRESETS } from '../route/presets'
+import { SegmentTimer } from '../ride/segmentTimer'
+import { SegmentStore } from '../strava/SegmentStore'
 import { DeviceStore } from '../sensors/DeviceStore'
 import { MockSensorSource, type MockBehaviour } from '../sensors/MockSensorSource'
 import { getActiveSource, setActiveSource } from '../sensors/activeSource'
@@ -20,6 +22,7 @@ import { WORKOUTS, averageFraction, powerZone, totalDurationS, watts, type Worko
 import AppHeader from './AppHeader'
 import { DEVICE_LABEL, openDevices, statusText } from './DeviceDrawer'
 import ElevationProfile from './ElevationProfile'
+import RouteSegments from './RouteSegments'
 import WorkoutChart from './WorkoutChart'
 import { toast } from './toast'
 
@@ -151,7 +154,12 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   const devices = DeviceStore((s) => s.devices)
   const [demo, setDemo] = useState<MockBehaviour>('scripted')
   const imported = ImportedRoutes((s) => s.routes.some((r) => r.id === route.id))
+  const segments = SegmentStore((s) => s.byRoute[route.id]?.segments)
   const u = settings.units
+
+  useEffect(() => {
+    void SegmentStore.getState().loadCached(route.id, route.points)
+  }, [route.id, route.points])
 
   // With a training, estimate at its average target; otherwise at an endurance pace.
   const estimateW = workout ? watts(averageFraction(workout), settings.ftpW) : typicalPowerW(settings.riderMassKg)
@@ -168,6 +176,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
     WorkoutStore.setState({ workout })
     if (asDemo) await setActiveSource(new MockSensorSource(demo, workout ? currentTargetW : undefined))
     RouteStore.getState().load(route.points, route.name)
+    SegmentTimer.getState().setSegments(SegmentStore.getState().byRoute[route.id]?.segments ?? [])
     navigate('/ride')
   }
 
@@ -179,7 +188,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
         {route.subtitle}
         {imported && <button className="link-button" onClick={() => ImportedRoutes.getState().remove(route.id)}>Remove route</button>}
       </p>
-      <ElevationProfile points={route.points} width={360} height={130} className="preview-profile" />
+      <ElevationProfile points={route.points} segments={segments} width={360} height={130} className="preview-profile" />
       <dl className="preview-stats">
         <div><dt>Distance</dt><dd>{fmtDistance(route.distanceM, u).toFixed(1)} <small>{distanceUnit(u)}</small></dd></div>
         <div><dt>Climbing</dt><dd>{Math.round(fmtElevation(route.elevationGainM, u))} <small>{elevationUnit(u)}</small></dd></div>
@@ -192,6 +201,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
           : `Estimated at ${estimateW} W (2.5 W/kg at ${settings.riderMassKg} kg).`}
       </p>
       {workout && <TrainingFit workout={workout} etaS={etaS} />}
+      <RouteSegments routeId={route.id} points={route.points} />
       {workout && (
         <label className="erg-toggle">
           <input type="checkbox" checked={settings.ergMode} onChange={(e) => settings.update({ ergMode: e.target.checked })} />

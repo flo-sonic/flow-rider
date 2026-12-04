@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { RideStore } from '../ride/RideStore'
+import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { RouteStore } from '../route/RouteStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
 import { getActiveSource } from '../sensors/activeSource'
@@ -93,6 +94,7 @@ function SpeedPanel() {
 /** Next 10 km of the route. Re-rendered every 5 s, not every frame. */
 function MiniProfile() {
   const points = RouteStore((s) => s.points)
+  const segments = SegmentTimer((s) => s.segments)
   const [at, setAt] = useState(() => RouteStore.getState().currentDistanceM)
   useEffect(() => {
     const id = setInterval(() => setAt(RouteStore.getState().currentDistanceM), 5000)
@@ -103,7 +105,83 @@ function MiniProfile() {
   const from = Math.max(0, Math.min(at - 300, end - 10_000))
   return (
     <div className="hud-profile">
-      <ElevationProfile points={points} fromM={from} toM={from + 10_000} markerM={at} width={520} height={70} />
+      <ElevationProfile points={points} fromM={from} toM={from + 10_000} markerM={at} segments={segments} width={520} height={70} />
+    </div>
+  )
+}
+
+const SEGMENT_AHEAD_M = 1000
+const RESULT_SHOWN_S = 20
+
+/** "+0:23" / "−0:23": a time difference against a reference. */
+const fmtDelta = (s: number) => `${s > 0 ? '+' : '−'}${fmtDuration(Math.abs(s))}`
+
+/** Strava segments: the next one coming up, the ones being ridden, and the latest result. */
+function SegmentPanel() {
+  const segments = SegmentTimer((s) => s.segments)
+  const active = SegmentTimer((s) => s.active)
+  const results = SegmentTimer((s) => s.results)
+  const nowS = RideStore((s) => Math.floor(s.elapsedS))
+  const atM = RouteStore((s) => Math.round(s.currentDistanceM / 10) * 10)
+  const units = SettingsStore((s) => s.units)
+  if (!segments.length) return null
+
+  const last = results[results.length - 1]
+  const showResult = last && nowS - last.finishedAtS < RESULT_SHOWN_S
+  // The ones finishing soonest first; at most two, overlapping segments are common.
+  const riding = [...active].sort((a, b) => a.segment.endM - b.segment.endM).slice(0, 2)
+  const next = !riding.length && segments.find((s) => s.startM >= atM && s.startM - atM <= SEGMENT_AHEAD_M)
+  if (!showResult && !riding.length && !next) return null
+
+  return (
+    <div className="hud-segments">
+      {showResult && <SegmentFinish result={last} />}
+      {riding.map(({ segment, startS }) => {
+        const timeS = nowS - startS
+        const span = segment.endM - segment.startM
+        const done = Math.min(1, Math.max(0, (atM - segment.startM) / span))
+        // Where the KOM would be at this point, at an even pace.
+        const vsKom = segment.komS !== null ? timeS - segment.komS * done : null
+        return (
+          <div key={segment.id} className="seg-live">
+            <div className="seg-head">
+              <span className="hud-label">Segment</span>
+              <span className="seg-time">{fmtDuration(timeS)}</span>
+            </div>
+            <div className="seg-name">{segment.name}</div>
+            <div className="seg-bar"><span style={{ width: `${done * 100}%` }} /></div>
+            <div className="seg-foot">
+              <span>{fmtDistance(Math.max(0, segment.endM - atM), units).toFixed(2)} {distanceUnit(units)} to go</span>
+              {vsKom !== null && <span className={vsKom > 0 ? 'behind' : 'ahead'}>{fmtDelta(vsKom)} vs KOM pace</span>}
+            </div>
+          </div>
+        )
+      })}
+      {next && (
+        <div className="seg-next">
+          <span className="hud-label">Segment ahead</span>
+          <div className="seg-name">{next.name}</div>
+          <span className="seg-foot">Starts in {Math.round(fmtDistance(next.startM - atM, units) * 100) / 100} {distanceUnit(units)}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SegmentFinish({ result }: { result: SegmentResult }) {
+  const { segment, timeS } = result
+  const refs: [string, number | null][] = [['KOM', segment.komS], ['QOM', segment.qomS], ['Your Strava PR', segment.prS]]
+  return (
+    <div className="seg-result">
+      <span className="hud-label">Segment done</span>
+      <div className="seg-name">{segment.name}</div>
+      <div className="seg-time big">{fmtDuration(timeS)}</div>
+      {refs.filter(([, s]) => s !== null).map(([label, s]) => (
+        <div key={label} className="seg-foot">
+          <span>{label} {fmtDuration(s!)}</span>
+          <span className={timeS > s! ? 'behind' : 'ahead'}>{fmtDelta(timeS - s!)}</span>
+        </div>
+      ))}
     </div>
   )
 }
@@ -166,6 +244,7 @@ export default function HUD() {
         <ElevationGain />
       </div>
       <WorkoutPanel />
+      <SegmentPanel />
       <PowerPanel />
       <MiniProfile />
       <SpeedPanel />
