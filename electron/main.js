@@ -1,0 +1,241 @@
+// Electron main process: window, Web Bluetooth device selection, FIT save, settings + cache I/O,
+// Strava connection and upload.
+const { app, BrowserWindow, ipcMain, dialog, session, shell, safeStorage } = require('electron')
+const path = require('node:path')
+const fs = require('node:fs/promises')
+const http = require('node:http')
+const crypto = require('node:crypto')
+
+const DEV_URL = process.env.VITE_DEV_SERVER_URL
+let mainWindow = null
+
+// Electron has no built-in Bluetooth chooser. When the renderer calls
+// navigator.bluetooth.requestDevice(), Chromium emits `select-bluetooth-device`
+// repeatedly with the growing device list. We forward the list to the renderer's
+// own picker and resolve the pending callback when the user chooses (or cancels with '').
+let bluetoothCallback = null
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1024,
+    minHeight: 640,
+    backgroundColor: '#0e1116',
+    title: 'Spinroad',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      // The ride must keep counting while the window is covered or minimized (the rider
+      // is still pedalling): don't throttle timers or pause the page in the background.
+      backgroundThrottling: false,
+    },
+  })
+
+  mainWindow.webContents.on('select-bluetooth-device', (event, devices, callback) => {
+    event.preventDefault()
+    bluetoothCallback = callback
+    mainWindow.webContents.send(
+      'ble:devices',
+      devices.map((d) => ({ id: d.deviceId, name: d.deviceName || 'Unknown device' })),
+    )
+  })
+
+  if (DEV_URL) loadDevServer(DEV_URL, 0)
+  else mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
+}
+
+// `npm run dev` starts Vite and Electron together; retry until Vite is listening.
+function loadDevServer(url, attempt) {
+  mainWindow.loadURL(url).catch(() => {
+    if (attempt < 40) setTimeout(() => loadDevServer(url, attempt + 1), 250)
+  })
+}
+
+ipcMain.on('ble:select', (_e, deviceId) => {
+  if (bluetoothCallback) {
+    bluetoothCallback(deviceId || '')
+    bluetoothCallback = null
+  }
+})
+
+ipcMain.handle('fit:save', async (_e, bytes, defaultName) => {
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    title: 'Save ride as FIT',
+    defaultPath: path.join(app.getPath('documents'), defaultName),
+    filters: [{ name: 'FIT activity', extensions: ['fit'] }],
+  })
+  if (canceled || !filePath) return null
+  await fs.writeFile(filePath, Buffer.from(bytes))
+  return filePath
+})
+
+const settingsPath = () => path.join(app.getPath('userData'), 'settings.json')
+
+ipcMain.handle('settings:load', async () => {
+  try {
+    return JSON.parse(await fs.readFile(settingsPath(), 'utf8'))
+  } catch {
+    return null
+  }
+})
+
+ipcMain.handle('settings:save', async (_e, settings) => {
+  await fs.writeFile(settingsPath(), JSON.stringify(settings, null, 2))
+})
+
+// Response cache for Overpass / elevation lookups. Keys are sanitised to a flat file name.
+const cachePath = (key) =>
+  path.join(app.getPath('userData'), 'cache', String(key).replace(/[^a-zA-Z0-9_-]/g, '_') + '.json')
+
+ipcMain.handle('cache:read', async (_e, key) => {
+  try {
+    return await fs.readFile(cachePath(key), 'utf8')
+  } catch {
+    return null
+  }
+})
+
+ipcMain.handle('cache:write', async (_e, key, text) => {
+  await fs.mkdir(path.dirname(cachePath(key)), { recursive: true })
+  await fs.writeFile(cachePath(key), text)
+})
+
+// ── Strava ────────────────────────────────────────────────────────────────────────────
+// The athlete's own Strava API application (client ID + secret) and the OAuth tokens live
+// here, encrypted with the macOS Keychain via safeStorage. The renderer never sees them: it
+// can only ask for the connection status, connect, disconnect and upload.
+const stravaApi = import('./strava.mjs')
+const stravaPath = () => path.join(app.getPath('userData'), 'strava.bin')
+
+async function loadStrava() {
+  try {
+    return JSON.parse(safeStorage.decryptString(await fs.readFile(stravaPath())))
+  } catch {
+    return {}
+  }
+}
+
+async function saveStrava(data) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure storage (Keychain) is not available')
+  await fs.writeFile(stravaPath(), safeStorage.encryptString(JSON.stringify(data)))
+}
+
+const stravaStatus = (d) => ({
+  configured: Boolean(d.clientId && d.clientSecret),
+  clientId: d.clientId ?? '',
+  connected: Boolean(d.tokens?.refreshToken),
+  athlete: d.tokens?.athlete?.name ?? null,
+})
+
+/**
+ * Authorization-code flow in the athlete's own browser: a one-shot HTTP listener on
+ * 127.0.0.1 (always allowed as a Strava redirect) receives the code. Resolves with the code
+ * and the scopes the athlete granted.
+ */
+function authorizeInBrowser(api, clientId) {
+  return new Promise((resolve, reject) => {
+    const state = crypto.randomBytes(16).toString('hex')
+    const page = (msg) => `<!doctype html><meta charset="utf-8"><title>Spinroad</title>` +
+      `<body style="font:16px system-ui;background:#0e0e10;color:#f2f2f5;display:grid;place-items:center;height:90vh">` +
+      `<p>${msg}</p></body>`
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1')
+      if (url.pathname !== '/callback') return res.writeHead(404).end()
+      const ok = url.searchParams.get('state') === state && url.searchParams.get('code')
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end(page(ok ? 'Strava is connected. You can close this tab and return to Spinroad.' : 'Strava was not connected. You can close this tab.'))
+      finish(ok ? null : new Error(url.searchParams.get('error') === 'access_denied' ? 'Strava access was denied' : 'Strava sign-in failed'),
+        { code: url.searchParams.get('code'), scope: url.searchParams.get('scope') })
+    })
+    const timer = setTimeout(() => finish(new Error('Strava sign-in timed out')), 5 * 60_000)
+    let done = false
+    function finish(err, value) {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      server.close()
+      mainWindow?.focus()
+      if (err) reject(err)
+      else resolve(value)
+    }
+    server.on('error', (e) => finish(e))
+    server.listen(0, '127.0.0.1', () => {
+      const redirectUri = `http://127.0.0.1:${server.address().port}/callback`
+      void shell.openExternal(api.authorizeUrl(clientId, redirectUri, state))
+    })
+  })
+}
+
+ipcMain.handle('strava:status', async () => stravaStatus(await loadStrava()))
+
+ipcMain.handle('strava:connect', async (_e, clientId, clientSecret) => {
+  const api = await stravaApi
+  const d = await loadStrava()
+  const creds = {
+    clientId: String(clientId || d.clientId || '').trim(),
+    clientSecret: String(clientSecret || d.clientSecret || '').trim(),
+  }
+  if (!/^\d+$/.test(creds.clientId)) throw new Error('The Client ID is the number shown on strava.com/settings/api')
+  if (!creds.clientSecret) throw new Error('Enter the Client Secret from strava.com/settings/api')
+  const { code, scope } = await authorizeInBrowser(api, creds.clientId)
+  if (!api.grantedUpload(scope)) throw new Error('Spinroad needs permission to upload activities. Connect again and keep that box ticked.')
+  const tokens = await api.exchangeCode(fetch, creds, code)
+  await saveStrava({ ...creds, tokens })
+  return stravaStatus({ ...creds, tokens })
+})
+
+ipcMain.handle('strava:disconnect', async () => {
+  const api = await stravaApi
+  const d = await loadStrava()
+  if (d.tokens?.accessToken) await api.deauthorize(fetch, d.tokens.accessToken).catch(() => {}) // best effort
+  const { tokens: _dropped, ...creds } = d
+  await saveStrava(creds)
+  return stravaStatus(creds)
+})
+
+ipcMain.handle('strava:upload', async (_e, bytes, meta) => {
+  const api = await stravaApi
+  const d = await loadStrava()
+  if (!d.tokens) throw new Error('Strava is not connected')
+  const tokens = await api.freshTokens(fetch, d, d.tokens)
+  if (tokens !== d.tokens) await saveStrava({ ...d, tokens })
+  const uploadId = await api.startUpload(fetch, tokens.accessToken, {
+    bytes: Buffer.from(bytes),
+    name: String(meta.name).slice(0, 255),
+    description: String(meta.description ?? ''),
+    externalId: String(meta.externalId),
+  })
+  return api.waitForActivity(fetch, tokens.accessToken, uploadId)
+})
+
+ipcMain.handle('strava:open-activity', async (_e, activityId) => {
+  if (/^\d+$/.test(String(activityId))) await shell.openExternal(`https://www.strava.com/activities/${activityId}`)
+})
+
+app.whenReady().then(() => {
+  if (app.isPackaged) {
+    // Strict CSP for the shipped app (the Vite dev server needs inline scripts, so dev is exempt).
+    session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
+      cb({
+        responseHeaders: {
+          ...details.responseHeaders,
+          'Content-Security-Policy': [
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+              'connect-src https://overpass-api.de https://overpass.kumi.systems https://api.open-elevation.com',
+          ],
+        },
+      })
+    })
+  }
+  createWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

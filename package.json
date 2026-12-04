@@ -1,0 +1,62 @@
+{
+  "name": "spinroad",
+  "productName": "Spinroad",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Solo indoor cycling simulator: smart trainer control, real-world climbs in 3D, FIT export.",
+  "main": "electron/main.js",
+  "scripts": {
+    "dev": "concurrently -k \"vite --strictPort\" \"node scripts/dev-electron.mjs\"",
+    "build": "vite build && electron-builder",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/dm-sans": "5.3.0",
+    "@fontsource/jetbrains-mono": "5.3.0",
+    "@fontsource/space-grotesk": "5.3.0",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "react-router-dom": "7.18.7",
+    "three": "0.163.0",
+    "zustand": "4.5.2"
+  },
+  "devDependencies": {
+    "@types/react": "18.2.73",
+    "@types/react-dom": "18.2.23",
+    "@types/three": "0.163.0",
+    "@types/web-bluetooth": "0.0.20",
+    "@vitejs/plugin-react": "6.3.1",
+    "concurrently": "8.2.2",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "fit-file-parser": "1.9.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  },
+  "build": {
+    "appId": "dev.spinroad.app",
+    "productName": "Spinroad",
+    "files": [
+      "dist/**",
+      "electron/**",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "mac": {
+      "category": "public.app-category.healthcare-fitness",
+      "target": "dmg",
+      "extendInfo": {
+        "NSBluetoothAlwaysUsageDescription": "Spinroad connects to your smart trainer, power meter, cadence sensor and heart-rate strap."
+      }
+    },
+    "directories": {
+      "output": "release"
+    }
+  },
+  "overrides": {
+    "tar": "8.1.2",
+    "minimatch@>=7.0.0 <11.0.8": "11.0.10"
+  }
+}

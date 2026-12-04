@@ -1,0 +1,84 @@
+import { create } from 'zustand'
+
+export type RideStatus = 'idle' | 'riding' | 'paused' | 'finished'
+
+export interface TickSample {
+  dtS: number
+  power: number
+  speedMs: number
+  cadence: number
+  heartRate: number
+  gradient: number
+  distanceM: number
+  elevationM: number
+}
+
+export interface RideState {
+  status: RideStatus
+  startedAtMs: number
+  elapsedS: number // moving time (excludes pauses)
+  distanceM: number
+  speedMs: number
+  power: number
+  power3s: number
+  cadence: number
+  heartRate: number
+  gradient: number
+  elevationM: number
+  elevationGainM: number
+  powerSum: number // power x seconds, for the running average
+  maxPower: number
+  addSample: (s: TickSample) => void
+  setStatus: (s: RideStatus) => void
+  reset: () => void
+}
+
+// Recent per-tick power for the 3 s average (kept outside the store: changes every frame).
+let recent: { t: number; p: number }[] = []
+
+const initial = {
+  status: 'idle' as RideStatus,
+  startedAtMs: 0,
+  elapsedS: 0,
+  distanceM: 0,
+  speedMs: 0,
+  power: 0,
+  power3s: 0,
+  cadence: 0,
+  heartRate: 0,
+  gradient: 0,
+  elevationM: 0,
+  elevationGainM: 0,
+  powerSum: 0,
+  maxPower: 0,
+}
+
+export const RideStore = create<RideState>((set, get) => ({
+  ...initial,
+  addSample: (s) => {
+    const prev = get()
+    const elapsedS = prev.elapsedS + s.dtS
+    recent.push({ t: elapsedS, p: s.power })
+    while (recent.length && recent[0].t < elapsedS - 3) recent.shift()
+    const gain = prev.elapsedS > 0 ? Math.max(0, s.elevationM - prev.elevationM) : 0
+    set({
+      elapsedS,
+      distanceM: s.distanceM,
+      speedMs: s.speedMs,
+      power: s.power,
+      power3s: recent.reduce((a, r) => a + r.p, 0) / recent.length,
+      cadence: s.cadence,
+      heartRate: s.heartRate,
+      gradient: s.gradient,
+      elevationM: s.elevationM,
+      elevationGainM: prev.elevationGainM + gain,
+      powerSum: prev.powerSum + s.power * s.dtS,
+      maxPower: Math.max(prev.maxPower, s.power),
+    })
+  },
+  setStatus: (status) => set(status === 'riding' && !get().startedAtMs ? { status, startedAtMs: Date.now() } : { status }),
+  reset: () => {
+    recent = []
+    set(initial)
+  },
+}))

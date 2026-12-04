@@ -1,0 +1,21 @@
+// Context bridge: the only surface the renderer has into the main process.
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('bridge', {
+  onBleDevices: (cb) => {
+    const listener = (_e, devices) => cb(devices)
+    ipcRenderer.on('ble:devices', listener)
+    return () => ipcRenderer.removeListener('ble:devices', listener)
+  },
+  selectBleDevice: (deviceId) => ipcRenderer.send('ble:select', deviceId),
+  saveFit: (bytes, defaultName) => ipcRenderer.invoke('fit:save', bytes, defaultName),
+  loadSettings: () => ipcRenderer.invoke('settings:load'),
+  saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
+  cacheRead: (key) => ipcRenderer.invoke('cache:read', key),
+  cacheWrite: (key, text) => ipcRenderer.invoke('cache:write', key, text),
+  stravaStatus: () => ipcRenderer.invoke('strava:status'),
+  stravaConnect: (clientId, clientSecret) => ipcRenderer.invoke('strava:connect', clientId, clientSecret),
+  stravaDisconnect: () => ipcRenderer.invoke('strava:disconnect'),
+  stravaUpload: (bytes, meta) => ipcRenderer.invoke('strava:upload', bytes, meta),
+  openStravaActivity: (activityId) => ipcRenderer.invoke('strava:open-activity', activityId),
+})

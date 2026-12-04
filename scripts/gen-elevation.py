@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""
+Generate the bundled preset routes in src/route/presets/<id>.json (run once, offline;
+the output is committed so preset rides never touch the network at runtime).
+
+1. Road geometry from OpenStreetMap via Overpass: all ways carrying the climb's road `ref`
+   inside a bounding box, joined into a graph, then the shortest path between the start
+   and finish coordinates (this orders the ways and drops side branches/roundabouts).
+2. Resampled to an even 10 m spacing.
+3. Elevation per point, from one of the sources below, then cleaned (clean_profile):
+   --source opentopography  SRTM GL1 (30 m) GeoTIFF from OpenTopography, sampled with
+                            rasterio. Needs `pip install rasterio` and a free API key in
+                            OPENTOPOGRAPHY_API_KEY. This is the plan's reference source.
+   --source terrain-tiles   AWS Open Data terrain tiles (Terrarium PNG, ~30 m SRTM/EU-DEM),
+                            bilinear-sampled. No key; needs Pillow. Used for the committed
+                            presets.
+   --source open-meteo      Copernicus GLO-90 (90 m) via api.open-meteo.com. No key, but too
+                            coarse for hairpin roads (gradient noise of +-100 %).
+
+Usage:  python3 scripts/gen-elevation.py [--source terrain-tiles|open-meteo|opentopography] [preset_id ...]
+"""
+import argparse
+import hashlib
+import heapq
+import json
+import math
+import os
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+OUT_DIR = os.path.join(os.path.dirname(__file__), '..', 'src', 'route', 'presets')
+CACHE_DIR = os.path.join(os.path.dirname(__file__), '.cache')
+UA = 'spinroad-preset-generator/0.1'
+OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter',
+            'https://overpass.private.coffee/api/interpreter']
+SPACING_M = 10.0
+
+PRESETS = {
+    'alpe-dhuez': {
+        'name': "Alpe d'Huez", 'subtitle': "Le Bourg-d’Oisans → Alpe d'Huez (D211)",
+        'ref': '^D ?211$', 'bbox': (45.04, 6.02, 45.10, 6.08),
+        'start': (45.0556, 6.0346), 'end': (45.0918, 6.0688),
+    },
+    'mont-ventoux': {
+        'name': 'Mont Ventoux', 'subtitle': 'Bédoin → summit (D974)',
+        'ref': '^D ?974$', 'bbox': (44.10, 5.15, 44.19, 5.34),
+        'start': (44.1243, 5.1806), 'end': (44.1738, 5.2786),
+    },
+    'stelvio': {
+        'name': 'Passo dello Stelvio', 'subtitle': 'Prato allo Stelvio → pass (SS38)',
+        'ref': '^SS ?38$', 'bbox': (46.52, 10.44, 46.64, 10.61),
+        'start': (46.6190, 10.5900), 'end': (46.5285, 10.4530),
+    },
+}
+
+
+def haversine(a, b):
+    R = 6371008.8
+    p1, p2 = math.radians(a[0]), math.radians(b[0])
+    dp, dl = p2 - p1, math.radians(b[1] - a[1])
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * R * math.asin(math.sqrt(h))
+
+
+def http(url, data=None, tries=4):
+    delay = 2
+    for attempt in range(tries):
+        try:
+            req = urllib.request.Request(url, data=data, headers={'User-Agent': UA})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return r.read()
+        except Exception as e:  # noqa: BLE001 - network errors of all kinds are retried
+            if attempt == tries - 1:
+                raise
+            rate_limited = getattr(e, 'code', None) == 429
+            print('    retry after error: %s' % e, file=sys.stderr)
+            time.sleep(65 if rate_limited else delay)  # Open-Meteo limits are per minute
+            delay *= 2
+
+
+def fetch_ways(preset):
+    s, w, n, e = preset['bbox']
+    query = '[out:json][timeout:90];way["highway"]["ref"~"%s"](%f,%f,%f,%f);out geom;' % (preset['ref'], s, w, n, e)
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    cache = os.path.join(CACHE_DIR, 'overpass-%s.json' % hashlib.sha1(query.encode()).hexdigest()[:12])
+    if os.path.exists(cache):
+        with open(cache) as f:
+            return json.load(f)['elements']
+    body = urllib.parse.urlencode({'data': query}).encode()
+    last = None
+    for endpoint in OVERPASS:
+        try:
+            raw = http(endpoint, body)
+            data = json.loads(raw)
+            with open(cache, 'w') as f:
+                f.write(raw.decode())
+            return data['elements']
+        except Exception as e:  # noqa: BLE001
+            last = e
+            print('    %s failed: %s' % (endpoint, e), file=sys.stderr)
+            time.sleep(1)
+    raise RuntimeError('all Overpass endpoints failed: %s' % last)
+
+
+def shortest_path(ways, start, end):
+    # Geometry only: one-way tags are ignored (village loops are often one-way downhill),
+    # and way endpoints are bridged to any other way within GAP_M (untagged OSM gaps).
+    GAP_M = 40.0
+    coords, adj, way_nodes = {}, {}, []
+
+    def link(a, b, d):
+        adj.setdefault(a, []).append((b, d))
+        adj.setdefault(b, []).append((a, d))
+
+    for way in ways:
+        nodes, geom = way['nodes'], way['geometry']
+        way_nodes.append(nodes)
+        for i, (nid, g) in enumerate(zip(nodes, geom)):
+            coords[nid] = (g['lat'], g['lon'])
+            if i:
+                link(nodes[i - 1], nid, haversine(coords[nodes[i - 1]], coords[nid]))
+    for wi, nodes in enumerate(way_nodes):
+        for end_node in (nodes[0], nodes[-1]):
+            for wj, other in enumerate(way_nodes):
+                if wj == wi:
+                    continue
+                best = min(other, key=lambda n: haversine(coords[n], coords[end_node]))
+                d = haversine(coords[best], coords[end_node])
+                if 0 < d < GAP_M:
+                    link(end_node, best, d)
+    src = min(coords, key=lambda n: haversine(coords[n], start))
+    dst = min(coords, key=lambda n: haversine(coords[n], end))
+    dist, prev, heap = {src: 0.0}, {}, [(0.0, src)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if u == dst:
+            break
+        if d > dist.get(u, math.inf):
+            continue
+        for v, w in adj.get(u, []):
+            if d + w < dist.get(v, math.inf):
+                dist[v], prev[v] = d + w, u
+                heapq.heappush(heap, (d + w, v))
+    if dst not in dist:
+        raise RuntimeError('start and finish are not connected by ways with that ref')
+    path = [dst]
+    while path[-1] != src:
+        path.append(prev[path[-1]])
+    return [coords[n] for n in reversed(path)]
+
+
+def resample(points, spacing):
+    out, carry = [points[0]], 0.0
+    for a, b in zip(points, points[1:]):
+        seg = haversine(a, b)
+        t = spacing - carry
+        while t <= seg:
+            f = t / seg
+            out.append((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f))
+            t += spacing
+        carry = seg - (t - spacing)
+    if haversine(out[-1], points[-1]) > 1:
+        out.append(points[-1])
+    return out
+
+
+def elevations_open_meteo(points):
+    elev = []
+    for i in range(0, len(points), 100):
+        chunk = points[i:i + 100]
+        url = 'https://api.open-meteo.com/v1/elevation?latitude=%s&longitude=%s' % (
+            ','.join('%.6f' % p[0] for p in chunk), ','.join('%.6f' % p[1] for p in chunk))
+        elev += json.loads(http(url))['elevation']
+        time.sleep(0.3)
+    return elev
+
+
+def elevations_terrain_tiles(points, zoom=14):
+    """Bilinear sample of AWS Open Data terrain tiles (Terrarium PNG; SRTM / EU-DEM ~30 m)."""
+    from io import BytesIO
+    from PIL import Image  # bundled with most Python distributions (Anaconda)
+
+    tiles = {}
+
+    def tile(tx, ty):
+        if (tx, ty) not in tiles:
+            os.makedirs(CACHE_DIR, exist_ok=True)
+            path = os.path.join(CACHE_DIR, 'terrarium-%d-%d-%d.png' % (zoom, tx, ty))
+            if not os.path.exists(path):
+                url = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/%d/%d/%d.png' % (zoom, tx, ty)
+                with open(path, 'wb') as f:
+                    f.write(http(url))
+            tiles[(tx, ty)] = Image.open(BytesIO(open(path, 'rb').read())).convert('RGB').load()
+        return tiles[(tx, ty)]
+
+    def height(px, py):  # global pixel coordinates at this zoom
+        tx, ty = int(px // 256), int(py // 256)
+        r, g, b = tile(tx, ty)[int(px) % 256, int(py) % 256]
+        return r * 256 + g + b / 256 - 32768
+
+    out, n = [], 2 ** zoom
+    for lat, lon in points:
+        x = (lon + 180) / 360 * n * 256 - 0.5
+        lr = math.radians(lat)
+        y = (1 - math.log(math.tan(lr) + 1 / math.cos(lr)) / math.pi) / 2 * n * 256 - 0.5
+        x0, y0 = math.floor(x), math.floor(y)
+        fx, fy = x - x0, y - y0
+        h00, h10, h01, h11 = height(x0, y0), height(x0 + 1, y0), height(x0, y0 + 1), height(x0 + 1, y0 + 1)
+        out.append((h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy)
+    return out
+
+
+def elevations_opentopography(points, bbox):
+    import rasterio  # only needed for this source
+
+    key = os.environ.get('OPENTOPOGRAPHY_API_KEY')
+    if not key:
+        sys.exit('Set OPENTOPOGRAPHY_API_KEY (free at https://portal.opentopography.org/)')
+    s, w, n, e = bbox
+    url = ('https://portal.opentopography.org/API/globaldem?demtype=SRTMGL1&south=%f&north=%f&west=%f&east=%f'
+           '&outputFormat=GTiff&API_Key=%s') % (s - 0.01, n + 0.01, w - 0.01, e + 0.01, key)
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    tif = os.path.join(CACHE_DIR, 'srtm-%f-%f-%f-%f.tif' % (s, w, n, e))
+    if not os.path.exists(tif):
+        with open(tif, 'wb') as f:
+            f.write(http(url))
+    with rasterio.open(tif) as ds:
+        return [float(v[0]) for v in ds.sample([(p[1], p[0]) for p in points])]
+
+
+def clean_profile(elev, spacing=SPACING_M, max_grade=0.15):
+    """
+    DEM samples along switchbacks are noisy: 30 m pixels on a steep mountainside, plus
+    OSM/DEM misregistration, give 10 m gradients of +-50 %. Clean in three steps:
+    median (kills spikes) → ~200 m moving average → cap local gradients at max_grade by
+    pushing the excess climb into neighbouring segments (sum-preserving).
+    """
+    import statistics
+
+    n = len(elev)
+    med = [statistics.median(elev[max(0, i - 7):i + 8]) for i in range(n)]
+    avg = [sum(med[max(0, i - 10):i + 11]) / len(med[max(0, i - 10):i + 11]) for i in range(n)]
+    slopes = [(b - a) / spacing for a, b in zip(avg, avg[1:])]
+    for _ in range(5000):
+        moved = False
+        for i, sl in enumerate(slopes):
+            if abs(sl) > max_grade:
+                excess = sl - math.copysign(max_grade, sl)
+                slopes[i] -= excess
+                left, right = max(0, i - 1), min(len(slopes) - 1, i + 1)
+                slopes[left] += excess / 2
+                slopes[right] += excess / 2
+                moved = True
+        if not moved:
+            break
+    out = [elev[0]]
+    for sl in slopes:
+        out.append(out[-1] + sl * spacing)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--source', choices=['terrain-tiles', 'open-meteo', 'opentopography'], default='opentopography')
+    ap.add_argument('presets', nargs='*', default=list(PRESETS))
+    args = ap.parse_args()
+    os.makedirs(OUT_DIR, exist_ok=True)
+
+    for pid in args.presets:
+        p = PRESETS[pid]
+        print('%s: fetching OSM ways' % pid)
+        path = shortest_path(fetch_ways(p), p['start'], p['end'])
+        pts = resample(path, SPACING_M)
+        print('  %d OSM nodes → %d points at %.0f m' % (len(path), len(pts), SPACING_M))
+        if args.source == 'terrain-tiles':
+            elev = elevations_terrain_tiles(pts)
+            source = 'AWS Open Data terrain tiles (Terrarium; SRTM/EU-DEM ~30 m)'
+        elif args.source == 'open-meteo':
+            elev = elevations_open_meteo(pts)
+            source = 'Copernicus GLO-90 via Open-Meteo'
+        else:
+            elev = elevations_opentopography(pts, p['bbox'])
+            source = 'SRTM GL1 via OpenTopography'
+        length = sum(haversine(a, b) for a, b in zip(pts, pts[1:]))
+        raw_gain = sum(max(0.0, b - a) for a, b in zip(elev, elev[1:]))
+        elev = clean_profile(elev)
+        gain = sum(max(0.0, b - a) for a, b in zip(elev, elev[1:]))
+        steepest = max((b - a) / SPACING_M * 100 for a, b in zip(elev, elev[1:]))
+        print('  %.2f km, %.0f → %.0f m, gain %.0f m (raw %.0f m), max %.1f %%'
+              % (length / 1000, elev[0], elev[-1], gain, raw_gain, steepest))
+        out = {
+            'id': pid, 'name': p['name'], 'subtitle': p['subtitle'],
+            'source': 'Geometry (c) OpenStreetMap contributors (ODbL); elevation: ' + source,
+            'points': [{'lat': round(a, 6), 'lon': round(b, 6), 'elevationM': round(z, 1)}
+                       for (a, b), z in zip(pts, elev)],
+        }
+        with open(os.path.join(OUT_DIR, pid + '.json'), 'w') as f:
+            json.dump(out, f, separators=(',', ':'))
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,111 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { interpolateMissing } from '../../src/route/ElevationSource'
+import { parseOverpass } from '../../src/route/OSMFetcher'
+import {
+  buildRoute,
+  haversineM,
+  resampleWaypoints,
+  sampleRoute,
+  smoothElevation,
+  type Waypoint,
+} from '../../src/route/RouteBuilder'
+import { RouteStore } from '../../src/route/RouteStore'
+
+/** A straight route due north: 1e-4 deg latitude ~ 11.1 m per step. */
+const straightNorth = (n: number, elev: (i: number) => number): Waypoint[] =>
+  Array.from({ length: n }, (_, i) => ({ lat: 45 + i * 1e-4, lon: 6, elevationM: elev(i) }))
+
+describe('RouteBuilder', () => {
+  it('measures known distances (1 deg latitude ~ 111,195 m)', () => {
+    expect(haversineM({ lat: 0, lon: 0 }, { lat: 1, lon: 0 })).toBeCloseTo(111195, -1)
+    const r = buildRoute([{ lat: 45, lon: 6, elevationM: 0 }, { lat: 46, lon: 6, elevationM: 0 }])
+    // The plan quotes 111,139 m; the mean-radius haversine gives 111,195 m (0.05 % apart).
+    expect(Math.abs(r[1].distanceFromStartM - 111139) / 111139).toBeLessThan(0.001)
+  })
+
+  it('10 m rise over 100 m = 10 %', () => {
+    // steady 1.11 m per 11.1 m step = 10 %
+    const step = haversineM({ lat: 45, lon: 6 }, { lat: 45.0001, lon: 6 })
+    const r = buildRoute(straightNorth(20, (i) => i * step * 0.1))
+    for (const p of r.slice(2, -3)) expect(p.gradientPercent).toBeCloseTo(10, 5)
+  })
+
+  it('smoothing cuts a spike by >= 50 %', () => {
+    const raw = [100, 100, 100, 100, 120, 100, 100, 100, 100]
+    const smoothed = smoothElevation(raw)
+    expect(smoothed[4] - 100).toBeLessThanOrEqual(10)
+  })
+
+  it('projects to local metres anchored at the midpoint', () => {
+    const r = buildRoute(straightNorth(11, () => 0))
+    expect(r[5].x).toBeCloseTo(0)
+    expect(r[5].z).toBeCloseTo(0)
+    expect(r[10].z).toBeCloseTo(r[10].distanceFromStartM - r[5].distanceFromStartM, 3)
+  })
+
+  it('samples interpolated positions', () => {
+    const r = buildRoute(straightNorth(3, (i) => i * 10))
+    const s = sampleRoute(r, r[1].distanceFromStartM / 2)
+    expect(s.index).toBe(0)
+    expect(s.z).toBeCloseTo((r[0].z + r[1].z) / 2)
+  })
+
+  it('resamples to even spacing', () => {
+    const wp = [{ lat: 45, lon: 6, elevationM: 0 }, { lat: 45.001, lon: 6, elevationM: 100 }] // ~111 m
+    const out = resampleWaypoints(wp, 10)
+    expect(out.length).toBe(13) // 0, 10, ... 110, end
+    expect(haversineM(out[0], out[1])).toBeCloseTo(10, 1)
+    expect(out[1].elevationM).toBeCloseTo(9, 0)
+  })
+})
+
+describe('RouteStore', () => {
+  beforeEach(() => RouteStore.getState().load(buildRoute(straightNorth(10, (i) => (i < 5 ? i * 2 : 10))), 'test'))
+
+  it('advances index and distance', () => {
+    const s = RouteStore.getState()
+    const p = s.points
+    s.advance(p[3].distanceFromStartM + 1)
+    expect(RouteStore.getState().currentIndex).toBe(3)
+    expect(RouteStore.getState().currentGradient()).toBe(p[3].gradientPercent)
+  })
+
+  it('looks ahead by speed * seconds', () => {
+    const s = RouteStore.getState()
+    const p = s.points
+    expect(s.lookAheadGradient(5, (p[7].distanceFromStartM + 1) / 5)).toBe(p[7].gradientPercent)
+  })
+
+  it('signals completion at the last point and clamps distance', () => {
+    RouteStore.getState().advance(1e6)
+    const s = RouteStore.getState()
+    expect(s.finished).toBe(true)
+    expect(s.currentDistanceM).toBe(s.points[s.points.length - 1].distanceFromStartM)
+  })
+})
+
+describe('OSM parsing', () => {
+  it('orders relation ways and flips reversed ones', () => {
+    const json = {
+      elements: [{
+        type: 'relation' as const,
+        members: [
+          { type: 'way', geometry: [{ lat: 1, lon: 1 }, { lat: 0, lon: 0 }] }, // reversed first way
+          { type: 'way', geometry: [{ lat: 1, lon: 1 }, { lat: 2, lon: 2 }] },
+          { type: 'way', geometry: [{ lat: 3, lon: 3 }, { lat: 2, lon: 2 }] }, // reversed
+        ],
+      }],
+    }
+    expect(parseOverpass(json).map((w) => w.lat)).toEqual([0, 1, 2, 3])
+  })
+})
+
+describe('Elevation fallback', () => {
+  it('interpolates between known endpoints', () => {
+    const out = interpolateMissing([{ lat: 0, lon: 0, elevationM: 100 }, { lat: 0, lon: 0 }, { lat: 0, lon: 0, elevationM: 200 }])
+    expect(out[1].elevationM).toBe(150)
+  })
+  it('falls back to flat 0 m', () => {
+    expect(interpolateMissing([{ lat: 0, lon: 0 }]).map((w) => w.elevationM)).toEqual([0])
+  })
+})

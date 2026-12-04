@@ -1,0 +1,31 @@
+// Typed access to the Electron preload bridge. `bridge` is undefined when the renderer
+// runs in a plain browser (e.g. `vite` alone), so every caller has a browser fallback.
+
+export interface BleDeviceInfo { id: string; name: string }
+
+export interface StravaStatus { configured: boolean; clientId: string; connected: boolean; athlete: string | null }
+export interface StravaUploadMeta { name: string; description: string; externalId: string }
+
+export interface Bridge {
+  onBleDevices(cb: (devices: BleDeviceInfo[]) => void): () => void
+  selectBleDevice(deviceId: string): void
+  saveFit(bytes: Uint8Array, defaultName: string): Promise<string | null>
+  loadSettings(): Promise<unknown>
+  saveSettings(settings: unknown): Promise<void>
+  cacheRead(key: string): Promise<string | null>
+  cacheWrite(key: string, text: string): Promise<void>
+  stravaStatus(): Promise<StravaStatus>
+  /** Opens Strava's consent page in the browser; resolves once the athlete has approved. */
+  stravaConnect(clientId: string, clientSecret: string): Promise<StravaStatus>
+  stravaDisconnect(): Promise<StravaStatus>
+  stravaUpload(bytes: Uint8Array, meta: StravaUploadMeta): Promise<{ activityId: string; duplicate: boolean }>
+  openStravaActivity(activityId: string): Promise<void>
+}
+
+/** Error text from a failed bridge call, without Electron's "Error invoking remote method" prefix. */
+export function bridgeError(e: unknown): string {
+  return String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+}
+
+export const bridge: Bridge | undefined =
+  typeof window !== 'undefined' ? (window as unknown as { bridge?: Bridge }).bridge : undefined
