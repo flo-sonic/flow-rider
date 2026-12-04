@@ -49,6 +49,16 @@ describe('CSC cadence', () => {
     expect(c.update(both(11, 512), 4000)).toBe(0) // > 3 s with no new event
   })
 
+  it('restarts the measurement after a stop instead of averaging across it', () => {
+    const c = new CadenceCalculator()
+    c.update(crank(10, 0), 0)
+    c.update(crank(11, 683), 667) // 90 rpm
+    expect(c.update(crank(11, 683), 4000)).toBe(0) // stopped
+    // Pedalling again 10 s later: not 1 rev / 10 s = 6 rpm
+    expect(c.update(crank(12, 683 + 10240), 10667)).toBe(0)
+    expect(c.update(crank(13, 683 + 10240 + 683), 11333)).toBeCloseTo(90, 0)
+  })
+
   it('returns null without crank data', () => {
     expect(new CadenceCalculator().update(dv(0x01, 1, 0, 0, 0, 0, 0), 0)).toBeNull()
   })

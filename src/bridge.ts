@@ -1,9 +1,13 @@
 // Typed access to the Electron preload bridge. `bridge` is undefined when the renderer
 // runs in a plain browser (e.g. `vite` alone), so every caller has a browser fallback.
 
+import type { SegmentCandidate } from './route/segments'
+
 export interface BleDeviceInfo { id: string; name: string }
 
-export interface StravaStatus { configured: boolean; clientId: string; connected: boolean; athlete: string | null }
+/** `segments`: the connection may read public segments (older connections only granted uploads). */
+export interface StravaStatus { configured: boolean; clientId: string; connected: boolean; athlete: string | null; segments: boolean }
+export interface StravaSegmentRecords { id: number; kom: string | null; qom: string | null; prS: number | null }
 export interface StravaUploadMeta { name: string; description: string; externalId: string }
 
 export interface Bridge {
@@ -23,6 +27,9 @@ export interface Bridge {
   stravaConnect(clientId: string, clientSecret: string): Promise<StravaStatus>
   stravaDisconnect(): Promise<StravaStatus>
   stravaUpload(bytes: Uint8Array, meta: StravaUploadMeta): Promise<{ activityId: string; duplicate: boolean }>
+  /** Segments in each box (`[south, west, north, east]`), without duplicates. */
+  stravaExploreSegments(boxes: [number, number, number, number][]): Promise<SegmentCandidate[]>
+  stravaSegmentRecords(ids: number[]): Promise<StravaSegmentRecords[]>
   openStravaActivity(activityId: string): Promise<void>
 }
 

@@ -1,5 +1,8 @@
 import * as THREE from 'three'
 import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
+import type { Precipitation as PrecipitationKind } from '../weather/weather'
+import type { Lighting } from './lighting'
+import { Precipitation } from './Precipitation'
 import { RiderAvatar } from './RiderAvatar'
 import { buildRoadMesh } from './RoadMesh'
 import { RoutePath, smoothRoutePoints } from './RoutePath'
@@ -22,8 +25,17 @@ const LEAN_TAU_S = 0.3 // lean follows the corner with this time constant
 const CAMERA_TAU_S = 0.35 // chase camera lags the rider's turns with this time constant
 const CAMERA_ROLL = 0.2 // share of the rider's lean the camera banks with
 const G = 9.81
+const GHOST_LANE_OFFSET = 0.5 // the ghost rides just left of the rider, so passing it never clips
+const GHOST_OPACITY = 0.38
+const GHOST_CADENCE = 85
+const LIGHTING_TAU_S = 2.5 // sky and light ease to a new time of day / weather over a few seconds
 
-export interface WorldFrame { distanceM: number; speedMs: number; cadence: number }
+export interface WorldFrame {
+  distanceM: number
+  speedMs: number
+  cadence: number
+  ghostDistanceM?: number | null // position on the route (within the lap); null/undefined: no ghost
+}
 
 /**
  * Three.js scene. The rider stays at the origin and the world group is translated
@@ -50,6 +62,17 @@ export class WorldScene {
   private road: THREE.Group | null = null
   private resizeObserver: ResizeObserver
   private frameTimes: number[] = []
+  private ambient = new THREE.AmbientLight(0xffffff, 0.2)
+  private hemi = new THREE.HemisphereLight(0xcfe3ff, 0x4a5a32, 1.1)
+  private sun = new THREE.DirectionalLight(0xfff1dc, 2.6)
+  private fog = new THREE.FogExp2(HORIZON_COLOR.getHex(), 0.0021)
+  private background = HORIZON_COLOR.clone()
+  private lighting: Lighting | null = null // what the scene shows now
+  private lightingTarget: Lighting | null = null // what it eases towards
+  private precipitation = new Precipitation()
+  private velocity = new THREE.Vector3()
+  private ghost: RiderAvatar | null = null
+  private ghostLastM: number | null = null
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -59,14 +82,13 @@ export class WorldScene {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
 
-    this.scene.background = HORIZON_COLOR
-    this.scene.fog = new THREE.FogExp2(HORIZON_COLOR, 0.0021)
+    this.scene.background = this.background
+    this.scene.fog = this.fog
     // Sky fill from the hemisphere light; a low ambient keeps shadowed sides from going black.
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.2))
-    this.scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x4a5a32, 1.1))
-    // The rider stays at the origin, so a fixed sun aimed at the origin with a small shadow
+    this.scene.add(this.ambient, this.hemi)
+    // The rider stays at the origin, so a sun aimed at the origin with a small shadow
     // frustum always covers the rider and the scenery around them.
-    const sun = new THREE.DirectionalLight(0xfff1dc, 2.6)
+    const sun = this.sun
     sun.position.copy(SUN_DIRECTION).multiplyScalar(150)
     sun.castShadow = true
     sun.shadow.mapSize.set(2048, 2048)
@@ -74,7 +96,7 @@ export class WorldScene {
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.04
     this.rider.group.traverse((o) => (o.castShadow = o.receiveShadow = o instanceof THREE.Mesh))
-    this.scene.add(sun, this.sky, this.world, this.rider.group)
+    this.scene.add(sun, this.sky, this.world, this.rider.group, this.precipitation.group)
 
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(canvas.parentElement ?? canvas)
@@ -107,14 +129,14 @@ export class WorldScene {
   }
 
   /** Position (three.js coords) on the smooth path at distance d, shifted into the rider's lane. */
-  private lanePoint(d: number, lift = 0): THREE.Vector3 {
+  private lanePoint(d: number, lift = 0, lane = RIDER_LANE_OFFSET): THREE.Vector3 {
     this.path!.sample(d, this.pos, this.tan)
     const len = Math.hypot(this.tan.x, this.tan.z) || 1
     // Right of the direction of travel is (-tz, tx).
     return new THREE.Vector3(
-      this.pos.x - (this.tan.z / len) * RIDER_LANE_OFFSET,
+      this.pos.x - (this.tan.z / len) * lane,
       this.pos.y + lift,
-      this.pos.z + (this.tan.x / len) * RIDER_LANE_OFFSET,
+      this.pos.z + (this.tan.x / len) * lane,
     )
   }
 
@@ -166,6 +188,10 @@ export class WorldScene {
     this.camera.rotateZ(this.lean * CAMERA_ROLL)
     this.sky.position.copy(this.camera.position)
 
+    this.updateGhost(dt, frame.ghostDistanceM ?? null, riderPos)
+    this.easeLighting(dt)
+    this.precipitation.update(dt, this.velocity.copy(this.heading(d)).multiplyScalar(frame.speedMs))
+
     this.terrain?.update(riderPos.x, riderPos.z)
     this.scenery?.update(d)
     for (const chunk of this.road?.children ?? []) {
@@ -173,6 +199,95 @@ export class WorldScene {
       chunk.visible = Math.hypot(c.x - riderPos.x, c.z - riderPos.z) < ROAD_VISIBLE_RADIUS
     }
     this.renderer.render(this.scene, this.camera)
+  }
+
+  /** Shows or removes the translucent ghost rider. */
+  setGhost(on: boolean) {
+    if (on === !!this.ghost) return
+    if (!on) {
+      this.scene.remove(this.ghost!.group)
+      this.ghost!.dispose()
+      this.ghost = null
+      return
+    }
+    const ghost = new RiderAvatar()
+    ghost.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Line)) return
+      o.castShadow = o.receiveShadow = false
+      o.renderOrder = 1 // after the opaque world, so it blends over the road
+      for (const m of [o.material].flat() as THREE.Material[]) {
+        m.transparent = true
+        m.opacity = GHOST_OPACITY
+        m.depthWrite = false
+        if (m instanceof THREE.MeshStandardMaterial) m.emissive.set(0x3d7cff).multiplyScalar(0.35)
+      }
+    })
+    ghost.group.visible = false
+    this.ghost = ghost
+    this.ghostLastM = null
+    this.scene.add(ghost.group)
+  }
+
+  private updateGhost(dt: number, d: number | null, riderPos: THREE.Vector3) {
+    const ghost = this.ghost
+    if (!ghost) return
+    ghost.group.visible = d !== null
+    if (d === null) return
+    const speed = this.ghostLastM !== null && dt > 0 && d >= this.ghostLastM ? (d - this.ghostLastM) / dt : 0
+    this.ghostLastM = d
+    ghost.group.position.copy(this.lanePoint(d, 0, GHOST_LANE_OFFSET)).sub(riderPos)
+    ghost.group.lookAt(this.heading(d).add(ghost.group.position))
+    ghost.update(dt, speed, speed > 0.5 ? GHOST_CADENCE : 0, sampleRoute(this.points, d).gradientPercent)
+  }
+
+  /** Sky, sun and fog for the time of day and weather; eased in over a few seconds. */
+  setLighting(target: Lighting) {
+    this.lightingTarget = target
+    if (!this.lighting) {
+      this.lighting = {
+        ...target,
+        skyTop: target.skyTop.clone(), skyHorizon: target.skyHorizon.clone(), skyBottom: target.skyBottom.clone(),
+        skyDir: target.skyDir.clone(), lightDir: target.lightDir.clone(), lightColor: target.lightColor.clone(),
+        hemiSky: target.hemiSky.clone(), hemiGround: target.hemiGround.clone(),
+      }
+      this.applyLighting()
+    }
+  }
+
+  setPrecipitation(kind: PrecipitationKind, mmH: number) {
+    this.precipitation.set(kind, mmH)
+  }
+
+  private easeLighting(dt: number) {
+    const cur = this.lighting
+    const to = this.lightingTarget
+    if (!cur || !to) return
+    const k = 1 - Math.exp(-dt / LIGHTING_TAU_S)
+    for (const key of ['skyTop', 'skyHorizon', 'skyBottom', 'lightColor', 'hemiSky', 'hemiGround'] as const) cur[key].lerp(to[key], k)
+    for (const key of ['skyDir', 'lightDir'] as const) cur[key].lerp(to[key], k).normalize()
+    for (const key of ['sunGlow', 'lightIntensity', 'hemiIntensity', 'ambient', 'fogDensity', 'exposure'] as const) cur[key] += (to[key] - cur[key]) * k
+    this.applyLighting()
+  }
+
+  private applyLighting() {
+    const l = this.lighting!
+    const u = (this.sky.material as THREE.ShaderMaterial).uniforms
+    ;(u.top.value as THREE.Color).copy(l.skyTop)
+    ;(u.horizon.value as THREE.Color).copy(l.skyHorizon)
+    ;(u.bottom.value as THREE.Color).copy(l.skyBottom)
+    ;(u.sunDir.value as THREE.Vector3).copy(l.skyDir)
+    u.glow.value = l.sunGlow
+    this.background.copy(l.skyHorizon)
+    this.fog.color.copy(l.skyHorizon)
+    this.fog.density = l.fogDensity
+    this.sun.position.copy(l.lightDir).multiplyScalar(150)
+    this.sun.color.copy(l.lightColor)
+    this.sun.intensity = l.lightIntensity
+    this.hemi.color.copy(l.hemiSky)
+    this.hemi.groundColor.copy(l.hemiGround)
+    this.hemi.intensity = l.hemiIntensity
+    this.ambient.intensity = l.ambient
+    this.renderer.toneMappingExposure = l.exposure
   }
 
   get fps(): number {
@@ -207,6 +322,8 @@ export class WorldScene {
   dispose() {
     this.resizeObserver.disconnect()
     this.disposeRoute()
+    this.setGhost(false)
+    this.precipitation.dispose()
     this.rider.dispose()
     this.sky.geometry.dispose()
     ;(this.sky.material as THREE.Material).dispose()

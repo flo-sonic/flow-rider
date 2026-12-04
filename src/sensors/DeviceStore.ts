@@ -11,6 +11,7 @@ export interface DeviceState {
   heartRate: number // bpm
   trainerConnected: boolean
   lastDataAtMs: number // for stale-data detection
+  cadenceAtMs: number // last reading that carried cadence: other devices keep lastDataAtMs fresh
   devices: Record<DeviceType, { status: ConnectionStatus; name?: string }>
   setReading: (r: Partial<Reading>) => void
   setSourceMode: (m: 'ble' | 'mock') => void
@@ -31,10 +32,14 @@ export const DeviceStore = create<DeviceState>((set) => ({
   heartRate: 0,
   trainerConnected: false,
   lastDataAtMs: 0,
+  cadenceAtMs: 0,
   devices: noDevices(),
-  setReading: (r) => set({ ...r, lastDataAtMs: Date.now() }),
+  setReading: (r) => {
+    const now = Date.now()
+    set(r.cadence !== undefined ? { ...r, lastDataAtMs: now, cadenceAtMs: now } : { ...r, lastDataAtMs: now })
+  },
   setSourceMode: (sourceMode) =>
-    set({ sourceMode, power: 0, cadence: 0, heartRate: 0, lastDataAtMs: 0, trainerConnected: false, devices: noDevices() }),
+    set({ sourceMode, power: 0, cadence: 0, heartRate: 0, lastDataAtMs: 0, cadenceAtMs: 0, trainerConnected: false, devices: noDevices() }),
   setDevice: (type, status, name) =>
     set((s) => ({
       devices: { ...s.devices, [type]: { status, name: name ?? s.devices[type].name } },

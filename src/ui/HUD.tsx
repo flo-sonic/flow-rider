@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
+import { PacerStore, pacerDistanceAt, pacerTimeAt, type Pacer } from '../ride/PacerStore'
+import { planPowerAt } from '../ride/pacing'
 import { RideStore } from '../ride/RideStore'
+import { bearingDeg, headwindMs } from '../physics/wind'
+import { WeatherStore } from '../weather/WeatherStore'
+import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { RouteStore } from '../route/RouteStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
 import { getActiveSource } from '../sensors/activeSource'
@@ -86,6 +91,25 @@ function SpeedPanel() {
         </b>
       </div>
       <div className="hud-row"><span className="hud-label">Distance</span><b>{distance.toFixed(2)} {distanceUnit(units)}</b></div>
+      <WindRow />
+    </div>
+  )
+}
+
+/** Live weather: the wind along the road at rider height. */
+function WindRow() {
+  const weather = WeatherStore((s) => s.weather)
+  const index = RouteStore((s) => s.currentIndex)
+  const units = SettingsStore((s) => s.units)
+  if (!weather) return null
+  const hw = headwindMs(weather.windSpeedMs, weather.windFromDeg, bearingDeg(RouteStore.getState().points, index))
+  const label = Math.abs(hw) < 0.5 ? 'calm' : hw > 0 ? 'head' : 'tail'
+  return (
+    <div className="hud-row">
+      <span className="hud-label">Wind</span>
+      <b className={label === 'head' ? 'climb' : label === 'tail' ? 'descent' : ''}>
+        {label === 'calm' ? 'Calm' : `${Math.round(fmtSpeed(Math.abs(hw), units))} ${speedUnit(units)} ${label}`}
+      </b>
     </div>
   )
 }
@@ -93,6 +117,7 @@ function SpeedPanel() {
 /** Next 10 km of the route. Re-rendered every 5 s, not every frame. */
 function MiniProfile() {
   const points = RouteStore((s) => s.points)
+  const segments = SegmentTimer((s) => s.segments)
   const [at, setAt] = useState(() => RouteStore.getState().currentDistanceM)
   useEffect(() => {
     const id = setInterval(() => setAt(RouteStore.getState().currentDistanceM), 5000)
@@ -103,7 +128,139 @@ function MiniProfile() {
   const from = Math.max(0, Math.min(at - 300, end - 10_000))
   return (
     <div className="hud-profile">
-      <ElevationProfile points={points} fromM={from} toM={from + 10_000} markerM={at} width={520} height={70} />
+      <ElevationProfile points={points} fromM={from} toM={from + 10_000} markerM={at} segments={segments} width={520} height={70} />
+    </div>
+  )
+}
+
+const SEGMENT_AHEAD_M = 1000
+const RESULT_SHOWN_S = 20
+
+/** "+0:23" / "−0:23": a time difference against a reference. */
+const fmtDelta = (s: number) => `${s > 0 ? '+' : '−'}${fmtDuration(Math.abs(s))}`
+
+/** Strava segments: the next one coming up, the ones being ridden, and the latest result. */
+function SegmentPanel() {
+  const segments = SegmentTimer((s) => s.segments)
+  const active = SegmentTimer((s) => s.active)
+  const results = SegmentTimer((s) => s.results)
+  const nowS = RideStore((s) => Math.floor(s.elapsedS))
+  const atM = RouteStore((s) => Math.round(s.currentDistanceM / 10) * 10)
+  const units = SettingsStore((s) => s.units)
+  if (!segments.length) return null
+
+  const last = results[results.length - 1]
+  const showResult = last && nowS - last.finishedAtS < RESULT_SHOWN_S
+  // The ones finishing soonest first; at most two, overlapping segments are common.
+  const riding = [...active].sort((a, b) => a.segment.endM - b.segment.endM).slice(0, 2)
+  const next = !riding.length && segments.find((s) => s.startM >= atM && s.startM - atM <= SEGMENT_AHEAD_M)
+  if (!showResult && !riding.length && !next) return null
+
+  return (
+    <div className="hud-segments">
+      {showResult && <SegmentFinish result={last} />}
+      {riding.map(({ segment, startS }) => {
+        const timeS = nowS - startS
+        const span = segment.endM - segment.startM
+        const done = Math.min(1, Math.max(0, (atM - segment.startM) / span))
+        // Where the KOM would be at this point, at an even pace.
+        const vsKom = segment.komS !== null ? timeS - segment.komS * done : null
+        return (
+          <div key={segment.id} className="seg-live">
+            <div className="seg-head">
+              <span className="hud-label">Segment</span>
+              <span className="seg-time">{fmtDuration(timeS)}</span>
+            </div>
+            <div className="seg-name">{segment.name}</div>
+            <div className="seg-bar"><span style={{ width: `${done * 100}%` }} /></div>
+            <div className="seg-foot">
+              <span>{fmtDistance(Math.max(0, segment.endM - atM), units).toFixed(2)} {distanceUnit(units)} to go</span>
+              {vsKom !== null && <span className={vsKom > 0 ? 'behind' : 'ahead'}>{fmtDelta(vsKom)} vs KOM pace</span>}
+            </div>
+          </div>
+        )
+      })}
+      {next && (
+        <div className="seg-next">
+          <span className="hud-label">Segment ahead</span>
+          <div className="seg-name">{next.name}</div>
+          <span className="seg-foot">Starts in {Math.round(fmtDistance(next.startM - atM, units) * 100) / 100} {distanceUnit(units)}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SegmentFinish({ result }: { result: SegmentResult }) {
+  const { segment, timeS } = result
+  const refs: [string, number | null][] = [['KOM', segment.komS], ['QOM', segment.qomS], ['Your Strava PR', segment.prS]]
+  return (
+    <div className="seg-result">
+      <span className="hud-label">Segment done</span>
+      <div className="seg-name">{segment.name}</div>
+      <div className="seg-time big">{fmtDuration(timeS)}</div>
+      {refs.filter(([, s]) => s !== null).map(([label, s]) => (
+        <div key={label} className="seg-foot">
+          <span>{label} {fmtDuration(s!)}</span>
+          <span className={timeS > s! ? 'behind' : 'ahead'}>{fmtDelta(timeS - s!)}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** "+0:12 behind" / "−0:08 ahead" / "level": the rider's time against the pace partner. */
+function GapText({ gapS, against }: { gapS: number; against: string }) {
+  if (Math.abs(gapS) < 1) return <span className="pacer-gap">Level with {against}</span>
+  return <span className={`pacer-gap ${gapS > 0 ? 'behind' : 'ahead'}`}>{fmtDelta(gapS)} {gapS > 0 ? 'behind' : 'ahead of'} {against}</span>
+}
+
+/** Free ride against a ghost (a past ride) or a pacing plan: the time gap and, for a plan, the power to ride here. */
+function PacerPanel() {
+  const pacer = PacerStore((s) => s.pacer)
+  RideStore((s) => Math.floor(s.elapsedS)) // re-render once a second
+  const power3s = RideStore((s) => Math.round(s.power3s))
+  const routeM = RouteStore((s) => Math.round(s.currentDistanceM))
+  const units = SettingsStore((s) => s.units)
+  if (!pacer) return null
+  const { elapsedS, distanceM } = RideStore.getState()
+  const pacerT = pacerTimeAt(pacer, distanceM)
+  const pacerM = pacerDistanceAt(pacer, elapsedS)
+  const gapS = pacerT === null ? null : elapsedS - pacerT
+  const gapM = pacerM === null ? null : pacerM - distanceM
+
+  return (
+    <div className="hud-workout hud-pacer">
+      <div className="wk-head">
+        <span className="hud-label">{pacer.kind === 'ghost' ? `Ghost · ${pacer.label}` : `Pacing · ${fmtDuration(pacer.plan.targetS)} target`}</span>
+      </div>
+      {pacer.kind === 'plan' && <PlanTarget pacer={pacer} routeM={routeM} power3s={power3s} />}
+      <div className="wk-foot">
+        {gapS === null
+          ? <span className="pacer-gap ahead">Past the ghost's finish</span>
+          : <GapText gapS={gapS} against={pacer.kind === 'ghost' ? 'the ghost' : 'the plan'} />}
+        {gapM !== null && Math.abs(gapM) >= 1 && (
+          <span className="wk-next">
+            {fmtDistance(Math.abs(gapM), units) < 1
+              ? `${Math.round(units === 'metric' ? Math.abs(gapM) : Math.abs(gapM) * 1.09361)} ${units === 'metric' ? 'm' : 'yd'}`
+              : `${fmtDistance(Math.abs(gapM), units).toFixed(2)} ${distanceUnit(units)}`}{' '}
+            {gapM > 0 ? 'ahead of you' : 'behind you'}
+          </span>
+        )}
+        {gapM === null && gapS !== null && <span className="wk-next">The ghost's ride is over</span>}
+      </div>
+    </div>
+  )
+}
+
+function PlanTarget({ pacer, routeM, power3s }: { pacer: Extract<Pacer, { kind: 'plan' }>; routeM: number; power3s: number }) {
+  const target = planPowerAt(pacer.plan, pacer.points, routeM)
+  const ratio = target ? power3s / target : 1
+  const fit = ratio < 0.95 ? 'low' : ratio > 1.05 ? 'high' : 'ok'
+  return (
+    <div className="wk-target">
+      <b>{target}</b><small>W target here</small>
+      <span className={`wk-actual ${fit}`}>{power3s} W</span>
     </div>
   )
 }
@@ -166,6 +323,8 @@ export default function HUD() {
         <ElevationGain />
       </div>
       <WorkoutPanel />
+      <PacerPanel />
+      <SegmentPanel />
       <PowerPanel />
       <MiniProfile />
       <SpeedPanel />

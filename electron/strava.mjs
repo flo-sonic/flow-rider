@@ -1,12 +1,15 @@
-// Strava API client for the main process: OAuth 2.0 (authorization code), token refresh and
-// activity upload. Pure functions over an injected `fetch`, so tests can run them offline.
-// Docs: https://developers.strava.com/docs/authentication/ and /docs/uploads/
+// Strava API client for the main process: OAuth 2.0 (authorization code), token refresh,
+// activity upload and segment lookup. Pure functions over an injected `fetch`, so tests can
+// run them offline.
+// Docs: https://developers.strava.com/docs/authentication/, /docs/uploads/ and /docs/reference/#api-Segments
 
 const AUTHORIZE_URL = 'https://www.strava.com/oauth/authorize'
 const TOKEN_URL = 'https://www.strava.com/oauth/token'
 const DEAUTHORIZE_URL = 'https://www.strava.com/oauth/deauthorize'
 const API = 'https://www.strava.com/api/v3'
-export const SCOPE = 'activity:write' // all an upload needs
+const UPLOAD_SCOPE = 'activity:write'
+const READ_SCOPE = 'read' // public segments
+export const SCOPE = `${READ_SCOPE},${UPLOAD_SCOPE}`
 const REFRESH_MARGIN_S = 300 // refresh a token that expires within 5 minutes
 
 /** Strava's consent page. `redirectUri` must be on localhost/127.0.0.1 or the app's callback domain. */
@@ -24,7 +27,12 @@ export function authorizeUrl(clientId, redirectUri, state) {
 
 /** Strava echoes the scopes the athlete actually granted; they can untick uploads. */
 export function grantedUpload(scopeParam) {
-  return String(scopeParam ?? '').split(',').includes(SCOPE)
+  return String(scopeParam ?? '').split(',').includes(UPLOAD_SCOPE)
+}
+
+/** Whether the athlete granted reading public segments (connections made before segments lack it). */
+export function grantedRead(scopeParam) {
+  return String(scopeParam ?? '').split(',').includes(READ_SCOPE)
 }
 
 function errorMessage(status, body) {
@@ -109,5 +117,43 @@ export async function waitForActivity(fetchFn, accessToken, uploadId, { interval
     }
     if (Date.now() + intervalMs > deadline) throw new Error('Strava is still processing the ride. Check your Strava feed in a few minutes.')
     await sleep(intervalMs)
+  }
+}
+
+async function getJson(fetchFn, accessToken, url) {
+  const res = await fetchFn(url, { headers: { Authorization: `Bearer ${accessToken}` } })
+  const body = await json(res)
+  if (!res.ok) throw new Error(errorMessage(res.status, body))
+  return body
+}
+
+/**
+ * Popular cycling segments in a box (`[south, west, north, east]`). Strava returns at most
+ * 10 per call, so callers query small boxes along a route.
+ */
+export async function exploreSegments(fetchFn, accessToken, [south, west, north, east]) {
+  const params = new URLSearchParams({ bounds: [south, west, north, east].join(','), activity_type: 'riding' })
+  const body = await getJson(fetchFn, accessToken, `${API}/segments/explore?${params}`)
+  return (Array.isArray(body.segments) ? body.segments : [])
+    .filter((s) => s && Number.isFinite(s.id) && typeof s.points === 'string')
+    .map((s) => ({
+      id: s.id,
+      name: String(s.name ?? 'Segment'),
+      distanceM: Number(s.distance) || 0,
+      avgGrade: Number(s.avg_grade) || 0,
+      climbCategory: Number(s.climb_category) || 0,
+      polyline: s.points,
+    }))
+}
+
+/** KOM / QOM times as Strava formats them ("5:56", "1:02:03", "45s"), and the athlete's PR when Strava shares it. */
+export async function segmentRecords(fetchFn, accessToken, id) {
+  const body = await getJson(fetchFn, accessToken, `${API}/segments/${encodeURIComponent(id)}`)
+  const pr = body.athlete_segment_stats?.pr_elapsed_time
+  return {
+    id: body.id,
+    kom: typeof body.xoms?.kom === 'string' ? body.xoms.kom : null,
+    qom: typeof body.xoms?.qom === 'string' ? body.xoms.qom : null,
+    prS: Number.isFinite(pr) ? pr : null,
   }
 }

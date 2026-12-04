@@ -4,7 +4,9 @@ import { bridge, bridgeError } from '../bridge'
 import { HistoryStore } from '../ride/HistoryStore'
 import { saveFitFile } from '../ride/export'
 import { metricsBuffer } from '../ride/MetricsBuffer'
+import { buildGhostTrace } from '../ride/ghost'
 import { rideId, toRecord } from '../ride/history'
+import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { summarize } from '../ride/summary'
 import { RouteStore } from '../route/RouteStore'
 import { DeviceStore } from '../sensors/DeviceStore'
@@ -18,6 +20,7 @@ import { rampTestFtp } from '../workout/workouts'
 import { HR_ZONES, timeInHrZones } from '../ride/zones'
 import TrainingResultTable, { trainingStatus } from './TrainingResultTable'
 import AppHeader from './AppHeader'
+import ApplyFtpButton from './ApplyFtpButton'
 import StravaUploadDialog from './StravaUploadDialog'
 import { toast } from './toast'
 
@@ -36,6 +39,7 @@ export default function SummaryScreen() {
     () => (WorkoutStore.getState().workout?.test === 'ramp' ? rampTestFtp(metricsBuffer.samples.map((x) => x.power)) : undefined),
     [],
   )
+  const segmentResults = useMemo(() => SegmentTimer.getState().results, [])
   const routeName = RouteStore((st) => st.name)
   const settings = SettingsStore()
   const u = settings.units
@@ -50,7 +54,10 @@ export default function SummaryScreen() {
   // when this screen remounts replaces its record instead of adding a second one.
   useEffect(() => {
     if (DeviceStore.getState().sourceMode !== 'ble') return
-    const record = toRecord(metricsBuffer.samples, RouteStore.getState().name, training ?? undefined)
+    const route = RouteStore.getState()
+    const lapM = route.points.length ? route.points[route.points.length - 1].distanceFromStartM : 0
+    const ghost = buildGhostTrace(metricsBuffer.samples, lapM)
+    const record = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost)
     if (record) {
       HistoryStore.getState().save(record).catch((e) => toast(`Could not save the ride to your history: ${bridgeError(e)}`, 'error'))
     }
@@ -102,6 +109,8 @@ export default function SummaryScreen() {
           </section>
         )}
 
+        {segmentResults.length > 0 && <SegmentResults results={segmentResults} />}
+
         {settings.maxHrBpm > 0 && s.avgHeartRate > 0 && <HrZones samples={metricsBuffer.samples} maxHr={settings.maxHrBpm} />}
 
         <h2>Power curve</h2>
@@ -144,6 +153,34 @@ export default function SummaryScreen() {
   )
 }
 
+/** Strava segments ridden, against the KOM / QOM and the athlete's Strava PR. */
+function SegmentResults({ results }: { results: SegmentResult[] }) {
+  const vs = (timeS: number, refS: number | null) =>
+    refS === null ? '--' : <>{fmtDuration(refS)} <small className={timeS > refS ? 'fit-low' : 'fit-ok'}>{timeS > refS ? '+' : '−'}{fmtDuration(Math.abs(timeS - refS))}</small></>
+  return (
+    <section className="training-result">
+      <h2>Strava segments</h2>
+      <p className="muted">Timed in Spinroad on moving time. Strava doesn't match segments on indoor rides, so these times stay in Spinroad.</p>
+      <table className="training-table">
+        <thead>
+          <tr><th>Segment</th><th>Your time</th><th>KOM</th><th>QOM</th><th>Strava PR</th></tr>
+        </thead>
+        <tbody>
+          {results.map((r, i) => (
+            <tr key={i}>
+              <td>{r.segment.name}</td>
+              <td>{fmtDuration(r.timeS)}</td>
+              <td>{vs(r.timeS, r.segment.komS)}</td>
+              <td>{vs(r.timeS, r.segment.qomS)}</td>
+              <td>{vs(r.timeS, r.segment.prS)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
 /** Strava upload, offered on the page instead of interrupting the summary. Never automatic. */
 function StravaCard({ activityId, onUpload, onSaveFit }: { activityId: string | null; onUpload: () => void; onSaveFit: () => void }) {
   const status = StravaStore((st) => st.status)
@@ -182,23 +219,17 @@ function StravaCard({ activityId, onUpload, onSaveFit }: { activityId: string | 
 /** Ramp test result, with the choice to use it as the new FTP. */
 function FtpResult({ bestMinuteW, ftpW, isDemo }: { bestMinuteW: number; ftpW: number; isDemo: boolean }) {
   const current = SettingsStore((st) => st.ftpW)
-  const update = SettingsStore((st) => st.update)
-  const applied = current === ftpW
   return (
     <section className="summary-card ftp-result">
       <div>
         <h3>Your FTP: {ftpW} W</h3>
         <p className="muted">
           75 % of your best minute ({bestMinuteW} W). Your current FTP is {current} W.
-          {isDemo ? ' This was a demo ride with simulated power.' : ''}
+          {isDemo ? ' This was a demo ride with simulated power.' : ' Saved with this ride in your history, so you can apply it later too.'}
         </p>
       </div>
       <div className="summary-card-actions">
-        {applied ? (
-          <span className="training-done">FTP set to {ftpW} W</span>
-        ) : (
-          <button className="primary-button" onClick={() => { update({ ftpW }); toast(`FTP set to ${ftpW} W`) }}>Set FTP to {ftpW} W</button>
-        )}
+        <ApplyFtpButton ftpW={ftpW} />
       </div>
     </section>
   )

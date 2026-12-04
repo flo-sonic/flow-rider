@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  SCOPE, authorizeUrl, exchangeCode, freshTokens, grantedUpload, startUpload, waitForActivity,
+  SCOPE, authorizeUrl, exchangeCode, exploreSegments, freshTokens, grantedRead, grantedUpload, segmentRecords, startUpload,
+  waitForActivity,
 } from '../../electron/strava.mjs'
 
 type Call = { url: string; init?: RequestInit }
@@ -32,6 +33,13 @@ describe('Strava OAuth', () => {
     expect(grantedUpload('read,activity:write')).toBe(true)
     expect(grantedUpload('read')).toBe(false)
     expect(grantedUpload(null)).toBe(false)
+  })
+
+  it('asks for segment reading and detects whether it was granted', () => {
+    expect(SCOPE.split(',')).toEqual(expect.arrayContaining(['read', 'activity:write']))
+    expect(grantedRead('read,activity:write')).toBe(true)
+    expect(grantedRead('activity:write')).toBe(false)
+    expect(grantedRead(undefined)).toBe(false)
   })
 
   it('exchanges the code for tokens and the athlete name', async () => {
@@ -95,5 +103,41 @@ describe('Strava upload', () => {
   it('reports a processing error', async () => {
     const { fn } = fakeFetch([200, { id: 99, activity_id: null, error: 'Error parsing file' }])
     await expect(waitForActivity(fn, 'tok', '99', { sleep: noSleep })).rejects.toThrow(/Error parsing file/)
+  })
+})
+
+describe('Strava segments', () => {
+  it('explores riding segments in a box and keeps what matching needs', async () => {
+    const { fn, calls } = fakeFetch([200, {
+      segments: [
+        { id: 229781, name: "Alpe d'Huez", distance: 13300.5, avg_grade: 8.1, climb_category: 5, points: '_p~iF~ps|U_ulLnnqC', starred: false },
+        { id: 1, name: 'No polyline' },
+      ],
+    }])
+    const list = await exploreSegments(fn, 'a1', [45.05, 6.03, 45.1, 6.08])
+    expect(list).toEqual([
+      { id: 229781, name: "Alpe d'Huez", distanceM: 13300.5, avgGrade: 8.1, climbCategory: 5, polyline: '_p~iF~ps|U_ulLnnqC' },
+    ])
+    const u = new URL(calls[0].url)
+    expect(u.pathname).toBe('/api/v3/segments/explore')
+    expect(u.searchParams.get('bounds')).toBe('45.05,6.03,45.1,6.08')
+    expect(u.searchParams.get('activity_type')).toBe('riding')
+    expect(new Headers(calls[0].init!.headers).get('Authorization')).toBe('Bearer a1')
+  })
+
+  it('reads KOM, QOM and the athlete PR from a segment', async () => {
+    const { fn, calls } = fakeFetch([200, { id: 229781, xoms: { kom: '37:35', qom: '47:59' }, athlete_segment_stats: { pr_elapsed_time: 3001 } }])
+    expect(await segmentRecords(fn, 'a1', 229781)).toEqual({ id: 229781, kom: '37:35', qom: '47:59', prS: 3001 })
+    expect(calls[0].url).toBe('https://www.strava.com/api/v3/segments/229781')
+  })
+
+  it('leaves out records Strava does not share', async () => {
+    const { fn } = fakeFetch([200, { id: 5, athlete_segment_stats: {} }])
+    expect(await segmentRecords(fn, 'a1', 5)).toEqual({ id: 5, kom: null, qom: null, prS: null })
+  })
+
+  it('reports the rate limit', async () => {
+    const { fn } = fakeFetch([429, { message: 'Rate Limit Exceeded' }])
+    await expect(exploreSegments(fn, 'a1', [0, 0, 1, 1])).rejects.toThrow(/rate limit/i)
   })
 })

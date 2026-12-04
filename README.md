@@ -38,12 +38,18 @@ If `npm run dev` reports that Electron failed to install, run `node node_modules
    interactive: ↑/↓ = ±10 W, Shift = ±50 W).
    **Training** offers ten interval trainings (2 × 20 threshold, 4 × 5 VO2max, over-unders,
    sprints, …) with targets at your FTP (Settings), plus a **Ramp FTP Test** (1-minute steps,
-   +6 % FTP each; your FTP is 75 % of your best minute, applied from the summary if you choose).
+   +6 % FTP each; your FTP is 75 % of your best minute; the result is saved with the ride in History, and
+   one click on the summary or in History makes it your FTP).
    Pick one, then a route. In **ERG mode** (default, `E` toggles in the ride) the trainer holds
    each target power; all-out sprints and ERG off ride the road's gradient. During a training,
    `-` / `+` make every target 5 % easier / harder and `N` skips to the next step (in the ramp
    test: ends the test). The summary and History show each effort's target against what you rode.
    Past the top of a route you start again at the bottom; the ride ends when you end it.
+   **Pace partner** (free rides): race a see-through **ghost** of one of your past rides on the
+   same route (ridden after this feature; each ride keeps its distance every 5 s of moving time),
+   or set a **target time** for one lap. The plan solves the speed model for a power that rises on
+   the steep parts and eases on flats and descents (±3 % per 1 % of gradient, 60–120 % of the
+   base), shows the target power at each point on the HUD, and a ghost rides the plan.
 3. **Ride**: the clock starts with your first pedal stroke and pauses itself when you stop.
    Move the mouse for on-screen controls, or use `Space` pause · `Esc` end · `F` fullscreen ·
    `D` debug overlay (raw readings, physics, commanded grade, fps). The HUD shows W/kg and, with
@@ -51,6 +57,12 @@ If `npm run dev` reports that Electron failed to install, run `node node_modules
 4. **Summary**: totals, NP, power curve and time in heart-rate zones. Upload to Strava (title
    and description editable) or save the FIT file; nothing uploads on its own. Real rides are
    saved to **History**.
+
+**Live time and weather** (Settings, on by default): sky and light follow the real sun at the
+route's location (dusk and a moonlit night included), and the current weather there from
+Open-Meteo (route start rounded to ~1 km; no key) brings clouds, rain, snow, fog and wind. The
+wind along the road (half the 10 m forecast speed, at rider height) changes your speed and is
+added to the trainer's gradient as the equivalent drag. Offline or off: a clear morning, no wind.
 
 **Calibration.** Devices → Smart trainer → **Calibrate (spin-down)** runs an FTMS spin-down
 (op `0x13`, progress from Fitness Machine Status `0x2ADA`). Offered when the trainer's feature

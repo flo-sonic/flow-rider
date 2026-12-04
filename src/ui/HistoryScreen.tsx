@@ -6,6 +6,7 @@ import {
   SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, type Settings,
 } from '../settings/SettingsStore'
 import AppHeader from './AppHeader'
+import ApplyFtpButton from './ApplyFtpButton'
 import { Stat } from './SummaryScreen'
 import TrainingResultTable, { trainingStatus } from './TrainingResultTable'
 import { toast } from './toast'
@@ -72,6 +73,9 @@ function RideRow({ ride, units }: { ride: RideRecord; units: Settings['units'] }
       <span className="ride-title">
         <b>{ride.routeName || 'Untitled route'}</b>
         {ride.training && <span className="ride-training">{ride.training.name}{ride.training.completed ? '' : ' · ended early'}</span>}
+        {ride.ftpTest && (
+          <span className="ride-training">Ramp FTP Test · FTP {ride.ftpTest.ftpW} W <small>(best minute {ride.ftpTest.bestMinuteW} W)</small></span>
+        )}
         <small>{day} · {time}</small>
       </span>
       <span>{fmtDuration(s.movingTimeS)}</span>
@@ -87,6 +91,7 @@ function RideRow({ ride, units }: { ride: RideRecord; units: Settings['units'] }
           </>
         ) : (
           <>
+            {ride.ftpTest && <ApplyFtpButton ftpW={ride.ftpTest.ftpW} compact />}
             {ride.training && (
               <button className="ghost-button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? 'Hide' : 'Efforts'}</button>
             )}

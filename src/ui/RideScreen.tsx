@@ -4,6 +4,7 @@ import { metricsBuffer } from '../ride/MetricsBuffer'
 import { RideEngine } from '../ride/RideEngine'
 import { RideStore } from '../ride/RideStore'
 import { RouteStore } from '../route/RouteStore'
+import { SegmentTimer } from '../ride/segmentTimer'
 import { DEVICE_LABEL } from './DeviceDrawer'
 import { DeviceStore, type DeviceType } from '../sensors/DeviceStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
@@ -12,7 +13,11 @@ import { SettingsStore } from '../settings/SettingsStore'
 import {
   INTENSITY_STEP, WorkoutStore, endRampTest, nudgeIntensity, resetTrainingSession, skipStep,
 } from '../workout/WorkoutStore'
+import { WeatherStore } from '../weather/WeatherStore'
+import { computeLighting } from '../world/lighting'
+import { sunPosition } from '../world/sun'
 import { WorldScene } from '../world/WorldScene'
+import { PacerStore } from '../ride/PacerStore'
 import HUD from './HUD'
 
 export default function RideScreen() {
@@ -31,6 +36,7 @@ function Ride() {
   const status = RideStore((s) => s.status)
   const [debug, setDebug] = useState(false)
   const [confirmEnd, setConfirmEnd] = useState(false)
+  const [panelOpen, setPanelOpen] = useState(false)
   const controlsVisible = useMouseActivity(3000)
   const isDemo = DeviceStore((s) => s.sourceMode) === 'mock'
   const workout = WorkoutStore((s) => s.workout)
@@ -46,14 +52,18 @@ function Ride() {
     resetTrainingSession()
     const route = RouteStore.getState()
     route.load(route.points, route.name) // restart from the beginning
+    SegmentTimer.getState().reset()
     const world = new WorldScene(canvasRef.current!)
     world.setRoute(route.points)
     const engine = new RideEngine(world, src)
     worldRef.current = world
     engineRef.current = engine
+    world.setGhost(PacerStore.getState().pacer !== null)
+    const stopLiveWorld = SettingsStore.getState().liveWorld ? startLiveWorld(world, route.points[0]) : () => {}
     engine.start()
     return () => {
       engine.stop()
+      stopLiveWorld()
       world.dispose()
     }
   }, [])
@@ -94,7 +104,8 @@ function Ride() {
         e.preventDefault()
         actions.current.togglePause()
       } else if (e.key === 'Escape') {
-        setConfirmEnd(true)
+        if (panelOpen) setPanelOpen(false)
+        else setConfirmEnd(true)
       } else if (e.key === 'f' || e.key === 'F') {
         actions.current.toggleFullscreen()
       } else if (e.key === 'e' || e.key === 'E') {
@@ -111,10 +122,10 @@ function Ride() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [confirmEnd])
+  }, [confirmEnd, panelOpen])
 
   const paused = status === 'paused'
-  const showControls = controlsVisible || paused || status === 'waiting'
+  const showControls = controlsVisible || paused || status === 'waiting' || panelOpen
 
   return (
     <div className={`ride-screen ${showControls ? '' : 'hide-cursor'}`}>
@@ -133,7 +144,19 @@ function Ride() {
           <span>Pedal to carry on.</span>
         </div>
       )}
-      <div className={`ride-controls ${showControls ? 'visible' : ''}`}>
+      <button
+        className={`ride-control ride-panel-toggle ${showControls ? 'visible' : ''}`}
+        onClick={() => setPanelOpen((v) => !v)}
+        aria-expanded={panelOpen}
+        aria-controls="ride-panel"
+      >
+        Controls
+      </button>
+      <aside id="ride-panel" className={`ride-panel ${panelOpen ? 'open' : ''}`} aria-hidden={!panelOpen}>
+        <div className="ride-panel-header">
+          <span>Ride controls</span>
+          <button className="ride-panel-close" onClick={() => setPanelOpen(false)} aria-label="Close controls">×</button>
+        </div>
         <button className="ride-control" onClick={togglePause} disabled={status === 'waiting'}>
           {paused ? 'Resume' : 'Pause'} <kbd>Space</kbd>
         </button>
@@ -150,7 +173,7 @@ function Ride() {
           </>
         )}
         <button className="ride-control" onClick={toggleFullscreen}>Fullscreen <kbd>F</kbd></button>
-      </div>
+      </aside>
       {debug && <DebugOverlay engine={engineRef} world={worldRef} />}
       {paused && !confirmEnd && (
         <div className="overlay-center">
@@ -178,6 +201,30 @@ function Ride() {
       )}
     </div>
   )
+}
+
+const LIGHTING_UPDATE_MS = 30_000
+
+/**
+ * Sky and light follow the sun at the route's location right now, and the weather there
+ * (fetched once per ride; until it arrives, or without a connection, the sky is clear).
+ */
+function startLiveWorld(world: WorldScene, at: { lat: number; lon: number }): () => void {
+  const apply = () => {
+    const sun = sunPosition(new Date(), at.lat, at.lon)
+    const { weather } = WeatherStore.getState()
+    world.setLighting(computeLighting(sun.elevationDeg, sun.azimuthDeg, weather))
+    world.setPrecipitation(weather?.precipitation ?? 'none', weather?.precipitationMmH ?? 0)
+  }
+  apply()
+  void WeatherStore.getState().load(at.lat, at.lon)
+  const unsubscribe = WeatherStore.subscribe((s, prev) => { if (s.weather !== prev.weather) apply() })
+  const timer = setInterval(apply, LIGHTING_UPDATE_MS)
+  return () => {
+    clearInterval(timer)
+    unsubscribe()
+    WeatherStore.getState().clear()
+  }
 }
 
 /** True while the mouse has moved in the last `idleMs`. */
@@ -237,6 +284,7 @@ function DebugOverlay({ engine, world }: { engine: React.RefObject<RideEngine | 
     ['route grade (current)', `${route.currentGradient().toFixed(2)} %`],
     ['look-ahead target', `${(dbg?.targetGrade ?? 0).toFixed(2)} %`],
     ['last commanded grade', `${(dbg?.commandedGrade ?? 0).toFixed(2)} %`],
+    ['wind (along the road)', WeatherStore.getState().weather ? `${(dbg?.headwindMs ?? 0).toFixed(1)} m/s ${(dbg?.headwindMs ?? 0) >= 0 ? 'head' : 'tail'}` : 'off'],
     ['ERG target', dbg?.ergTargetW == null ? 'off (road gradient)' : `${dbg.ergTargetW} W${WorkoutStore.getState().ergActive ? '' : ' (not accepted)'}`],
     ['distance / index', `${route.currentDistanceM.toFixed(1)} m / ${route.currentIndex}`],
     ['samples logged', String(metricsBuffer.length)],

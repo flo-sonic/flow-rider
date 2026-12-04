@@ -119,7 +119,7 @@ ipcMain.handle('rides:save', async (_e, rides) => (await ridesApi).writeRides(ri
 // ── Strava ────────────────────────────────────────────────────────────────────────────
 // The athlete's own Strava API application (client ID + secret) and the OAuth tokens live
 // here, encrypted with the macOS Keychain via safeStorage. The renderer never sees them: it
-// can only ask for the connection status, connect, disconnect and upload.
+// can only ask for the connection status, connect, disconnect, upload and look up segments.
 const stravaApi = import('./strava.mjs')
 const stravaPath = () => path.join(app.getPath('userData'), 'strava.bin')
 
@@ -141,6 +141,8 @@ const stravaStatus = (d) => ({
   clientId: d.clientId ?? '',
   connected: Boolean(d.tokens?.refreshToken),
   athlete: d.tokens?.athlete?.name ?? null,
+  // Connections made before segments were added only granted uploads.
+  segments: Boolean(d.tokens?.refreshToken && d.readSegments),
 })
 
 /**
@@ -196,25 +198,32 @@ ipcMain.handle('strava:connect', async (_e, clientId, clientSecret) => {
   const { code, scope } = await authorizeInBrowser(api, creds.clientId)
   if (!api.grantedUpload(scope)) throw new Error('Spinroad needs permission to upload activities. Connect again and keep that box ticked.')
   const tokens = await api.exchangeCode(fetch, creds, code)
-  await saveStrava({ ...creds, tokens })
-  return stravaStatus({ ...creds, tokens })
+  const data = { ...creds, tokens, readSegments: api.grantedRead(scope) }
+  await saveStrava(data)
+  return stravaStatus(data)
 })
 
 ipcMain.handle('strava:disconnect', async () => {
   const api = await stravaApi
   const d = await loadStrava()
   if (d.tokens?.accessToken) await api.deauthorize(fetch, d.tokens.accessToken).catch(() => {}) // best effort
-  const { tokens: _dropped, ...creds } = d
+  const { tokens: _dropped, readSegments: _read, ...creds } = d
   await saveStrava(creds)
   return stravaStatus(creds)
 })
 
-ipcMain.handle('strava:upload', async (_e, bytes, meta) => {
-  const api = await stravaApi
+/** A valid access token, refreshed (and saved) when it is about to expire. */
+async function stravaAccessToken(api) {
   const d = await loadStrava()
   if (!d.tokens) throw new Error('Strava is not connected')
   const tokens = await api.freshTokens(fetch, d, d.tokens)
   if (tokens !== d.tokens) await saveStrava({ ...d, tokens })
+  return tokens
+}
+
+ipcMain.handle('strava:upload', async (_e, bytes, meta) => {
+  const api = await stravaApi
+  const tokens = await stravaAccessToken(api)
   const uploadId = await api.startUpload(fetch, tokens.accessToken, {
     bytes: Buffer.from(bytes),
     name: String(meta.name).slice(0, 255),
@@ -222,6 +231,31 @@ ipcMain.handle('strava:upload', async (_e, bytes, meta) => {
     externalId: String(meta.externalId),
   })
   return api.waitForActivity(fetch, tokens.accessToken, uploadId)
+})
+
+// Segment lookup: one explore call per box, one record call per matched segment. Calls run
+// one after another; Strava allows about 100 per 15 minutes.
+const MAX_SEGMENT_CALLS = 60
+
+ipcMain.handle('strava:explore-segments', async (_e, boxes) => {
+  const api = await stravaApi
+  const { accessToken } = await stravaAccessToken(api)
+  const found = new Map()
+  for (const box of boxes.slice(0, MAX_SEGMENT_CALLS)) {
+    if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) continue
+    for (const seg of await api.exploreSegments(fetch, accessToken, box)) found.set(seg.id, seg)
+  }
+  return [...found.values()]
+})
+
+ipcMain.handle('strava:segment-records', async (_e, ids) => {
+  const api = await stravaApi
+  const { accessToken } = await stravaAccessToken(api)
+  const out = []
+  for (const id of ids.slice(0, MAX_SEGMENT_CALLS)) {
+    if (Number.isInteger(id)) out.push(await api.segmentRecords(fetch, accessToken, id))
+  }
+  return out
 })
 
 ipcMain.handle('strava:open-activity', async (_e, activityId) => {
@@ -237,7 +271,7 @@ app.whenReady().then(() => {
           ...details.responseHeaders,
           'Content-Security-Policy': [
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-              'connect-src https://overpass-api.de https://overpass.kumi.systems https://api.open-elevation.com',
+              'connect-src https://overpass-api.de https://overpass.kumi.systems https://api.open-elevation.com https://api.open-meteo.com',
           ],
         },
       })

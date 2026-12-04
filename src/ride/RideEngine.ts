@@ -1,15 +1,19 @@
 import { createGradePID } from '../physics/PIDController'
-import { computeSpeed } from '../physics/SpeedModel'
+import { bearingDeg, headwindMs, windGradePercent } from '../physics/wind'
+import { stepSpeed } from '../physics/SpeedModel'
 import { sampleRoute } from '../route/RouteBuilder'
 import { RouteStore } from '../route/RouteStore'
 import { DeviceStore } from '../sensors/DeviceStore'
 import type { SensorSource } from '../sensors/SensorSource'
 import { physicsConfig } from '../settings/SettingsStore'
+import { WeatherStore } from '../weather/WeatherStore'
 import type { WorldScene } from '../world/WorldScene'
 import { WorkoutStore, ergTargetW } from '../workout/WorkoutStore'
 import { metricsBuffer } from './MetricsBuffer'
+import { PacerStore, pacerDistanceAt } from './PacerStore'
 import { RideStore } from './RideStore'
 import { initialMotion, nextMotion, type Motion } from './autoPause'
+import { SegmentTimer } from './segmentTimer'
 
 const TRAINER_COMMAND_INTERVAL_MS = 1000
 const LOOK_AHEAD_S = 5
@@ -17,7 +21,10 @@ const STALE_DATA_MS = 5000 // BLE: hold the last reading this long, then zero
 const MAX_TICK_MS = 250 // a backgrounded window must not teleport the rider
 const FALLBACK_TICK_MS = 250 // rAF stops while the window is hidden; a timer keeps the ride going
 
-export interface EngineDebug { targetGrade: number; commandedGrade: number; ergTargetW: number | null; speedMs: number; stale: boolean }
+export interface EngineDebug {
+  targetGrade: number; commandedGrade: number; ergTargetW: number | null; speedMs: number; stale: boolean
+  headwindMs: number // at rider height, along the road: > 0 headwind
+}
 
 /**
  * Main loop: requestAnimationFrame (~60 fps) for physics + world, 1 Hz for trainer grade
@@ -26,7 +33,7 @@ export interface EngineDebug { targetGrade: number; commandedGrade: number; ergT
  * has run for a while.
  */
 export class RideEngine {
-  readonly debug: EngineDebug = { targetGrade: 0, commandedGrade: 0, ergTargetW: null, speedMs: 0, stale: false }
+  readonly debug: EngineDebug = { targetGrade: 0, commandedGrade: 0, ergTargetW: null, speedMs: 0, stale: false, headwindMs: 0 }
   private lastTickMs = 0
   private trainerCommandAccumMs = 0
   private sampleAccumMs = 0
@@ -109,18 +116,26 @@ export class RideEngine {
     const route = RouteStore.getState()
 
     if (this.paused) {
-      this.world.tick(dtMs, { distanceM: route.currentDistanceM, speedMs: 0, cadence: 0 })
+      this.world.tick(dtMs, { distanceM: route.currentDistanceM, speedMs: 0, cadence: 0, ghostDistanceM: this.ghostRouteM() })
       return
     }
 
     const dev = DeviceStore.getState()
     const stale = dev.sourceMode === 'ble' && Date.now() - dev.lastDataAtMs > STALE_DATA_MS
     const power = stale ? 0 : dev.power
-    const cadence = stale ? 0 : dev.cadence
+    // Cadence goes stale on its own: a quiet cadence source must not be kept alive by the HR strap.
+    const cadenceStale = stale || (dev.sourceMode === 'ble' && Date.now() - dev.cadenceAtMs > STALE_DATA_MS)
+    const cadence = cadenceStale ? 0 : dev.cadence
     const heartRate = stale ? 0 : dev.heartRate
     const gradient = route.currentGradient()
 
-    let speedMs = computeSpeed(power, gradient, physicsConfig(), this.debug.speedMs)
+    // Live weather: the wind along the road (a crosswind adds nothing).
+    const weather = WeatherStore.getState().weather
+    const headwind = weather ? headwindMs(weather.windSpeedMs, weather.windFromDeg, bearingDeg(route.points, route.currentIndex)) : 0
+    this.debug.headwindMs = headwind
+
+    // Momentum: when the rider stops pedalling the bike rolls on and slows down gradually.
+    let speedMs = stepSpeed(this.debug.speedMs, power, gradient, physicsConfig(), dtS, headwind)
     const motion = nextMotion(this.motion, { power, cadence, speedMs, dtMs })
     if (motion.state !== this.motion.state) RideStore.getState().setStatus(motion.state)
     this.motion = motion
@@ -131,7 +146,9 @@ export class RideEngine {
     this.trainerCommandAccumMs += dtMs
     if (this.trainerCommandAccumMs >= TRAINER_COMMAND_INTERVAL_MS) {
       this.trainerCommandAccumMs = 0
-      const target = RouteStore.getState().lookAheadGradient(LOOK_AHEAD_S, speedMs)
+      // The wind's drag is sent as extra (or less) gradient, so it is felt in the legs.
+      const road = RouteStore.getState().lookAheadGradient(LOOK_AHEAD_S, speedMs)
+      const target = Math.max(-30, Math.min(30, road + windGradePercent(speedMs, headwind, physicsConfig())))
       const cmd = this.pid.update(target, this.debug.commandedGrade, 1.0)
       this.debug.targetGrade = target
       this.debug.commandedGrade = cmd
@@ -141,7 +158,7 @@ export class RideEngine {
     if (motion.state !== 'riding') {
       // Nothing is recorded until the rider is moving again.
       Object.assign(this.debug, { speedMs, stale })
-      this.world.tick(dtMs, { distanceM: route.currentDistanceM, speedMs: 0, cadence })
+      this.world.tick(dtMs, { distanceM: route.currentDistanceM, speedMs: 0, cadence, ghostDistanceM: this.ghostRouteM() })
       return
     }
 
@@ -151,6 +168,7 @@ export class RideEngine {
     const pos = sampleRoute(route.points, routeM)
 
     RideStore.getState().addSample({ dtS, power, speedMs, cadence, heartRate, gradient, distanceM, elevationM: pos.elevationM })
+    SegmentTimer.getState().update(routeM, RideStore.getState().elapsedS, route.points[route.points.length - 1].distanceFromStartM)
     Object.assign(this.debug, { speedMs, stale })
 
     this.sampleAccumMs += dtMs
@@ -163,6 +181,16 @@ export class RideEngine {
       })
     }
 
-    this.world.tick(dtMs, { distanceM: routeM, speedMs, cadence })
+    this.world.tick(dtMs, { distanceM: routeM, speedMs, cadence, ghostDistanceM: this.ghostRouteM() })
+  }
+
+  /** The pace partner's position on the route (within its lap), or null without one. */
+  private ghostRouteM(): number | null {
+    const pacer = PacerStore.getState().pacer
+    if (!pacer) return null
+    const total = pacerDistanceAt(pacer, RideStore.getState().elapsedS)
+    const points = RouteStore.getState().points
+    const lap = points.length ? points[points.length - 1].distanceFromStartM : 0
+    return total === null || lap <= 0 ? null : total % lap
   }
 }

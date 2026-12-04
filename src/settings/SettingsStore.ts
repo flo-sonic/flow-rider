@@ -13,11 +13,12 @@ export interface Settings {
   ftpW: number // functional threshold power; training targets are % of it
   ergMode: boolean // trainings: the trainer holds the target power instead of simulating the road
   maxHrBpm: number // for heart-rate zones; 0 = not set
+  liveWorld: boolean // the ride's sky follows the real time of day and weather (and wind) at the route
   firstRunDone: boolean // the welcome flow has been completed or skipped
 }
 
 const DEFAULTS: Settings = {
-  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', ftpW: 200, ergMode: true, maxHrBpm: 0, firstRunDone: false,
+  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false,
 }
 const LOCAL_KEY = 'spinroad.settings'
 

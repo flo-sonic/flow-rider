@@ -8,6 +8,12 @@ import { buildRoute, resampleWaypoints, routeStats, type RoutePoint, type Waypoi
 import { RouteStore } from '../route/RouteStore'
 import { estimateRideTimeS, typicalPowerW } from '../route/estimate'
 import { PRESETS } from '../route/presets'
+import { HistoryStore } from '../ride/HistoryStore'
+import { PacerStore, type Pacer } from '../ride/PacerStore'
+import { ghostLapTimeS, sameRoute } from '../ride/ghost'
+import { buildPacingPlan, parseDuration, roundTargetW } from '../ride/pacing'
+import { SegmentTimer } from '../ride/segmentTimer'
+import { SegmentStore } from '../strava/SegmentStore'
 import { DeviceStore } from '../sensors/DeviceStore'
 import { MockSensorSource, type MockBehaviour } from '../sensors/MockSensorSource'
 import { getActiveSource, setActiveSource } from '../sensors/activeSource'
@@ -20,6 +26,7 @@ import { WORKOUTS, averageFraction, powerZone, totalDurationS, watts, type Worko
 import AppHeader from './AppHeader'
 import { DEVICE_LABEL, openDevices, statusText } from './DeviceDrawer'
 import ElevationProfile from './ElevationProfile'
+import RouteSegments from './RouteSegments'
 import WorkoutChart from './WorkoutChart'
 import { toast } from './toast'
 
@@ -151,7 +158,12 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   const devices = DeviceStore((s) => s.devices)
   const [demo, setDemo] = useState<MockBehaviour>('scripted')
   const imported = ImportedRoutes((s) => s.routes.some((r) => r.id === route.id))
+  const segments = SegmentStore((s) => s.byRoute[route.id]?.segments)
   const u = settings.units
+
+  useEffect(() => {
+    void SegmentStore.getState().loadCached(route.id, route.points)
+  }, [route.id, route.points])
 
   // With a training, estimate at its average target; otherwise at an endurance pace.
   const estimateW = workout ? watts(averageFraction(workout), settings.ftpW) : typicalPowerW(settings.riderMassKg)
@@ -160,14 +172,17 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
     [route.points, estimateW, settings],
   )
   const maxGrade = useMemo(() => Math.max(...route.points.map((p) => p.gradientPercent)), [route.points])
+  const { pacer, picker } = usePacePicker(route, etaS, workout === null)
 
   const powerSource = devices.trainer.status === 'connected' ? 'trainer' : devices.power.status === 'connected' ? 'power' : null
   const waitingFor = !powerSource && (['trainer', 'power'] as const).find((t) => devices[t].status === 'connecting' || devices[t].status === 'reconnecting')
 
   const start = async (asDemo: boolean) => {
     WorkoutStore.setState({ workout })
+    PacerStore.setState({ pacer })
     if (asDemo) await setActiveSource(new MockSensorSource(demo, workout ? currentTargetW : undefined))
     RouteStore.getState().load(route.points, route.name)
+    SegmentTimer.getState().setSegments(SegmentStore.getState().byRoute[route.id]?.segments ?? [])
     navigate('/ride')
   }
 
@@ -179,7 +194,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
         {route.subtitle}
         {imported && <button className="link-button" onClick={() => ImportedRoutes.getState().remove(route.id)}>Remove route</button>}
       </p>
-      <ElevationProfile points={route.points} width={360} height={130} className="preview-profile" />
+      <ElevationProfile points={route.points} segments={segments} width={360} height={130} className="preview-profile" />
       <dl className="preview-stats">
         <div><dt>Distance</dt><dd>{fmtDistance(route.distanceM, u).toFixed(1)} <small>{distanceUnit(u)}</small></dd></div>
         <div><dt>Climbing</dt><dd>{Math.round(fmtElevation(route.elevationGainM, u))} <small>{elevationUnit(u)}</small></dd></div>
@@ -192,6 +207,8 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
           : `Estimated at ${estimateW} W (2.5 W/kg at ${settings.riderMassKg} kg).`}
       </p>
       {workout && <TrainingFit workout={workout} etaS={etaS} />}
+      {picker}
+      <RouteSegments routeId={route.id} points={route.points} />
       {workout && (
         <label className="erg-toggle">
           <input type="checkbox" checked={settings.ergMode} onChange={(e) => settings.update({ ergMode: e.target.checked })} />
@@ -235,6 +252,98 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
       )}
     </aside>
   )
+}
+
+type PaceMode = 'none' | 'ghost' | 'plan'
+
+/**
+ * Free rides: race a ghost of a past ride on this route, or follow a pacing plan for a target
+ * time. Returns the chosen pace partner (null for none) and the controls to pick it.
+ */
+function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean): { pacer: Pacer | null; picker: JSX.Element | null } {
+  const settings = SettingsStore()
+  const rides = HistoryStore((s) => s.rides)
+  const [mode, setMode] = useState<PaceMode>('none')
+  const [ghostId, setGhostId] = useState<string | null>(null)
+  const [targetText, setTargetText] = useState('')
+  const u = settings.units
+
+  useEffect(() => {
+    HistoryStore.getState().load().catch(() => {}) // without a history there are just no ghosts
+  }, [])
+  useEffect(() => {
+    setGhostId(null)
+    setTargetText('')
+  }, [route.id])
+
+  // Past rides on this route, fastest lap first; rides that never finished a lap after those.
+  const ghosts = useMemo(() => rides
+    .filter((r) => r.ghost && r.routeName === route.name && sameRoute(r.ghost, route.distanceM))
+    .map((r) => ({ ride: r, lapS: ghostLapTimeS(r.ghost!) }))
+    .sort((a, b) => (a.lapS ?? Infinity) - (b.lapS ?? Infinity) || b.ride.startedAt - a.ride.startedAt), [rides, route])
+  const ghost = ghosts.find((g) => g.ride.id === ghostId) ?? ghosts[0]
+
+  const defaultTarget = fmtDuration(Math.round(etaS / 60) * 60)
+  const targetS = parseDuration(targetText || defaultTarget)
+  const plan = useMemo(
+    () => (mode === 'plan' && targetS ? buildPacingPlan(route.points, targetS, physicsConfig(settings)) : null),
+    [mode, targetS, route.points, settings],
+  )
+
+  if (!enabled) return { pacer: null, picker: null }
+
+  const date = (unixS: number) => new Date(unixS * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  const ghostLabel = (g: (typeof ghosts)[number]) =>
+    `${date(g.ride.startedAt)} · ${g.lapS !== null
+      ? fmtDuration(g.lapS)
+      : `${fmtDistance(g.ride.summary.distanceM, u).toFixed(1)} ${distanceUnit(u)} in ${fmtDuration(g.ride.summary.movingTimeS)}`}${g.ride.training ? ` · ${g.ride.training.name}` : ''}`
+
+  let pacer: Pacer | null = null
+  if (mode === 'ghost' && ghost) pacer = { kind: 'ghost', label: date(ghost.ride.startedAt), trace: ghost.ride.ghost! }
+  if (mode === 'plan' && plan?.feasible) pacer = { kind: 'plan', plan, points: route.points }
+
+  const powers = plan ? plan.powerW : []
+  const picker = (
+    <div className="pace-picker">
+      <div className="preview-kicker">Pace partner</div>
+      <div className="segmented" role="radiogroup" aria-label="Pace partner">
+        {([['none', 'None'], ['ghost', 'Past ride'], ['plan', 'Target time']] as const).map(([m, label]) => (
+          <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'active' : ''} onClick={() => setMode(m)}>{label}</button>
+        ))}
+      </div>
+      {mode === 'ghost' && (ghosts.length ? (
+        <>
+          <select className="text-input" value={ghost.ride.id} onChange={(e) => setGhostId(e.target.value)} aria-label="Ride to race">
+            {ghosts.map((g) => <option key={g.ride.id} value={g.ride.id}>{ghostLabel(g)}</option>)}
+          </select>
+          <p className="preview-note">A see-through rider replays that ride, second by second of moving time. The HUD shows how far ahead or behind you are.</p>
+        </>
+      ) : (
+        <p className="preview-note">No ghosts yet. Finish a ride on {route.name} and it appears here to race.</p>
+      ))}
+      {mode === 'plan' && (
+        <>
+          <label className="pace-target">
+            <span>One lap in</span>
+            <input className="text-input" value={targetText} placeholder={defaultTarget} onChange={(e) => setTargetText(e.target.value)}
+              aria-label="Target time (minutes, m:ss or h:mm:ss)" />
+          </label>
+          {!targetS ? (
+            <p className="error-text">Enter a time like 42, 42:30 or 1:05:00.</p>
+          ) : plan && !plan.feasible ? (
+            <p className="error-text">Faster than anyone can ride it. Try a longer time.</p>
+          ) : plan && (
+            <p className="preview-note">
+              Average <b>{plan.averageW} W</b> ({Math.round((plan.averageW / settings.ftpW) * 100)} % of FTP), from {roundTargetW(Math.min(...powers))} W
+              where the road eases to {roundTargetW(Math.max(...powers))} W on the steepest ramps. The HUD shows the power to ride at each point and how far
+              ahead of or behind the plan you are.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  )
+  return { pacer, picker }
 }
 
 /** How the training fits on the route: past the top, the route starts again at the bottom. */

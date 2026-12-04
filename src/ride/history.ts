@@ -1,6 +1,7 @@
 // Ride history: one small record per finished ride (key facts only, no per-second data).
 // Pure list operations; HistoryStore handles loading and saving.
 import type { TrainingResult } from '../workout/result'
+import { isGhostTrace, type GhostTrace } from './ghost'
 import type { RideSample } from './MetricsBuffer'
 import { summarize, type RideSummary } from './summary'
 
@@ -10,17 +11,26 @@ export interface RideRecord {
   routeName: string
   summary: RideSummary
   training?: TrainingResult // set when the ride followed a training
+  ftpTest?: FtpTestResult // set when the ride was a ramp FTP test with a result
+  ghost?: GhostTrace // progress over time, so a later ride on the same route can race it
   stravaActivityId?: string
 }
+
+/** A ramp test's outcome: FTP is 75 % of the best minute. */
+export interface FtpTestResult { bestMinuteW: number; ftpW: number }
 
 export const rideId = (samples: RideSample[]): string | null => (samples.length ? String(samples[0].timestampS) : null)
 
 /** The record for a finished ride, or null when it has no data. */
-export function toRecord(samples: RideSample[], routeName: string, training?: TrainingResult): RideRecord | null {
+export function toRecord(
+  samples: RideSample[], routeName: string, training?: TrainingResult, ftpTest?: FtpTestResult, ghost?: GhostTrace | null,
+): RideRecord | null {
   const id = rideId(samples)
   if (!id) return null
   const record: RideRecord = { id, startedAt: samples[0].timestampS, routeName, summary: summarize(samples) }
   if (training) record.training = training
+  if (ftpTest) record.ftpTest = ftpTest
+  if (ghost) record.ghost = ghost
   return record
 }
 
@@ -59,12 +69,15 @@ export function parseRides(raw: unknown): RideRecord[] {
     return !!x && typeof x.id === 'string' && typeof x.startedAt === 'number' && typeof x.routeName === 'string' &&
       !!x.summary && typeof x.summary.movingTimeS === 'number' && typeof x.summary.distanceM === 'number'
   }
-  // A malformed training result drops the result, not the ride.
+  // A malformed training result, FTP test result or ghost drops that part, not the ride.
   const clean = (r: RideRecord): RideRecord => {
-    const t = r.training
-    if (t === undefined || (typeof t?.name === 'string' && Array.isArray(t.efforts))) return r
-    const { training: _bad, ...rest } = r
-    return rest
+    const out = { ...r }
+    const t = out.training
+    if (t !== undefined && !(typeof t?.name === 'string' && Array.isArray(t.efforts))) delete out.training
+    const f = out.ftpTest
+    if (f !== undefined && !(typeof f?.ftpW === 'number' && f.ftpW > 0 && typeof f.bestMinuteW === 'number')) delete out.ftpTest
+    if (out.ghost !== undefined && !isGhostTrace(out.ghost)) delete out.ghost
+    return out
   }
   return newestFirst(raw.filter(ok).map(clean))
 }
