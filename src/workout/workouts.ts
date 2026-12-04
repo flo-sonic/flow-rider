@@ -18,6 +18,8 @@ export interface Workout {
   focus: string[] // what it trains, shown as tags
   improves: string // why you'd ride it
   steps: Step[]
+  /** An FTP test: ERG holds every step (no sprint cut-off) and the result is a new FTP. */
+  test?: 'ramp'
 }
 
 const min = (m: number) => Math.round(m * 60)
@@ -48,7 +50,27 @@ const microSets = (sets: number, reps: number, onS: number, onPower: number, off
     rest(setRestS, 'Between sets'),
   )
 
+/** Ramp test: 1-minute steps, each 6 % of FTP harder, until the rider can't hold the target. */
+export const RAMP_STEP_S = 60
+const RAMP_START = 0.6
+const RAMP_INCREMENT = 0.06
+const RAMP_STEPS = 24 // up to 198 % of FTP: far beyond anyone's current FTP guess
+
 export const WORKOUTS: Workout[] = [
+  {
+    id: 'ramp-test',
+    name: 'Ramp FTP Test',
+    summary: 'One-minute steps, each a bit harder, until you can\'t go on',
+    focus: ['FTP test'],
+    improves:
+      'Finds your FTP, so every training\'s targets fit you. After a 5-minute warm-up the target rises by 6 % of your current FTP each minute. Ride until you can\'t hold it, then end the test: your new FTP is 75 % of your best minute.',
+    test: 'ramp',
+    steps: [
+      { kind: 'warmup', label: 'Warm-up', durationS: min(5), from: 0.45, to: 0.55 },
+      ...Array.from({ length: RAMP_STEPS }, (_, i) => work(RAMP_STEP_S, RAMP_START + i * RAMP_INCREMENT, `Ramp · step ${i + 1}`)),
+      cooldown(),
+    ],
+  },
   {
     id: 'threshold-2x20',
     name: '2 × 20 min Threshold',
@@ -196,3 +218,20 @@ export function powerZone(fraction: number): number {
 }
 
 export const watts = (fraction: number, ftpW: number) => Math.round(fraction * ftpW)
+
+/** Start of the step at `index`, in workout time. */
+export const stepStartS = (w: Workout, index: number) => w.steps.slice(0, index).reduce((t, s) => t + s.durationS, 0)
+
+/** FTP from a ramp test: 75 % of the best 1-minute power. Null if less than a minute was ridden. */
+export function rampTestFtp(power: number[]): { bestMinuteW: number; ftpW: number } | null {
+  if (power.length < RAMP_STEP_S) return null
+  let sum = 0
+  let best = 0
+  for (let i = 0; i < power.length; i++) {
+    sum += power[i]
+    if (i >= RAMP_STEP_S) sum -= power[i - RAMP_STEP_S]
+    if (i >= RAMP_STEP_S - 1) best = Math.max(best, sum)
+  }
+  const bestMinuteW = Math.round(best / RAMP_STEP_S)
+  return { bestMinuteW, ftpW: Math.round(bestMinuteW * 0.75) }
+}

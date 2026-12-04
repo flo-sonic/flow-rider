@@ -12,11 +12,12 @@ export interface Settings {
   units: 'metric' | 'imperial'
   ftpW: number // functional threshold power; training targets are % of it
   ergMode: boolean // trainings: the trainer holds the target power instead of simulating the road
+  maxHrBpm: number // for heart-rate zones; 0 = not set
   firstRunDone: boolean // the welcome flow has been completed or skipped
 }
 
 const DEFAULTS: Settings = {
-  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', ftpW: 200, ergMode: true, firstRunDone: false,
+  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', ftpW: 200, ergMode: true, maxHrBpm: 0, firstRunDone: false,
 }
 const LOCAL_KEY = 'spinroad.settings'
 

@@ -76,11 +76,29 @@ describe('RouteStore', () => {
     expect(s.lookAheadGradient(5, (p[7].distanceFromStartM + 1) / 5)).toBe(p[7].gradientPercent)
   })
 
-  it('signals completion at the last point and clamps distance', () => {
-    RouteStore.getState().advance(1e6)
+  it('starts again at the bottom past the top, counting laps and total distance', () => {
     const s = RouteStore.getState()
-    expect(s.finished).toBe(true)
-    expect(s.currentDistanceM).toBe(s.points[s.points.length - 1].distanceFromStartM)
+    const end = s.points[s.points.length - 1].distanceFromStartM
+    s.advance(end - 5)
+    s.advance(10)
+    let r = RouteStore.getState()
+    expect(r.lap).toBe(1)
+    expect(r.currentDistanceM).toBeCloseTo(5, 6)
+    expect(r.currentIndex).toBe(0)
+    expect(r.totalDistanceM).toBeCloseTo(end + 5, 6)
+    r.advance(2 * end)
+    r = RouteStore.getState()
+    expect(r.lap).toBe(3)
+    expect(r.currentDistanceM).toBeCloseTo(5, 6)
+    expect(r.totalDistanceM).toBeCloseTo(3 * end + 5, 6)
+  })
+
+  it('looks ahead across the top into the next lap', () => {
+    const s = RouteStore.getState()
+    const p = s.points
+    const end = p[p.length - 1].distanceFromStartM
+    s.advance(end - 1)
+    expect(RouteStore.getState().lookAheadGradient(1, p[1].distanceFromStartM + 2)).toBe(p[1].gradientPercent)
   })
 })
 

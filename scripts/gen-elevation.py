@@ -53,6 +53,17 @@ PRESETS = {
         'ref': '^SS ?38$', 'bbox': (46.52, 10.44, 46.64, 10.61),
         'start': (46.6190, 10.5900), 'end': (46.5285, 10.4530),
     },
+    # Flat and rolling roads, so endurance rides and trainings aren't always uphill.
+    'oosterschelde': {
+        'name': 'Oosterscheldekering', 'subtitle': 'Burgh-Haamstede → Vrouwenpolder over the storm barrier (N57)',
+        'ref': '^N ?57$', 'bbox': (51.57, 3.58, 51.72, 3.80),
+        'start': (51.6930, 3.7440), 'end': (51.5890, 3.6230),
+    },
+    'chianti': {
+        'name': 'Chiantigiana', 'subtitle': 'Grassina → Greve in Chianti (SR222)',
+        'ref': '^SR ?222$', 'bbox': (43.57, 11.22, 43.76, 11.37),
+        'start': (43.7330, 11.2990), 'end': (43.5850, 11.3150),
+    },
 }
 
 

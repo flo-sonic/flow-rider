@@ -9,7 +9,9 @@ import { DeviceStore, type DeviceType } from '../sensors/DeviceStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
 import { getActiveSource } from '../sensors/activeSource'
 import { SettingsStore } from '../settings/SettingsStore'
-import { WorkoutStore } from '../workout/WorkoutStore'
+import {
+  INTENSITY_STEP, WorkoutStore, endRampTest, nudgeIntensity, resetTrainingSession, skipStep,
+} from '../workout/WorkoutStore'
 import { WorldScene } from '../world/WorldScene'
 import HUD from './HUD'
 
@@ -31,7 +33,9 @@ function Ride() {
   const [confirmEnd, setConfirmEnd] = useState(false)
   const controlsVisible = useMouseActivity(3000)
   const isDemo = DeviceStore((s) => s.sourceMode) === 'mock'
-  const training = WorkoutStore((s) => s.workout) !== null
+  const workout = WorkoutStore((s) => s.workout)
+  const training = workout !== null
+  const intensity = WorkoutStore((s) => s.intensity)
   const ergMode = SettingsStore((s) => s.ergMode)
 
   // Engine starts on mount and stops on unmount.
@@ -39,12 +43,12 @@ function Ride() {
     const src = getActiveSource()
     RideStore.getState().reset()
     metricsBuffer.clear()
-    WorkoutStore.setState({ ergActive: false })
+    resetTrainingSession()
     const route = RouteStore.getState()
     route.load(route.points, route.name) // restart from the beginning
     const world = new WorldScene(canvasRef.current!)
     world.setRoute(route.points)
-    const engine = new RideEngine(world, src, () => navigate('/summary'))
+    const engine = new RideEngine(world, src)
     worldRef.current = world
     engineRef.current = engine
     engine.start()
@@ -52,7 +56,7 @@ function Ride() {
       engine.stop()
       world.dispose()
     }
-  }, [navigate])
+  }, [])
 
   const togglePause = () => {
     const engine = engineRef.current
@@ -72,9 +76,11 @@ function Ride() {
   const toggleErg = () => {
     if (WorkoutStore.getState().workout) SettingsStore.getState().update({ ergMode: !SettingsStore.getState().ergMode })
   }
+  // Ramp test: "next" ends the test (straight to the cool-down) instead of skipping one step.
+  const nextStep = () => (WorkoutStore.getState().workout?.test ? endRampTest() : skipStep())
   // Keyboard handlers read the latest closures through a ref.
-  const actions = useRef({ togglePause, endRide, toggleFullscreen, toggleErg })
-  actions.current = { togglePause, endRide, toggleFullscreen, toggleErg }
+  const actions = useRef({ togglePause, endRide, toggleFullscreen, toggleErg, nextStep })
+  actions.current = { togglePause, endRide, toggleFullscreen, toggleErg, nextStep }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -95,6 +101,12 @@ function Ride() {
         actions.current.toggleErg()
       } else if (e.key === 'd' || e.key === 'D') {
         setDebug((v) => !v)
+      } else if (e.key === '+' || e.key === '=') {
+        nudgeIntensity(INTENSITY_STEP)
+      } else if (e.key === '-' || e.key === '_') {
+        nudgeIntensity(-INTENSITY_STEP)
+      } else if (e.key === 'n' || e.key === 'N') {
+        actions.current.nextStep()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -127,7 +139,15 @@ function Ride() {
         </button>
         <button className="ride-control" onClick={() => setConfirmEnd(true)}>End ride <kbd>Esc</kbd></button>
         {training && (
-          <button className="ride-control" onClick={toggleErg} aria-pressed={ergMode}>ERG {ergMode ? 'on' : 'off'} <kbd>E</kbd></button>
+          <>
+            <button className="ride-control" onClick={toggleErg} aria-pressed={ergMode}>ERG {ergMode ? 'on' : 'off'} <kbd>E</kbd></button>
+            <span className="ride-control-group" role="group" aria-label="Training intensity">
+              <button className="ride-control" onClick={() => nudgeIntensity(-INTENSITY_STEP)} aria-label="Easier by 5 %">− <kbd>-</kbd></button>
+              <span className="ride-control-value">{Math.round(intensity * 100)} %</span>
+              <button className="ride-control" onClick={() => nudgeIntensity(INTENSITY_STEP)} aria-label="Harder by 5 %">+ <kbd>+</kbd></button>
+            </span>
+            <button className="ride-control" onClick={nextStep}>{workout?.test ? 'End test' : 'Skip step'} <kbd>N</kbd></button>
+          </>
         )}
         <button className="ride-control" onClick={toggleFullscreen}>Fullscreen <kbd>F</kbd></button>
       </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  FTMSController, OP_REQUEST_CONTROL, OP_SET_SIMULATION, OP_SET_TARGET_POWER, OP_START_RESUME, encodeTargetPower,
+  FTMSController, OP_REQUEST_CONTROL, OP_SET_SIMULATION, OP_SET_TARGET_POWER, OP_SPIN_DOWN, OP_START_RESUME, SPIN_DOWN_STATUS,
+  encodeTargetPower, parseSpinDownStatus, parseSpinDownSupported,
 } from '../../src/ble/parsers/ftms'
 
 /** Fake Control Point that acknowledges every write with a success indication. */
@@ -63,5 +64,46 @@ describe('encodeTargetPower', () => {
     expect([...encodeTargetPower(250)]).toEqual([0x05, 250, 0])
     expect([...encodeTargetPower(1000)]).toEqual([0x05, 0xe8, 0x03])
     expect([...encodeTargetPower(-5)]).toEqual([0x05, 0, 0])
+  })
+})
+
+describe('FTMS spin-down', () => {
+  it('starts a spin-down and reads the target speed range from the response', async () => {
+    const written: number[][] = []
+    const listeners: (() => void)[] = []
+    const cp = {
+      value: undefined as DataView | undefined,
+      addEventListener: (_: string, cb: () => void) => listeners.push(cb),
+      startNotifications: async () => {},
+      writeValueWithResponse: async (bytes: Uint8Array) => {
+        written.push([...bytes])
+        // Spin Down Control answers with 30.00–35.50 km/h (0.01 km/h units).
+        const params = bytes[0] === OP_SPIN_DOWN ? [0xb8, 0x0b, 0xde, 0x0d] : []
+        queueMicrotask(() => {
+          cp.value = new DataView(new Uint8Array([0x80, bytes[0], 0x01, ...params]).buffer)
+          listeners.forEach((l) => l())
+        })
+      },
+    }
+    const c = new FTMSController(cp as unknown as BluetoothRemoteGATTCharacteristic)
+    expect(await c.startSpinDown()).toEqual({ lowKmh: 30, highKmh: 35.5 })
+    expect(written).toEqual([[OP_REQUEST_CONTROL], [OP_START_RESUME], [OP_SPIN_DOWN, 0x01]])
+  })
+
+  it('returns null when the trainer refuses a spin-down', async () => {
+    const f = fakeControlPoint((op) => (op === OP_SPIN_DOWN ? 0x02 : 0x01))
+    expect(await new FTMSController(f.cp).startSpinDown()).toBeNull()
+  })
+
+  it('parses spin-down status and the feature flag', () => {
+    expect(parseSpinDownStatus(new DataView(new Uint8Array([0x14, 0x04]).buffer))).toBe(SPIN_DOWN_STATUS.stopPedaling)
+    expect(parseSpinDownStatus(new DataView(new Uint8Array([0x04]).buffer))).toBeNull() // another status
+    const features = (target: number) => {
+      const dv = new DataView(new ArrayBuffer(8))
+      dv.setUint32(4, target, true)
+      return dv
+    }
+    expect(parseSpinDownSupported(features(1 << 15))).toBe(true)
+    expect(parseSpinDownSupported(features(1 << 13))).toBe(false)
   })
 })

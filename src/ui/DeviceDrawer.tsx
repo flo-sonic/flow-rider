@@ -1,7 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { PickerStore, bluetoothAvailable, chooseDevice } from '../ble/BLEManager'
+import { CalibrationStore, calibrating } from '../sensors/CalibrationStore'
 import { DeviceStore, type DeviceType } from '../sensors/DeviceStore'
+import { SettingsStore, fmtSpeed, speedUnit } from '../settings/SettingsStore'
 import { RememberedDevices } from '../sensors/RememberedDevices'
 import { bleSource } from '../sensors/bleSource'
 
@@ -64,6 +66,78 @@ export function DeviceCard({ type }: { type: DeviceType }) {
             Forget
           </button>
         )}
+      </div>
+      {type === 'trainer' && d.status === 'connected' && <SpinDownEntry />}
+    </div>
+  )
+}
+
+/** Trainer calibration: a short note and the button that opens the spin-down dialog. */
+function SpinDownEntry() {
+  const supported = CalibrationStore((s) => s.supported)
+  const [open, setOpen] = useState(false)
+  if (supported === false) {
+    return <p className="device-hint">This trainer doesn't offer a spin-down over Bluetooth. Direct-drive trainers usually calibrate themselves.</p>
+  }
+  return (
+    <>
+      <div className="device-actions">
+        <button className="ghost-button" onClick={() => setOpen(true)}>Calibrate (spin-down)</button>
+      </div>
+      {open && <SpinDownDialog onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function SpinDownDialog({ onClose }: { onClose: () => void }) {
+  const { phase, targetLowKmh, targetHighKmh, speedKmh, message } = CalibrationStore()
+  const units = SettingsStore((s) => s.units)
+  const speed = (kmh: number) => fmtSpeed(kmh / 3.6, units).toFixed(1)
+  const close = () => {
+    if (!calibrating()) CalibrationStore.setState({ phase: 'idle', message: '' })
+    onClose()
+  }
+  const inRange = speedKmh >= targetLowKmh && (targetHighKmh <= targetLowKmh || speedKmh <= targetHighKmh)
+  return (
+    <div className="modal-backdrop" onClick={close}>
+      <div className="modal spin-down" role="dialog" aria-label="Spin-down calibration" onClick={(e) => e.stopPropagation()}>
+        <h2>Spin-down calibration</h2>
+        {phase === 'idle' && (
+          <>
+            <p className="muted">
+              Calibrating makes the trainer's power readings accurate. Do it after about 10 minutes of riding, when the
+              trainer has warmed up, and again whenever you change the tyre pressure on a wheel-on trainer.
+            </p>
+            <ol className="spin-steps">
+              <li>Start, then pedal up to the speed the trainer asks for.</li>
+              <li>When asked, stop pedalling and let the wheel coast to a stop.</li>
+            </ol>
+          </>
+        )}
+        {phase === 'starting' && <p className="muted">Contacting the trainer…</p>}
+        {(phase === 'speedup' || phase === 'coast') && (
+          <>
+            <p className="spin-instruction">
+              {phase === 'speedup'
+                ? targetHighKmh > targetLowKmh
+                  ? `Pedal up to ${speed(targetLowKmh)}–${speed(targetHighKmh)} ${speedUnit(units)}`
+                  : 'Pedal up to speed'
+                : 'Stop pedalling and let the wheel coast'}
+            </p>
+            <div className={`spin-speed ${phase === 'speedup' && inRange ? 'in-range' : ''}`}>
+              {speed(speedKmh)} <small>{speedUnit(units)}</small>
+            </div>
+            <p className="muted">{phase === 'speedup' ? 'Hold it steady; the trainer tells you when to stop.' : 'Keep still until the trainer finishes measuring.'}</p>
+          </>
+        )}
+        {phase === 'success' && <p className="spin-done">Calibration done. Your power readings are now calibrated.</p>}
+        {phase === 'error' && <p className="error-text">{message}</p>}
+        <div className="modal-actions">
+          <button className="ghost-button" onClick={close}>{phase === 'success' ? 'Done' : 'Close'}</button>
+          {(phase === 'idle' || phase === 'error') && (
+            <button className="primary-button" onClick={() => void bleSource.calibrate()}>{phase === 'error' ? 'Try again' : 'Start'}</button>
+          )}
+        </div>
       </div>
     </div>
   )

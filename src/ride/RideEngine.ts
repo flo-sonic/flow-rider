@@ -39,7 +39,6 @@ export class RideEngine {
   constructor(
     private readonly world: WorldScene,
     private readonly source: SensorSource | null,
-    private readonly onFinish: () => void,
   ) {}
 
   /** Starts the loop. The clock and the recording start with the first pedal stroke. */
@@ -146,9 +145,10 @@ export class RideEngine {
       return
     }
 
+    // Past the top the route starts again at the bottom; the ride only ends when the rider ends it.
     route.advance(speedMs * dtS)
-    const distanceM = RouteStore.getState().currentDistanceM
-    const pos = sampleRoute(route.points, distanceM)
+    const { currentDistanceM: routeM, totalDistanceM: distanceM } = RouteStore.getState()
+    const pos = sampleRoute(route.points, routeM)
 
     RideStore.getState().addSample({ dtS, power, speedMs, cadence, heartRate, gradient, distanceM, elevationM: pos.elevationM })
     Object.assign(this.debug, { speedMs, stale })
@@ -163,12 +163,6 @@ export class RideEngine {
       })
     }
 
-    this.world.tick(dtMs, { distanceM, speedMs, cadence })
-
-    if (RouteStore.getState().finished) {
-      this.stop()
-      RideStore.getState().setStatus('finished')
-      this.onFinish()
-    }
+    this.world.tick(dtMs, { distanceM: routeM, speedMs, cadence })
   }
 }

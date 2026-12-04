@@ -1,6 +1,7 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { DeviceDrawer, DevicePicker } from './ui/DeviceDrawer'
 import HistoryScreen from './ui/HistoryScreen'
+import AboutScreen from './ui/AboutScreen'
 import HomeScreen from './ui/HomeScreen'
 import RideScreen from './ui/RideScreen'
 import SettingsScreen from './ui/SettingsScreen'
@@ -23,6 +24,7 @@ export default function App() {
         <Route path="/summary" element={<SummaryScreen />} />
         <Route path="/history" element={<HistoryScreen />} />
         <Route path="/settings" element={<SettingsScreen />} />
+        <Route path="/about" element={<AboutScreen />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <DeviceDrawer />

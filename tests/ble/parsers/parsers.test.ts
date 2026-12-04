@@ -93,7 +93,7 @@ describe('FTMS', () => {
   })
 
   it('parses control point indications', () => {
-    expect(parseControlPointResponse(dv(0x80, 0x11, 0x01))).toEqual({ requestOp: 0x11, result: 0x01 })
+    expect(parseControlPointResponse(dv(0x80, 0x11, 0x01))).toEqual({ requestOp: 0x11, result: 0x01, params: new Uint8Array() })
     expect(parseControlPointResponse(dv(0x11, 0x00))).toBeNull()
   })
 })
