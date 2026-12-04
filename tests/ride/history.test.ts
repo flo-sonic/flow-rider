@@ -32,6 +32,17 @@ describe('ride history records', () => {
     expect(bad).not.toHaveProperty('training')
   })
 
+  it('keeps a ramp test result with the ride, and drops a malformed one on load', () => {
+    const ftpTest = { bestMinuteW: 327, ftpW: 245 }
+    const r = toRecord(samples(1000, 60), 'Test climb', undefined, ftpTest)!
+    expect(r.ftpTest).toEqual(ftpTest)
+    expect(rec(1000)).not.toHaveProperty('ftpTest')
+    const [ok, bad] = parseRides([r, { ...rec(2000), ftpTest: { ftpW: 'x' } }]).sort((a, b) => a.startedAt - b.startedAt)
+    expect(ok.ftpTest).toEqual(ftpTest)
+    expect(bad).not.toHaveProperty('ftpTest')
+    expect(bad.summary.movingTimeS).toBe(60)
+  })
+
   it('skips a ride without data', () => {
     expect(toRecord([], 'x')).toBeNull()
   })

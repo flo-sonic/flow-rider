@@ -4,6 +4,7 @@ import { bridge, bridgeError } from '../bridge'
 import { HistoryStore } from '../ride/HistoryStore'
 import { saveFitFile } from '../ride/export'
 import { metricsBuffer } from '../ride/MetricsBuffer'
+import { buildGhostTrace } from '../ride/ghost'
 import { rideId, toRecord } from '../ride/history'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { summarize } from '../ride/summary'
@@ -19,6 +20,7 @@ import { rampTestFtp } from '../workout/workouts'
 import { HR_ZONES, timeInHrZones } from '../ride/zones'
 import TrainingResultTable, { trainingStatus } from './TrainingResultTable'
 import AppHeader from './AppHeader'
+import ApplyFtpButton from './ApplyFtpButton'
 import StravaUploadDialog from './StravaUploadDialog'
 import { toast } from './toast'
 
@@ -52,7 +54,10 @@ export default function SummaryScreen() {
   // when this screen remounts replaces its record instead of adding a second one.
   useEffect(() => {
     if (DeviceStore.getState().sourceMode !== 'ble') return
-    const record = toRecord(metricsBuffer.samples, RouteStore.getState().name, training ?? undefined)
+    const route = RouteStore.getState()
+    const lapM = route.points.length ? route.points[route.points.length - 1].distanceFromStartM : 0
+    const ghost = buildGhostTrace(metricsBuffer.samples, lapM)
+    const record = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost)
     if (record) {
       HistoryStore.getState().save(record).catch((e) => toast(`Could not save the ride to your history: ${bridgeError(e)}`, 'error'))
     }
@@ -214,23 +219,17 @@ function StravaCard({ activityId, onUpload, onSaveFit }: { activityId: string | 
 /** Ramp test result, with the choice to use it as the new FTP. */
 function FtpResult({ bestMinuteW, ftpW, isDemo }: { bestMinuteW: number; ftpW: number; isDemo: boolean }) {
   const current = SettingsStore((st) => st.ftpW)
-  const update = SettingsStore((st) => st.update)
-  const applied = current === ftpW
   return (
     <section className="summary-card ftp-result">
       <div>
         <h3>Your FTP: {ftpW} W</h3>
         <p className="muted">
           75 % of your best minute ({bestMinuteW} W). Your current FTP is {current} W.
-          {isDemo ? ' This was a demo ride with simulated power.' : ''}
+          {isDemo ? ' This was a demo ride with simulated power.' : ' Saved with this ride in your history, so you can apply it later too.'}
         </p>
       </div>
       <div className="summary-card-actions">
-        {applied ? (
-          <span className="training-done">FTP set to {ftpW} W</span>
-        ) : (
-          <button className="primary-button" onClick={() => { update({ ftpW }); toast(`FTP set to ${ftpW} W`) }}>Set FTP to {ftpW} W</button>
-        )}
+        <ApplyFtpButton ftpW={ftpW} />
       </div>
     </section>
   )

@@ -293,8 +293,16 @@ code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg
 .ride-banner { position: absolute; top: 96px; left: 0; right: 0; margin: 0 auto; width: fit-content; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--space-3) var(--space-6); background: rgba(14, 14, 16, 0.8); backdrop-filter: blur(12px); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); pointer-events: none; animation: enter var(--duration-slow) var(--ease-out); }
 .ride-banner strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: var(--weight-semibold); color: var(--fg-1); }
 .ride-banner span { font-size: var(--text-sm); color: var(--fg-2); }
-.ride-controls { position: absolute; top: 76px; right: var(--space-6); display: flex; gap: var(--space-2); opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity var(--duration-slow) var(--ease-default), transform var(--duration-slow) var(--ease-default); }
-.ride-controls.visible { opacity: 1; transform: none; pointer-events: auto; }
+.ride-panel-toggle { position: absolute; top: 76px; right: var(--space-6); opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity var(--duration-slow) var(--ease-default), transform var(--duration-slow) var(--ease-default); }
+.ride-panel-toggle.visible { opacity: 1; transform: none; pointer-events: auto; }
+.ride-panel { position: absolute; top: 120px; right: var(--space-6); width: 220px; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-lg); border: 1px solid var(--border-default); background: rgba(14, 14, 16, 0.85); backdrop-filter: blur(12px); opacity: 0; visibility: hidden; transform: translateX(16px); pointer-events: none; transition: opacity var(--duration-slow) var(--ease-default), transform var(--duration-slow) var(--ease-default), visibility 0s linear var(--duration-slow); }
+.ride-panel.open { opacity: 1; visibility: visible; transform: none; pointer-events: auto; transition-delay: 0s; }
+.ride-panel-header { display: flex; align-items: center; justify-content: space-between; font-size: var(--text-2xs); font-weight: var(--weight-medium); letter-spacing: var(--tracking-widest); text-transform: uppercase; color: var(--fg-2); }
+.ride-panel-close { background: none; border: none; color: var(--fg-2); font-size: var(--text-lg); line-height: 1; padding: 0 4px; cursor: pointer; }
+.ride-panel-close:hover { color: var(--fg-1); }
+.ride-panel > .ride-control { justify-content: space-between; }
+.ride-panel .ride-control-group { display: flex; }
+.ride-panel .ride-control-group .ride-control { flex: 1; justify-content: center; }
 .ride-control { display: inline-flex; align-items: center; gap: var(--space-2); padding: 7px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-strong); background: rgba(14, 14, 16, 0.8); backdrop-filter: blur(12px); color: var(--fg-1); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .ride-control:not(:disabled):hover { background: rgba(34, 34, 40, 0.9); }
 .ride-control:disabled { opacity: 0.5; }
@@ -379,6 +387,14 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 /* Ride: training controls */
 .ride-control-group { display: inline-flex; align-items: center; gap: var(--space-1); }
 .ride-control-value { min-width: 48px; text-align: center; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--fg-1); padding: 7px 4px; border-radius: var(--radius-md); background: rgba(14, 14, 16, 0.8); border: 1px solid var(--border-strong); }
+.hud-pacer { width: 380px; }
+.pace-picker { display: flex; flex-direction: column; gap: var(--space-2); }
+.pace-picker select { width: 100%; }
+.pace-target { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--fg-2); }
+.pace-target input { width: 110px; font-family: var(--font-mono); }
+.pacer-gap { font-family: var(--font-mono); font-size: var(--text-md); color: var(--fg-1); }
+.pacer-gap.ahead { color: var(--fg-success); }
+.pacer-gap.behind { color: var(--fg-warning); }
 .wk-intensity { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-accent); }
 
 /* Summary: ramp test result, heart-rate zones */
@@ -392,7 +408,7 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .hr-zone-bar { height: 10px; border-radius: var(--radius-full); background: var(--bg-raised); overflow: hidden; }
 .hr-zone-bar span { display: block; height: 100%; border-radius: var(--radius-full); }
 .hr-zone-time { font-family: var(--font-mono); text-align: right; color: var(--fg-1); }
-.ftp-result .training-done { color: var(--fg-success); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.ftp-applied { color: var(--fg-success); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 
 /* Settings: help actions; About page */
 .settings-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -417,6 +433,7 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .spin-speed.in-range { color: var(--fg-success); }
 .spin-done { color: var(--fg-success); }
 .field small a { color: var(--fg-accent); }
+.ride-actions .ftp-applied { font-family: var(--font-body); padding: 0 var(--space-2); }
 
 /* Strava segments: shaded on elevation profiles, listed in the route preview, timed in the ride */
 .profile-segment { fill: var(--warning-400); opacity: 0.14; }

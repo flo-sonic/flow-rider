@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
+import { PacerStore, pacerDistanceAt, pacerTimeAt, type Pacer } from '../ride/PacerStore'
+import { planPowerAt } from '../ride/pacing'
 import { RideStore } from '../ride/RideStore'
+import { bearingDeg, headwindMs } from '../physics/wind'
+import { WeatherStore } from '../weather/WeatherStore'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { RouteStore } from '../route/RouteStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
@@ -87,6 +91,25 @@ function SpeedPanel() {
         </b>
       </div>
       <div className="hud-row"><span className="hud-label">Distance</span><b>{distance.toFixed(2)} {distanceUnit(units)}</b></div>
+      <WindRow />
+    </div>
+  )
+}
+
+/** Live weather: the wind along the road at rider height. */
+function WindRow() {
+  const weather = WeatherStore((s) => s.weather)
+  const index = RouteStore((s) => s.currentIndex)
+  const units = SettingsStore((s) => s.units)
+  if (!weather) return null
+  const hw = headwindMs(weather.windSpeedMs, weather.windFromDeg, bearingDeg(RouteStore.getState().points, index))
+  const label = Math.abs(hw) < 0.5 ? 'calm' : hw > 0 ? 'head' : 'tail'
+  return (
+    <div className="hud-row">
+      <span className="hud-label">Wind</span>
+      <b className={label === 'head' ? 'climb' : label === 'tail' ? 'descent' : ''}>
+        {label === 'calm' ? 'Calm' : `${Math.round(fmtSpeed(Math.abs(hw), units))} ${speedUnit(units)} ${label}`}
+      </b>
     </div>
   )
 }
@@ -186,6 +209,62 @@ function SegmentFinish({ result }: { result: SegmentResult }) {
   )
 }
 
+/** "+0:12 behind" / "−0:08 ahead" / "level": the rider's time against the pace partner. */
+function GapText({ gapS, against }: { gapS: number; against: string }) {
+  if (Math.abs(gapS) < 1) return <span className="pacer-gap">Level with {against}</span>
+  return <span className={`pacer-gap ${gapS > 0 ? 'behind' : 'ahead'}`}>{fmtDelta(gapS)} {gapS > 0 ? 'behind' : 'ahead of'} {against}</span>
+}
+
+/** Free ride against a ghost (a past ride) or a pacing plan: the time gap and, for a plan, the power to ride here. */
+function PacerPanel() {
+  const pacer = PacerStore((s) => s.pacer)
+  RideStore((s) => Math.floor(s.elapsedS)) // re-render once a second
+  const power3s = RideStore((s) => Math.round(s.power3s))
+  const routeM = RouteStore((s) => Math.round(s.currentDistanceM))
+  const units = SettingsStore((s) => s.units)
+  if (!pacer) return null
+  const { elapsedS, distanceM } = RideStore.getState()
+  const pacerT = pacerTimeAt(pacer, distanceM)
+  const pacerM = pacerDistanceAt(pacer, elapsedS)
+  const gapS = pacerT === null ? null : elapsedS - pacerT
+  const gapM = pacerM === null ? null : pacerM - distanceM
+
+  return (
+    <div className="hud-workout hud-pacer">
+      <div className="wk-head">
+        <span className="hud-label">{pacer.kind === 'ghost' ? `Ghost · ${pacer.label}` : `Pacing · ${fmtDuration(pacer.plan.targetS)} target`}</span>
+      </div>
+      {pacer.kind === 'plan' && <PlanTarget pacer={pacer} routeM={routeM} power3s={power3s} />}
+      <div className="wk-foot">
+        {gapS === null
+          ? <span className="pacer-gap ahead">Past the ghost's finish</span>
+          : <GapText gapS={gapS} against={pacer.kind === 'ghost' ? 'the ghost' : 'the plan'} />}
+        {gapM !== null && Math.abs(gapM) >= 1 && (
+          <span className="wk-next">
+            {fmtDistance(Math.abs(gapM), units) < 1
+              ? `${Math.round(units === 'metric' ? Math.abs(gapM) : Math.abs(gapM) * 1.09361)} ${units === 'metric' ? 'm' : 'yd'}`
+              : `${fmtDistance(Math.abs(gapM), units).toFixed(2)} ${distanceUnit(units)}`}{' '}
+            {gapM > 0 ? 'ahead of you' : 'behind you'}
+          </span>
+        )}
+        {gapM === null && gapS !== null && <span className="wk-next">The ghost's ride is over</span>}
+      </div>
+    </div>
+  )
+}
+
+function PlanTarget({ pacer, routeM, power3s }: { pacer: Extract<Pacer, { kind: 'plan' }>; routeM: number; power3s: number }) {
+  const target = planPowerAt(pacer.plan, pacer.points, routeM)
+  const ratio = target ? power3s / target : 1
+  const fit = ratio < 0.95 ? 'low' : ratio > 1.05 ? 'high' : 'ok'
+  return (
+    <div className="wk-target">
+      <b>{target}</b><small>W target here</small>
+      <span className={`wk-actual ${fit}`}>{power3s} W</span>
+    </div>
+  )
+}
+
 /** Current training step: target, countdown, how close the rider is, what comes next. */
 function WorkoutPanel() {
   const workout = WorkoutStore((s) => s.workout)
@@ -244,6 +323,7 @@ export default function HUD() {
         <ElevationGain />
       </div>
       <WorkoutPanel />
+      <PacerPanel />
       <SegmentPanel />
       <PowerPanel />
       <MiniProfile />

@@ -74,6 +74,17 @@ export default function SettingsScreen() {
             ))}
           </div>
         </div>
+        <label className="erg-toggle">
+          <input type="checkbox" checked={s.liveWorld} onChange={(e) => s.update({ liveWorld: e.target.checked })} />
+          <span>
+            <b>Live time and weather</b>
+            <small>
+              The ride's sky follows the real time of day at the route, and its current weather from Open-Meteo: clouds,
+              rain, snow, fog, and wind that slows you down or pushes you along. Sends the route's approximate location
+              (rounded to about 1 km) to open-meteo.com. Off: a clear morning, no wind.
+            </small>
+          </span>
+        </label>
         <div className="field">
           <span>Units</span>
           <div className="segmented">
