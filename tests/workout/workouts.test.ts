@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest'
+import { WORKOUTS, averageFraction, positionAt, powerZone, totalDurationS } from '../../src/workout/workouts'
+
+const byId = (id: string) => WORKOUTS.find((w) => w.id === id)!
+
+describe('workouts', () => {
+  it('ships ten trainings, each warm-up → efforts → cool-down', () => {
+    expect(WORKOUTS).toHaveLength(10)
+    expect(new Set(WORKOUTS.map((w) => w.id)).size).toBe(10)
+    for (const w of WORKOUTS) {
+      expect(w.steps[0].kind).toBe('warmup')
+      expect(w.steps.at(-1)!.kind).toBe('cooldown')
+      expect(w.steps.some((s) => s.kind === 'work')).toBe(true)
+      expect(w.focus.length).toBeGreaterThan(0)
+      expect(w.improves.length).toBeGreaterThan(40)
+      // Never two recoveries in a row: no rest after the last effort.
+      w.steps.forEach((s, i) => { if (s.kind === 'rest') expect(w.steps[i + 1].kind).toBe('work') })
+    }
+  })
+
+  it('builds 2 × 20 as 10 min warm-up, 20 on, 5 off, 20 on, 5 min cool-down', () => {
+    const w = byId('threshold-2x20')
+    expect(w.steps.map((s) => [s.kind, s.durationS / 60])).toEqual([
+      ['warmup', 10], ['work', 20], ['rest', 5], ['work', 20], ['cooldown', 5],
+    ])
+    expect(totalDurationS(w)).toBe(60 * 60)
+  })
+
+  it('has 20 bursts of 15 s in the micro-burst training', () => {
+    const work = byId('micro-20x15').steps.filter((s) => s.kind === 'work')
+    expect(work).toHaveLength(20)
+    expect(work.every((s) => s.durationS === 15)).toBe(true)
+  })
+
+  it('finds the step, countdown and ramped target at a moment in the ride', () => {
+    const w = byId('threshold-2x20')
+    const mid = positionAt(w, 5 * 60)! // halfway through the 50 % → 75 % warm-up
+    expect(mid.step.kind).toBe('warmup')
+    expect(mid.target).toBeCloseTo(0.625)
+    expect(mid.remainingS).toBe(5 * 60)
+
+    const first = positionAt(w, 10 * 60)!
+    expect(first.step.label).toBe('Interval 1 of 2')
+    expect(first.target).toBe(0.95)
+    expect(first.next?.label).toBe('Recovery')
+
+    expect(positionAt(w, 60 * 60)).toBeNull() // over
+  })
+
+  it('averages the targets over time', () => {
+    const w = byId('tempo-2x30')
+    const expected = (10 * 0.625 + 60 * 0.82 + 5 * 0.55 + 5 * 0.525) / 80
+    expect(averageFraction(w)).toBeCloseTo(expected)
+  })
+
+  it('maps % FTP to Coggan zones', () => {
+    expect([0.5, 0.6, 0.85, 0.95, 1.12, 1.4, 2].map(powerZone)).toEqual([1, 2, 3, 4, 5, 6, 7])
+  })
+})

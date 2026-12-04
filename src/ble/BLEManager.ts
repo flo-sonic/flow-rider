@@ -18,26 +18,108 @@ export const FTMS_CONTROL_POINT = 0x2ad9
 interface PickerState { open: boolean; devices: BleDeviceInfo[] }
 export const PickerStore = create<PickerState>(() => ({ open: false, devices: [] }))
 
-bridge?.onBleDevices((devices) => PickerStore.setState({ open: true, devices }))
+/** A background scan for remembered devices: answers the device list itself, no picker. */
+interface AutoScan { want: (d: BleDeviceInfo) => boolean; seen: boolean; cancelled: boolean; chosen: BleDeviceInfo | null }
+let autoScan: AutoScan | null = null
+let autoScanDone: Promise<unknown> = Promise.resolve()
+let manualPending = false
+let lastChosen: BleDeviceInfo | null = null
 
-export function chooseDevice(deviceId: string): void {
+bridge?.onBleDevices((devices) => {
+  const scan = autoScan
+  if (!scan) return PickerStore.setState({ open: true, devices })
+  scan.seen = true
+  if (scan.chosen) return
+  if (scan.cancelled) return bridge?.selectBleDevice('')
+  const hit = devices.find(scan.want)
+  if (hit) {
+    scan.chosen = hit
+    bridge?.selectBleDevice(hit.id)
+  }
+})
+
+/** The rider's pick in our picker; `null` cancels (requestDevice rejects with NotFoundError). */
+export function chooseDevice(device: BleDeviceInfo | null): void {
   PickerStore.setState({ open: false, devices: [] })
-  bridge?.selectBleDevice(deviceId) // '' cancels: requestDevice rejects with NotFoundError
+  lastChosen = device
+  bridge?.selectBleDevice(device?.id ?? '')
 }
 
 export function bluetoothAvailable(): boolean {
   return typeof navigator !== 'undefined' && 'bluetooth' in navigator
 }
 
-export async function requestDevice(type: DeviceType): Promise<BluetoothDevice> {
+/** Manual pairing via our picker. `info` is what the rider chose (null outside Electron). */
+export async function requestDevice(type: DeviceType): Promise<{ device: BluetoothDevice; info: BleDeviceInfo | null }> {
   if (!bluetoothAvailable()) throw new Error('Web Bluetooth is not available in this environment')
   const { service } = SERVICES[type]
-  if (bridge) PickerStore.setState({ open: true, devices: [] })
+  manualPending = true
   try {
-    return await navigator.bluetooth.requestDevice({ filters: [{ services: [service] }] })
+    if (autoScan) {
+      const scan = autoScan
+      cancelAutoScan()
+      // Electron only takes a cancel once it has reported devices; otherwise the new
+      // request below replaces the background one.
+      if (scan.seen) await autoScanDone
+      autoScan = null // device lists from now on belong to this request
+    }
+    lastChosen = null
+    if (bridge) PickerStore.setState({ open: true, devices: [] })
+    const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [service] }] })
+    return { device, info: lastChosen }
   } finally {
+    manualPending = false
     PickerStore.setState({ open: false, devices: [] })
   }
+}
+
+// requestDevice() needs a user gesture. For background scans the main process runs the
+// pending scan through executeJavaScript(…, userGesture = true).
+let gestureTask: (() => void) | null = null
+if (typeof window !== 'undefined') {
+  ;(window as unknown as { __spinroadGesture?: () => void }).__spinroadGesture = () => {
+    const task = gestureTask
+    gestureTask = null
+    task?.()
+  }
+}
+
+/**
+ * Scans in the background for any device that `want` accepts and selects it without
+ * showing the picker. Resolves null when nothing matched within `timeoutMs`, when the
+ * rider started a manual pairing, or outside Electron.
+ */
+export async function scanForKnown(
+  services: number[],
+  want: (d: BleDeviceInfo) => boolean,
+  timeoutMs = 30_000,
+): Promise<{ device: BluetoothDevice; info: BleDeviceInfo } | null> {
+  if (!bridge || !bluetoothAvailable() || manualPending || autoScan) return null
+  const scan: AutoScan = { want, seen: false, cancelled: false, chosen: null }
+  autoScan = scan
+  const timer = setTimeout(() => cancelAutoScan(scan), timeoutMs)
+  const request = new Promise<BluetoothDevice>((resolve, reject) => {
+    gestureTask = () => {
+      navigator.bluetooth.requestDevice({ filters: services.map((s) => ({ services: [s] })) }).then(resolve, reject)
+    }
+    bridge!.bleUserGesture().catch(reject)
+  })
+  autoScanDone = request.catch(() => undefined)
+  try {
+    const device = await request
+    return scan.chosen ? { device, info: scan.chosen } : null
+  } catch {
+    return null // cancelled, timed out, or replaced by a manual pairing
+  } finally {
+    clearTimeout(timer)
+    if (autoScan === scan) autoScan = null
+  }
+}
+
+export function cancelAutoScan(scan = autoScan): void {
+  if (!scan || scan.cancelled) return
+  scan.cancelled = true
+  if (scan.seen && !scan.chosen) bridge?.selectBleDevice('')
 }
 
 /** Connects and subscribes to `characteristic` notifications on `service`. */
@@ -54,19 +136,6 @@ export async function subscribe(
   })
   await ch.startNotifications()
   return ch
-}
-
-/** Retry `gatt.connect()` every 2 s for up to `windowMs`. */
-export async function reconnect(device: BluetoothDevice, windowMs = 30_000): Promise<BluetoothRemoteGATTServer> {
-  const deadline = Date.now() + windowMs
-  for (;;) {
-    try {
-      return await device.gatt!.connect()
-    } catch (e) {
-      if (Date.now() + 2000 > deadline) throw e
-      await new Promise((r) => setTimeout(r, 2000))
-    }
-  }
 }
 
 export function disconnect(device: BluetoothDevice): void {

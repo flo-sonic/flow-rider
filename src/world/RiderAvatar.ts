@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 
-// Rider on a road bike, built from shaped primitives (lathe profiles for limbs and torso).
+// Rider on a road bike. The bike is built from primitives; the body (torso, arms, legs) is
+// made of smooth skinned tubes whose bones are posed every frame with two-bone IK, so
+// joints bend without visible seams.
 // Local frame: +z forward, +y up, +x to the rider's left. Metres, sized for a ~1.80 m rider.
 
 const WHEEL_R = 0.34
@@ -13,10 +15,26 @@ const THIGH = 0.45
 const SHIN = 0.45
 const UPPER_ARM = 0.29
 const FOREARM = 0.27
+const SHOULDER_HALF_WIDTH = 0.17
+const HOOD_X = 0.185 // narrow, modern bar width at the hoods
 const ANKLE_OFFSET = new THREE.Vector3(0, 0.075, -0.055) // ankle relative to the pedal axle
+// Out of the saddle: hips forward and up, shoulders over the bars.
+const STAND_HIP = new THREE.Vector3(0, 0.1, 0.2)
+const STAND_SHOULDER = new THREE.Vector3(0, 0.05, 0.1)
+const BLEND = 0.05 // half-width (m) of the skin weight blend around a joint
 
 const Y = new THREE.Vector3(0, 1, 0)
+const X = new THREE.Vector3(1, 0, 0)
 const tmp = new THREE.Vector3()
+const bx = new THREE.Vector3()
+const by = new THREE.Vector3()
+const bz = new THREE.Vector3()
+const basis = new THREE.Matrix4()
+
+const smoothstep = (a: number, b: number, v: number) => {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
 
 /** Stretches a unit-height mesh (built along +y) between a and b; sx/sz scale its cross-section. */
 function placeTube(mesh: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, sx = 1, sz = 1) {
@@ -26,14 +44,25 @@ function placeTube(mesh: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, sx 
   mesh.scale.set(sx, len, sz)
 }
 
+/** Places a bone at a, its +y towards b and its +x as close to `side` as possible (no twist). */
+function orient(obj: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, side = X) {
+  by.copy(b).sub(a).normalize()
+  bx.copy(side).addScaledVector(by, -side.dot(by)).normalize()
+  bz.crossVectors(bx, by)
+  obj.quaternion.setFromRotationMatrix(basis.makeBasis(bx, by, bz))
+  obj.position.copy(a)
+}
+
 /** Body segment of unit length: profile is [radius (m), position along the segment 0..1]. */
 function lathe(profile: [number, number][], segments = 16): THREE.BufferGeometry {
   return new THREE.LatheGeometry(profile.map(([r, t]) => new THREE.Vector2(r, t)), segments)
 }
 
-function tube(a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 10).translate(0, 0.5, 0), mat)
-  placeTube(mesh, a, b)
+/** Aero tube from a to b: `width` across the bike, `depth` along it (elliptical section). */
+function aeroTube(a: THREE.Vector3, b: THREE.Vector3, width: number, depth: number, mat: THREE.Material): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 16).translate(0, 0.5, 0), mat)
+  orient(mesh, a, b)
+  mesh.scale.set(width, a.distanceTo(b), depth)
   return mesh
 }
 
@@ -47,72 +76,392 @@ function solveJoint(root: THREE.Vector3, end: THREE.Vector3, l1: number, l2: num
   return root.clone().addScaledVector(dir, along).addScaledVector(perp, h)
 }
 
+interface TubeSpec {
+  /** Bone lengths; in the bind pose the chain runs straight up +y from the origin. */
+  lengths: number[]
+  /** [distance along the chain (m), half-width along bone x, half-depth along bone z]; ends at 0. */
+  profile: [number, number, number][]
+  /** Colour at distance s for the surface direction (cx, cz) around the bone axis. */
+  color: (s: number, cx: number, cz: number) => THREE.Color
+  /** Distances where the colour changes: extra rings there keep the edge crisp. */
+  breaks?: number[]
+}
+
+/** A closed, smoothly skinned tube along a chain of bones (bones are returned unparented). */
+function skinnedTube(spec: TubeSpec, material: THREE.Material): { mesh: THREE.SkinnedMesh; bones: THREE.Bone[] } {
+  const segs = 18
+  const { lengths, profile, color, breaks = [] } = spec
+  const end = profile[profile.length - 1][0]
+  const ringSet = new Set<number>(profile.map((p) => p[0]))
+  for (let s = 0; s < end; s += 0.015) ringSet.add(s)
+  for (const b of breaks) ringSet.add(b - 0.002).add(b + 0.002)
+  const rings = [...ringSet].sort((a, b) => a - b)
+
+  const starts = [0]
+  for (const l of lengths.slice(0, -1)) starts.push(starts[starts.length - 1] + l)
+  const joints = starts.slice(1)
+
+  const pos: number[] = []
+  const col: number[] = []
+  const skinIndex: number[] = []
+  const skinWeight: number[] = []
+  for (const s of rings) {
+    let k = 0
+    while (k < profile.length - 2 && profile[k + 1][0] < s) k++
+    const [s0, x0, z0] = profile[k]
+    const [s1, x1, z1] = profile[k + 1]
+    const f = s1 > s0 ? Math.min(1, Math.max(0, (s - s0) / (s1 - s0))) : 0
+    const rx = x0 + (x1 - x0) * f
+    const rz = z0 + (z1 - z0) * f
+    // Blend between the two bones of the nearest joint.
+    let j = 0
+    for (let i = 1; i < joints.length; i++) if (Math.abs(s - joints[i]) < Math.abs(s - joints[j])) j = i
+    const t = joints.length ? smoothstep(joints[j] - BLEND, joints[j] + BLEND, s) : 0
+    for (let q = 0; q < segs; q++) {
+      const th = (q / segs) * Math.PI * 2
+      const cx = Math.cos(th)
+      const cz = Math.sin(th)
+      pos.push(cx * rx, s, cz * rz)
+      const c = color(s, cx, cz)
+      col.push(c.r, c.g, c.b)
+      skinIndex.push(j, Math.min(j + 1, lengths.length - 1), 0, 0)
+      skinWeight.push(1 - t, t, 0, 0)
+    }
+  }
+  const index: number[] = []
+  for (let r = 0; r < rings.length - 1; r++)
+    for (let q = 0; q < segs; q++) {
+      const a = r * segs + q
+      const b = r * segs + ((q + 1) % segs)
+      index.push(a, a + segs, b, b, a + segs, b + segs)
+    }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4))
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4))
+  geo.setIndex(index)
+  geo.computeVertexNormals()
+
+  const bones = lengths.map(() => new THREE.Bone())
+  const inverses = starts.map((s) => new THREE.Matrix4().makeTranslation(0, -s, 0))
+  const mesh = new THREE.SkinnedMesh(geo, material)
+  mesh.bind(new THREE.Skeleton(bones, inverses), new THREE.Matrix4())
+  mesh.frustumCulled = false // bounds are computed for the bind pose
+  return { mesh, bones }
+}
+
+// Head-relative frame (metres): +z forward, +y up; the head ellipsoid is centred at (0, 0.01, 0.03).
+// Sits on the forehead in front (edge well above the eyes) and lower at the back.
+const HELMET_POS = new THREE.Vector3(0, 0.035, 0.02)
+const HELMET_TILT = new THREE.Euler(-0.35, 0, 0)
+const HELMET_R = new THREE.Vector3(0.092, 0.1, 0.125) // shell half-extents
+const HELMET_EDGE = 0.58 * Math.PI // polar angle of the shell's lower edge
+
+/** Helmet surface in unit-sphere terms, with a short aero tail stretched out at the back. */
+function helmetUnit(u: THREE.Vector3): THREE.Vector3 {
+  if (u.z < 0) u.z *= 1 + 0.14 * -u.z
+  return u
+}
+
+/** Point on the helmet shell (helmet frame) at unit coords (ux, uz) on the top, lifted by `lift`. */
+function helmetSurface(ux: number, uz: number, lift = 0): { pos: THREE.Vector3; normal: THREE.Vector3 } {
+  const u = helmetUnit(new THREE.Vector3(ux, Math.sqrt(Math.max(0, 1 - ux * ux - uz * uz)), uz))
+  const normal = new THREE.Vector3(u.x / HELMET_R.x, u.y / HELMET_R.y, u.z / HELMET_R.z).normalize()
+  return { pos: u.multiply(HELMET_R).addScaledVector(normal, lift), normal }
+}
+
+/**
+ * Aero road helmet: compact rounded shell with a short tail, a dark EPS rim, aero-cover
+ * ridges along the top, a few large front vents and rear exhausts, and chin straps.
+ */
+function buildHelmet(mat: Record<string, THREE.Material>): THREE.Group {
+  const helmet = new THREE.Group()
+  helmet.position.copy(HELMET_POS)
+  helmet.rotation.copy(HELMET_TILT)
+  const deform = (geo: THREE.BufferGeometry) => {
+    const p = geo.getAttribute('position')
+    const v = new THREE.Vector3()
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, ...helmetUnit(v.fromBufferAttribute(p, i)).multiply(HELMET_R).toArray())
+    geo.computeVertexNormals()
+    return geo
+  }
+  const shell = new THREE.Mesh(deform(new THREE.SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, HELMET_EDGE)), mat.helmet)
+  // Rim band along the lower edge of the shell.
+  const edgeR = Math.sin(HELMET_EDGE)
+  const rim = new THREE.Mesh(
+    deform(new THREE.TorusGeometry(edgeR, 0.045, 6, 64).rotateX(Math.PI / 2).scale(1, 1.6, 1).translate(0, Math.cos(HELMET_EDGE) + 0.03, 0)),
+    mat.helmetDark,
+  )
+  helmet.add(shell, rim)
+  // Aero-cover ridges running front to back.
+  for (const ux of [-0.2, 0.2]) {
+    const pts: THREE.Vector3[] = []
+    for (let uz = 0.86; uz >= -0.86; uz -= 0.06) pts.push(helmetSurface(ux, uz, 0.002).pos)
+    helmet.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.0035, 6), mat.helmetRidge))
+  }
+  // Vents: large openings at the front, exhausts at the back (dark flattened ovals on the shell).
+  const ventGeo = new THREE.SphereGeometry(1, 16, 8)
+  const vents: [number, number, number, number][] = [ // ux, uz, half-width, half-length
+    [-0.1, 0.8, 0.007, 0.03], [0.1, 0.8, 0.007, 0.03], [-0.38, 0.7, 0.007, 0.026], [0.38, 0.7, 0.007, 0.026],
+    [-0.28, -0.8, 0.008, 0.018], [0.28, -0.8, 0.008, 0.018], [0, -0.88, 0.012, 0.012],
+  ]
+  for (const [ux, uz, w, l] of vents) {
+    const { pos, normal } = helmetSurface(ux, uz, 0.001)
+    const vent = new THREE.Mesh(ventGeo, mat.helmetDark)
+    vent.position.copy(pos)
+    vent.quaternion.setFromUnitVectors(Y, normal)
+    vent.scale.set(w, 0.003, l)
+    helmet.add(vent)
+  }
+  // Chin straps from in front of each ear to under the chin (in the head frame).
+  const straps = new THREE.Group()
+  const chin = new THREE.Vector3(0, -0.085, 0.085)
+  for (const side of [-1, 1]) {
+    for (const back of [0.35, -0.2]) {
+      const anchor = new THREE.Vector3(side * edgeR * Math.sqrt(1 - back * back), Math.cos(HELMET_EDGE), back)
+        .multiply(HELMET_R).applyEuler(HELMET_TILT).add(HELMET_POS)
+      const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6).translate(0, 0.5, 0), mat.helmetDark)
+      placeTube(strap, anchor, chin.clone().setX(side * 0.012))
+      straps.add(strap)
+    }
+  }
+  const group = new THREE.Group()
+  group.add(helmet, straps)
+  return group
+}
+
+/**
+ * Large single-shield sports sunglasses: one wraparound mirrored lens (rose to violet),
+ * white frame along the top and bottom edges, arms tucked under the helmet.
+ */
+function buildEyewear(mat: Record<string, THREE.Material>): THREE.Group {
+  const glasses = new THREE.Group()
+  glasses.position.set(0, 0.018, 0.03)
+  glasses.rotation.x = 0.1 // pantoscopic tilt: bottom of the lens closer to the cheeks
+  const R = new THREE.Vector3(0.088, 1, 0.104) // wrap radii (x, -, z) around the head centre
+  const H = 0.05 // lens height at the centre
+  const span = 0.74 * Math.PI
+  // Straight top edge; the lens gets shallower towards the temples (bottom edge sweeps up).
+  const height = (a: number) => H * (1 - 0.45 * (a / (span / 2)) ** 2)
+  const lensGeo = new THREE.CylinderGeometry(1, 1, H, 40, 6, true, -span / 2, span)
+  const lp = lensGeo.getAttribute('position')
+  for (let i = 0; i < lp.count; i++) {
+    const a = Math.atan2(lp.getX(i), lp.getZ(i))
+    lp.setY(i, H / 2 - (H / 2 - lp.getY(i)) * (height(a) / H))
+  }
+  lensGeo.scale(R.x, 1, R.z)
+  lensGeo.computeVertexNormals()
+  // Mirror gradient, top to bottom; slightly deeper at the centre of the lens.
+  const top = new THREE.Color(0xe2925e)
+  const mid = new THREE.Color(0xb04a86)
+  const bottom = new THREE.Color(0x3a46a8)
+  const p = lensGeo.getAttribute('position')
+  const col = new Float32Array(p.count * 3)
+  const cc = new THREE.Color()
+  for (let i = 0; i < p.count; i++) {
+    const t = (p.getY(i) - H / 2) / height(Math.atan2(p.getX(i) / R.x, p.getZ(i) / R.z)) + 1 // 0 bottom .. 1 top
+    if (t > 0.5) cc.copy(mid).lerp(top, (t - 0.5) * 2)
+    else cc.copy(bottom).lerp(mid, t * 2)
+    cc.multiplyScalar(0.85 + 0.15 * Math.abs(p.getX(i)) / R.x)
+    cc.toArray(col, i * 3)
+  }
+  lensGeo.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  glasses.add(new THREE.Mesh(lensGeo, mat.lens))
+  // Frame: thick top bar, thin bottom rim, along the lens edges.
+  const edge = (y: (a: number) => number, scale: number) => {
+    const pts: THREE.Vector3[] = []
+    for (let k = 0; k <= 24; k++) {
+      const a = -span / 2 + (span * k) / 24
+      pts.push(new THREE.Vector3(Math.sin(a) * R.x * scale, y(a), Math.cos(a) * R.z * scale))
+    }
+    return new THREE.CatmullRomCurve3(pts)
+  }
+  glasses.add(
+    new THREE.Mesh(new THREE.TubeGeometry(edge(() => H / 2, 1.01), 48, 0.005, 6), mat.eyewearFrame),
+    new THREE.Mesh(new THREE.TubeGeometry(edge((a) => H / 2 - height(a), 1.005), 48, 0.0025, 6), mat.eyewearFrame),
+  )
+  // Arms from the lens ends back to the ears, below the helmet's rim.
+  for (const side of [-1, 1]) {
+    const a = (side * span) / 2
+    const start = new THREE.Vector3(Math.sin(a) * R.x * 1.01, H / 2 - height(a) * 0.8, Math.cos(a) * R.z * 1.01)
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6).translate(0, 0.5, 0), mat.eyewearFrame)
+    placeTube(arm, start, new THREE.Vector3(side * 0.08, -0.055, -0.045)) // under the helmet rim, over the ear
+    arm.scale.x = arm.scale.z = 1.4
+    glasses.add(arm)
+  }
+  return glasses
+}
+
+const c = (hex: number) => new THREE.Color(hex)
+// Minimal premium kit: pale-blue jersey with iron-grey side panels and cuffs, iron-grey bibs
+// with dark leg grippers, tall white socks. Deliberately no logos or wordmarks.
+const KIT = {
+  jersey: c(0xa7bfcf), pocket: c(0x98b1c2), panel: c(0x4a4e54), collar: c(0x2c2f34),
+  bibs: c(0x3e4247), gripper: c(0x1f2124), skin: c(0xc98f6b), glove: c(0x2c2f34),
+  sock: c(0xf1f1ee), sockBand: c(0x4a4e54),
+}
+
 interface Leg {
   side: number
-  thigh: THREE.Mesh
-  knee: THREE.Mesh
-  calf: THREE.Mesh
+  bones: THREE.Bone[]
   shoe: THREE.Mesh
   pedal: THREE.Mesh
 }
 
+interface Arm { side: number; bones: THREE.Bone[] }
+
 export class RiderAvatar {
+  /** Placed and turned along the road by the scene. */
   readonly group = new THREE.Group()
+  /** Bike and rider; rolls side to side when the rider stands on the pedals. */
+  private body = new THREE.Group()
   private wheels: THREE.Object3D[] = []
   private crank = new THREE.Group()
   private legs: Leg[] = []
+  private arms: Arm[] = []
+  private torsoBones: THREE.Bone[] = []
+  private neck: THREE.Mesh
+  private head = new THREE.Group()
   private crankAngle = 0
   private wheelAngle = 0
+  private standing = 0 // 0 seated .. 1 out of the saddle
+  private lean = 0
+  private skeletons: THREE.Skeleton[] = []
 
   constructor() {
+    this.group.add(this.body)
     const mat = {
-      frame: new THREE.MeshStandardMaterial({ color: 0x1d2430, roughness: 0.35, metalness: 0.5 }),
-      accent: new THREE.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.3, metalness: 0.7 }),
+      frame: new THREE.MeshStandardMaterial({ color: 0x24272c, roughness: 0.55, metalness: 0.35 }), // satin carbon
+      gold: new THREE.MeshStandardMaterial({ color: 0xd4ab55, roughness: 0.35, metalness: 0.35 }),
+      dark: new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.5, metalness: 0.4 }),
+      rotor: new THREE.MeshStandardMaterial({ color: 0xb9bec4, roughness: 0.35, metalness: 0.3, side: THREE.DoubleSide }),
       tyre: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.95 }),
-      rim: new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.4, metalness: 0.6 }),
-      spoke: new THREE.LineBasicMaterial({ color: 0x9aa0a8 }),
-      jersey: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }),
-      sleeve: new THREE.MeshStandardMaterial({ color: 0xf2642a, roughness: 0.75 }),
-      shorts: new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.85 }),
-      skin: new THREE.MeshStandardMaterial({ color: 0xc98f6b, roughness: 0.65 }),
-      glove: new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.8 }),
+      rim: new THREE.MeshStandardMaterial({ color: 0x2e3135, roughness: 0.4, metalness: 0.2 }),
+      spoke: new THREE.LineBasicMaterial({ color: 0x2a2c30 }),
+      chain: new THREE.LineBasicMaterial({ color: 0x6d7177 }),
+      bottle: new THREE.MeshStandardMaterial({ color: 0xe9eef2, roughness: 0.4 }),
+      body: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }),
+      skin: new THREE.MeshStandardMaterial({ color: KIT.skin, roughness: 0.65 }),
       shoe: new THREE.MeshStandardMaterial({ color: 0xf1f1f1, roughness: 0.5 }),
-      helmet: new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.35 }),
-      helmetTrim: new THREE.MeshStandardMaterial({ color: 0x22252b, roughness: 0.5 }),
-      lens: new THREE.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 0.1, metalness: 0.8 }),
+      helmet: new THREE.MeshStandardMaterial({ color: 0xb4b8bd, roughness: 0.3, metalness: 0.35 }), // silver-smoke shell
+      helmetRidge: new THREE.MeshStandardMaterial({ color: 0x8a8f95, roughness: 0.35, metalness: 0.35 }),
+      helmetDark: new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.7 }), // vents, EPS rim, straps
+      lens: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.1, clearcoat: 1, side: THREE.DoubleSide }),
+      eyewearFrame: new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.3 }),
     }
 
     this.buildBike(mat)
-    this.buildUpperBody(mat)
 
-    const thighGeo = lathe([[0, 0], [0.085, 0.02], [0.088, 0.25], [0.074, 0.65], [0.056, 0.98], [0, 1]])
-    const calfGeo = lathe([[0, 0], [0.047, 0.03], [0.057, 0.28], [0.05, 0.5], [0.034, 0.85], [0.03, 1], [0, 1.02]])
+    // Torso: hips → lower back → shoulders, wide and flat, bibs below the waist, a dark hem,
+    // contrast side panels, rear pockets and collar on the jersey.
+    const mid = this.torsoMid(HIP, SHOULDER)
+    const lowerBack = mid.distanceTo(HIP)
+    const L = lowerBack + SHOULDER.distanceTo(mid)
+    const torsoProfile: [number, number, number][] = (
+      [[0, 0, 0], [0.012, 0.09, 0.07], [0.045, 0.14, 0.11], [0.14, 0.165, 0.125], [0.32, 0.15, 0.11], [0.55, 0.14, 0.1],
+        [0.78, 0.17, 0.11], [0.94, 0.19, 0.11], [1.02, 0.17, 0.1], [1.1, 0.1, 0.07], [1.14, 0, 0]] as const
+    ).map(([f, x, z]) => [f * L, x, z])
+    const waist = 0.3 * L
+    const hem = waist + 0.014
+    const collar = 1.04 * L
+    const torso = skinnedTube({
+      lengths: [lowerBack, L - lowerBack + 0.2 * L],
+      profile: torsoProfile,
+      breaks: [waist, hem, collar],
+      // Bone +z points to the chest, so the back (what the camera sees) is -z.
+      color: (s, cx, cz) => s < waist ? KIT.bibs
+        : s < hem || s > collar ? KIT.collar
+        : Math.abs(cx) > 0.96 ? KIT.panel
+        : cz < -0.55 && s < waist + 0.11 ? KIT.pocket
+        : KIT.jersey,
+    }, mat.body)
+    this.torsoBones = torso.bones
+    this.addSkinned(torso)
+
+    // Neck and head (helmet, glasses) ride along with the shoulders.
+    this.neck = new THREE.Mesh(lathe([[0.058, 0], [0.05, 0.6], [0.055, 1]]), mat.skin)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), mat.skin)
+    head.scale.set(0.078, 0.1, 0.095)
+    head.position.set(0, 0.01, 0.03)
+    this.head.add(head, buildHelmet(mat), buildEyewear(mat))
+    this.body.add(this.neck, this.head)
+
+    // Arms: long aero sleeve with a contrast cuff, bare forearm, gloved hand on the hoods.
+    const sleeveEnd = 0.225
+    const cuff = sleeveEnd - 0.025
+    const wrist = UPPER_ARM + FOREARM - 0.045
     for (const side of [-1, 1]) {
-      const thigh = new THREE.Mesh(thighGeo, mat.shorts)
-      const knee = new THREE.Mesh(new THREE.SphereGeometry(0.052, 14, 10), mat.skin)
-      const calf = new THREE.Mesh(calfGeo, mat.skin)
+      const arm = skinnedTube({
+        lengths: [UPPER_ARM, FOREARM + 0.05],
+        profile: [[0, 0, 0], [0.015, 0.05, 0.05], [0.06, 0.057, 0.055], [0.2, 0.047, 0.046], [UPPER_ARM, 0.039, 0.037],
+          [0.36, 0.042, 0.04], [wrist, 0.026, 0.021], [wrist + 0.04, 0.034, 0.02], [wrist + 0.08, 0.028, 0.017], [wrist + 0.1, 0, 0]],
+        breaks: [cuff, sleeveEnd, wrist],
+        color: (s) => (s < cuff ? KIT.jersey : s < sleeveEnd ? KIT.panel : s < wrist ? KIT.skin : KIT.glove),
+      }, mat.body)
+      this.arms.push({ side, bones: arm.bones })
+      this.addSkinned(arm)
+    }
+
+    // Legs: bibs to just above the knee with a gripper band, bare skin, tall white socks.
+    const gripper = 0.355
+    const bibsEnd = 0.38
+    const sockStart = 0.76
+    const sockBand = [0.785, 0.8]
+    for (const side of [-1, 1]) {
+      const leg = skinnedTube({
+        lengths: [THIGH, SHIN + 0.03],
+        profile: [[0, 0, 0], [0.02, 0.075, 0.075], [0.06, 0.088, 0.09], [0.2, 0.084, 0.087], [0.36, 0.066, 0.068], [THIGH, 0.05, 0.054],
+          [0.53, 0.054, 0.058], [0.62, 0.056, 0.062], [0.74, 0.044, 0.046], [0.86, 0.033, 0.034], [0.91, 0.032, 0.033], [0.93, 0, 0]],
+        breaks: [gripper, bibsEnd, sockStart, ...sockBand],
+        color: (s) => s < gripper ? KIT.bibs : s < bibsEnd ? KIT.gripper : s < sockStart ? KIT.skin
+          : s > sockBand[0] && s < sockBand[1] ? KIT.sockBand : KIT.sock,
+      }, mat.body)
       // Shoe: rounded, longer than wide, toe slightly down; positioned on the pedal every frame.
       const shoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.17, 6, 12).rotateX(Math.PI / 2 - 0.12).scale(0.85, 0.75, 1), mat.shoe)
-      const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.015, 0.06), mat.frame)
-      this.legs.push({ side, thigh, knee, calf, shoe, pedal })
-      this.group.add(thigh, knee, calf, shoe, pedal)
+      const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.015, 0.06), mat.dark)
+      this.legs.push({ side, bones: leg.bones, shoe, pedal })
+      this.addSkinned(leg)
+      this.body.add(shoe, pedal)
     }
-    this.poseLegs()
+    this.pose()
   }
 
+  private addSkinned({ mesh, bones }: { mesh: THREE.SkinnedMesh; bones: THREE.Bone[] }) {
+    this.skeletons.push(mesh.skeleton)
+    this.body.add(mesh, ...bones)
+  }
+
+  /** Lower-back joint: between hip and shoulders, pushed up and back for a rounded back. */
+  private torsoMid(hip: THREE.Vector3, shoulder: THREE.Vector3): THREE.Vector3 {
+    const d = shoulder.clone().sub(hip).normalize()
+    return hip.clone().lerp(shoulder, 0.45).add(new THREE.Vector3(0, d.z, -d.y).multiplyScalar(0.035))
+  }
+
+  /**
+   * Modern aero race bike: truncated-aero tube shapes, deep head tube, sloping top tube,
+   * dropped seatstays, aero seatpost, one-piece bar/stem with flat wing tops, deep carbon
+   * wheels, disc rotors and a 2x drivetrain. Satin carbon with a few gold accents.
+   */
   private buildBike(mat: Record<string, THREE.Material>) {
-    for (const z of [-0.5, 0.5]) {
+    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+    for (const [z, depth] of [[-0.5, 0.06], [0.5, 0.05]]) {
       const wheel = new THREE.Group()
       wheel.position.set(0, WHEEL_R, z)
-      const tyre = new THREE.Mesh(new THREE.TorusGeometry(WHEEL_R - 0.012, 0.014, 10, 48), mat.tyre)
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(WHEEL_R - 0.04, 0.02, 8, 48), mat.rim)
-      rim.scale.set(1, 1, 0.6)
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.1, 12).rotateX(Math.PI / 2), mat.accent)
+      const tyre = new THREE.Mesh(new THREE.TorusGeometry(WHEEL_R - 0.014, 0.014, 10, 56), mat.tyre)
+      // Deep-section rim: a torus flattened across the wheel (local z is the axle).
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(WHEEL_R - 0.028 - depth / 2, depth / 2, 10, 56), mat.rim)
+      rim.scale.set(1, 1, 0.013 / (depth / 2))
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.1, 12).rotateX(Math.PI / 2), mat.dark)
+      const rotor = new THREE.Mesh(new THREE.RingGeometry(0.056, 0.08, 32), mat.rotor)
+      rotor.position.z = 0.045 // rider's left side
       const spokePts: number[] = []
+      const spokeEnd = WHEEL_R - 0.028 - depth
       for (let i = 0; i < 24; i++) {
         const a = (i / 24) * Math.PI * 2
-        const hubSide = i % 2 ? 0.035 : -0.035
-        spokePts.push(Math.cos(a) * 0.02, Math.sin(a) * 0.02, hubSide, Math.cos(a) * (WHEEL_R - 0.05), Math.sin(a) * (WHEEL_R - 0.05), 0)
+        const hubSide = i % 2 ? 0.03 : -0.03
+        spokePts.push(Math.cos(a) * 0.02, Math.sin(a) * 0.02, hubSide, Math.cos(a) * spokeEnd, Math.sin(a) * spokeEnd, 0)
       }
       const spokes = new THREE.LineSegments(
         new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(spokePts, 3)),
@@ -120,154 +469,176 @@ export class RiderAvatar {
       )
       const spin = new THREE.Group() // wheel plane is local x-y; turn it into the bike's y-z plane
       spin.rotation.y = Math.PI / 2
-      spin.add(tyre, rim, hub, spokes)
+      spin.add(tyre, rim, hub, rotor, spokes)
+      if (z < 0) {
+        const cassette = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.035, 20).rotateX(Math.PI / 2), mat.rotor)
+        cassette.position.z = -0.03 // drive side (rider's right)
+        spin.add(cassette)
+      }
       wheel.add(spin)
       this.wheels.push(wheel)
-      this.group.add(wheel)
+      this.body.add(wheel)
     }
 
-    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
-    const seatTop = v(0, 0.86, -0.15)
+    const seatTop = v(0, 0.84, -0.14)
     const headTop = v(0, 0.9, 0.43)
-    const headBottom = v(0, 0.76, 0.47)
-    const stem = v(0, 0.95, 0.5)
-    this.group.add(
-      tube(BB, seatTop, 0.02, mat.frame), // seat tube
-      tube(seatTop, headTop, 0.018, mat.frame), // top tube
-      tube(BB, headBottom, 0.024, mat.frame), // down tube
-      tube(headBottom, headTop, 0.022, mat.frame), // head tube
-      tube(headTop, stem, 0.015, mat.frame),
-      tube(seatTop, v(0, 0.97, -0.2), 0.012, mat.accent), // seat post
+    const headBottom = v(0, 0.73, 0.475)
+    const saddleTop = v(0, 0.975, -0.195)
+    const stays = BB.clone().lerp(seatTop, 0.75) // dropped seatstays meet the seat tube low
+    this.body.add(
+      aeroTube(BB, seatTop, 0.036, 0.06, mat.frame), // seat tube
+      aeroTube(seatTop.clone().add(v(0, 0, 0.01)), headTop, 0.032, 0.042, mat.frame), // sloping top tube
+      aeroTube(BB, headBottom, 0.05, 0.075, mat.frame), // sculpted down tube
+      aeroTube(headBottom.clone().add(v(0, -0.03, 0.004)), headTop.clone().add(v(0, 0.02, 0)), 0.042, 0.085, mat.frame), // deep head tube
+      aeroTube(seatTop, saddleTop, 0.02, 0.045, mat.frame), // aero seatpost
+      aeroTube(BB.clone().add(v(0, -0.02, 0)), BB.clone().add(v(0, 0.02, 0)), 0.09, 0.08, mat.frame), // BB shell
     )
+    // Gold accent bands on the seat cluster and top of the head tube.
+    for (const [p, w, d] of [[seatTop, 0.04, 0.064], [headTop, 0.046, 0.089]] as const) {
+      this.body.add(aeroTube(p.clone().add(v(0, -0.012, 0)), p.clone().add(v(0, -0.002, 0)), w, d, mat.gold))
+    }
     for (const side of [-1, 1]) {
-      const hub = v(0.05 * side, WHEEL_R, -0.5)
-      this.group.add(
-        tube(hub, BB.clone().setX(0.02 * side), 0.011, mat.frame), // chainstay
-        tube(hub, seatTop.clone().setX(0.012 * side), 0.009, mat.frame), // seatstay
-        tube(v(0.045 * side, WHEEL_R, 0.5), headBottom.clone().setX(0.02 * side), 0.012, mat.frame), // fork blade
+      const rearAxle = v(0.06 * side, WHEEL_R, -0.5)
+      this.body.add(
+        aeroTube(rearAxle, BB.clone().setX(0.035 * side), 0.016, 0.03, mat.frame), // chainstay
+        aeroTube(rearAxle, stays.clone().setX(0.014 * side), 0.012, 0.02, mat.frame), // dropped seatstay
+        aeroTube(v(0.05 * side, WHEEL_R, 0.5), headBottom.clone().add(v(0.03 * side, 0.01, 0)), 0.016, 0.042, mat.frame), // fork blade
       )
     }
-    // Saddle: a long, narrow rounded shape.
-    const saddle = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), mat.frame)
-    saddle.scale.set(0.065, 0.022, 0.14)
-    saddle.position.set(0, 0.985, -0.19)
-    this.group.add(saddle)
-    // Drop handlebar: tops, then forward to the hoods and curving down/back into the drops.
+    this.body.add(aeroTube(headBottom.clone().add(v(0, -0.02, 0)), headBottom.clone().add(v(0, 0.02, 0)), 0.09, 0.07, mat.frame)) // fork crown
+
+    // Bottle on the down tube.
+    const downTube = headBottom.clone().sub(BB).normalize()
+    const bottle = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, 0.13, 4, 12), mat.bottle)
+    bottle.quaternion.setFromUnitVectors(Y, downTube)
+    bottle.position.copy(BB).lerp(headBottom, 0.45).add(new THREE.Vector3(0, downTube.z, -downTube.y).multiplyScalar(0.06))
+    this.body.add(bottle)
+
+    // Short-nosed saddle on the aero post.
+    const saddle = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 10), mat.dark)
+    saddle.scale.set(0.07, 0.02, 0.125)
+    saddle.position.set(0, 0.985, -0.18)
+    this.body.add(saddle)
+
+    // One-piece cockpit: aero stem, flat wing-shaped tops, compact drops and hoods.
+    const barCentre = v(0, 0.955, 0.53)
+    this.body.add(aeroTube(headTop.clone().add(v(0, 0.015, 0)), barCentre, 0.032, 0.03, mat.frame))
+    const tops = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, HOOD_X * 1.8, 4, 12).rotateZ(Math.PI / 2).scale(1, 0.5, 2.1), mat.frame)
+    tops.position.copy(barCentre).add(v(0, 0, 0.02))
+    this.body.add(tops)
     for (const side of [-1, 1]) {
-      const x = 0.2 * side
+      const x = HOOD_X * side
+      const flare = 0.02 * side
       const curve = new THREE.CatmullRomCurve3([
-        v(0, 0.955, 0.5), v(x * 0.6, 0.955, 0.5), v(x, 0.955, 0.52), v(x, 0.955, 0.58),
-        v(x, 0.9, 0.63), v(x, 0.84, 0.6), v(x, 0.84, 0.53),
+        v(x * 0.85, 0.955, 0.55), v(x, 0.955, 0.565), v(x, 0.955, 0.59),
+        v(x + flare * 0.5, 0.9, 0.63), v(x + flare, 0.845, 0.605), v(x + flare, 0.845, 0.535),
       ])
-      this.group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.012, 8), mat.frame))
-      const hood = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.05, 4, 8).rotateX(Math.PI / 2), mat.frame)
-      hood.position.set(x, 0.97, 0.58)
-      this.group.add(hood)
+      this.body.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.012, 8), mat.frame))
+      const hood = new THREE.Mesh(new THREE.CapsuleGeometry(0.017, 0.055, 4, 8).rotateX(Math.PI / 2), mat.dark)
+      hood.position.set(x, 0.972, 0.58)
+      this.body.add(hood)
     }
-    // Chainring and crank arms (pedals are placed with the feet).
+
+    // Crankset: two chainrings with a power-meter spider, dark crank arms.
     this.crank.position.copy(BB)
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.008, 6, 40).rotateY(Math.PI / 2), mat.accent)
-    ring.position.x = -0.06
-    this.crank.add(ring)
+    for (const [r, x] of [[0.105, -0.07], [0.085, -0.064]]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.006, 6, 40).rotateY(Math.PI / 2), mat.dark)
+      ring.position.x = x
+      this.crank.add(ring)
+    }
+    const spider = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.012, 16).rotateZ(Math.PI / 2), mat.dark)
+    spider.position.x = -0.066
+    this.crank.add(spider)
     for (const side of [-1, 1]) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.014, CRANK_R, 0.03).translate(0, CRANK_R / 2, 0), mat.accent)
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.014, CRANK_R, 0.028).translate(0, CRANK_R / 2, 0), mat.dark)
       arm.position.x = 0.085 * side
       if (side < 0) arm.rotation.x = Math.PI // left arm opposite the right one
       this.crank.add(arm)
     }
-    this.group.add(this.crank)
+    this.body.add(this.crank)
+
+    // Chain (big ring to cassette) and rear derailleur on the drive side.
+    const chainX = -0.07
+    const chainPts = [
+      v(chainX, BB.y + 0.105, BB.z), v(chainX, WHEEL_R + 0.05, -0.5),
+      v(chainX, BB.y - 0.105, BB.z), v(chainX, WHEEL_R - 0.09, -0.49),
+    ].flatMap((p) => [p.x, p.y, p.z])
+    this.body.add(new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(chainPts, 3)), mat.chain,
+    ))
+    const derailleur = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.09, 0.04), mat.dark)
+    derailleur.position.set(chainX, WHEEL_R - 0.05, -0.49)
+    derailleur.rotation.x = -0.3
+    this.body.add(derailleur)
   }
 
-  private buildUpperBody(mat: Record<string, THREE.Material>) {
-    // Torso from hips to shoulders, flattened front-to-back; darker side panels.
-    const torsoGeo = lathe([[0, 0], [0.12, 0.02], [0.125, 0.25], [0.118, 0.45], [0.135, 0.72], [0.14, 0.86], [0.1, 0.98], [0, 1.03]], 24)
-    const normals = torsoGeo.getAttribute('normal')
-    const colors = new Float32Array(normals.count * 3)
-    const orange = new THREE.Color(0xf2642a)
-    const panel = new THREE.Color(0x23262d)
-    for (let i = 0; i < normals.count; i++) {
-      const c = Math.abs(normals.getX(i)) > 0.95 ? panel : orange
-      colors.set([c.r, c.g, c.b], i * 3)
-    }
-    torsoGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    const torso = new THREE.Mesh(torsoGeo, mat.jersey)
-    placeTube(torso, HIP, SHOULDER, 1.35, 0.85)
-    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), mat.shorts)
-    pelvis.scale.set(0.155, 0.1, 0.13)
-    pelvis.position.copy(HIP).add(new THREE.Vector3(0, 0.02, 0.02))
-    this.group.add(torso, pelvis)
-
-    // Neck, head and helmet: head tilted up to look down the road.
-    const neck = new THREE.Mesh(lathe([[0.058, 0], [0.05, 0.6], [0.055, 1]]), mat.skin)
-    placeTube(neck, SHOULDER.clone().add(new THREE.Vector3(0, 0.02, 0.02)), HEAD)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), mat.skin)
-    head.scale.set(0.078, 0.1, 0.095)
-    head.position.copy(HEAD).add(new THREE.Vector3(0, 0.01, 0.03))
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), mat.helmet)
-    helmet.scale.set(0.1, 0.095, 0.15)
-    helmet.position.copy(HEAD).add(new THREE.Vector3(0, 0.04, 0.0))
-    helmet.rotation.x = 0.25
-    const stripe = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 6, 32, Math.PI), mat.helmetTrim)
-    stripe.scale.set(0.1, 0.1, 0.15)
-    stripe.rotation.set(0.25, Math.PI / 2, 0)
-    stripe.position.copy(helmet.position)
-    const glasses = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.016, 6, 20, Math.PI * 0.9), mat.lens)
-    glasses.rotation.set(Math.PI / 2 - 0.1, 0, Math.PI * 0.05)
-    glasses.scale.set(1, 1.15, 0.6)
-    glasses.position.copy(HEAD).add(new THREE.Vector3(0, 0.015, 0.02))
-    this.group.add(neck, head, helmet, stripe, glasses)
-
-    // Arms: shoulder → elbow (bent out and down) → hand on the brake hoods.
-    const upperGeo = lathe([[0, 0], [0.055, 0.03], [0.052, 0.4], [0.043, 0.97], [0, 1]])
-    const foreGeo = lathe([[0, 0], [0.04, 0.03], [0.042, 0.25], [0.03, 0.9], [0.028, 1], [0, 1.02]])
-    for (const side of [-1, 1]) {
-      const s = SHOULDER.clone().add(new THREE.Vector3(0.17 * side, -0.03, -0.01))
-      const hand = new THREE.Vector3(0.2 * side, 0.985, 0.575)
-      const elbow = solveJoint(s, hand, UPPER_ARM, FOREARM, new THREE.Vector3(0.5 * side, -1, -0.2))
-      const shoulderBall = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 10), mat.sleeve)
-      shoulderBall.position.copy(s)
-      const upper = new THREE.Mesh(upperGeo, mat.sleeve)
-      placeTube(upper, s, elbow)
-      const elbowBall = new THREE.Mesh(new THREE.SphereGeometry(0.041, 12, 8), mat.skin)
-      elbowBall.position.copy(elbow)
-      const fore = new THREE.Mesh(foreGeo, mat.skin)
-      placeTube(fore, elbow, hand)
-      const glove = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), mat.glove)
-      glove.scale.set(0.03, 0.035, 0.05)
-      glove.position.copy(hand)
-      this.group.add(shoulderBall, upper, elbowBall, fore, glove)
-    }
-  }
-
-  update(dtS: number, speedMs: number, cadenceRpm: number) {
+  /** `leanRad` > 0 leans bike and rider to the left (into a left-hand corner). */
+  update(dtS: number, speedMs: number, cadenceRpm: number, gradientPercent = 0, leanRad = 0) {
+    this.lean = leanRad
     this.wheelAngle += (speedMs / WHEEL_R) * dtS
     for (const w of this.wheels) w.rotation.x = this.wheelAngle
     this.crankAngle += ((cadenceRpm / 60) * Math.PI * 2) * dtS
     this.crank.rotation.x = this.crankAngle
-    this.poseLegs()
+    // Stand on steep, slow pitches; sit back down once it eases (hysteresis avoids flicker).
+    const pedalling = cadenceRpm > 20 && speedMs > 0.5
+    const stand = pedalling && (gradientPercent >= 10 ? cadenceRpm < 75 : this.standing > 0.5 && gradientPercent >= 8 && cadenceRpm < 80)
+    this.standing += ((stand ? 1 : 0) - this.standing) * Math.min(1, dtS * 2.5)
+    this.pose()
   }
 
-  private poseLegs() {
-    for (const { side, thigh, knee, calf, shoe, pedal } of this.legs) {
+  private pose() {
+    const a = this.crankAngle // right crank angle; 0 = top, π/2 = forward
+    const st = this.standing
+    const effort = Math.sin(a) // > 0 while the right leg pushes down
+    // Out of the saddle the bike rocks away from the pushing leg.
+    // Rolling about the tyre contact line (y = 0); +x is the rider's left, so a left lean is -z.
+    this.body.rotation.z = -this.lean - 0.1 * st * effort
+
+    // Torso: hips rock a little with each stroke, shoulders roll against them.
+    const hip = HIP.clone().addScaledVector(STAND_HIP, st)
+    hip.x = 0.006 * effort * (1 - st)
+    const shoulder = SHOULDER.clone().addScaledVector(STAND_SHOULDER, st)
+    shoulder.x = -0.01 * effort
+    const roll = new THREE.Vector3(1, (0.03 + 0.04 * st) * effort, 0).normalize() // shoulder line
+    const mid = this.torsoMid(hip, shoulder)
+    const [lower, upper] = this.torsoBones
+    orient(lower, hip, mid)
+    orient(upper, mid, shoulder, roll)
+
+    // Neck and head, with a small bob on each pedal stroke.
+    const headPos = shoulder.clone().add(HEAD).sub(SHOULDER)
+    headPos.y += 0.005 * Math.cos(2 * a)
+    this.head.position.copy(headPos)
+    placeTube(this.neck, shoulder.clone().add(new THREE.Vector3(0, 0.02, 0.02)), headPos)
+
+    // Arms: shoulders follow the torso, hands stay on the hoods.
+    for (const { side, bones } of this.arms) {
+      const s = shoulder.clone().addScaledVector(roll, SHOULDER_HALF_WIDTH * side).add(new THREE.Vector3(0, -0.03, -0.01))
+      const hand = new THREE.Vector3(HOOD_X * side, 0.987, 0.575)
+      const elbow = solveJoint(s, hand, UPPER_ARM, FOREARM, new THREE.Vector3(0.5 * side, -1, -0.2))
+      orient(bones[0], s, elbow)
+      orient(bones[1], elbow, hand)
+    }
+
+    for (const { side, bones, shoe, pedal } of this.legs) {
       // Right crank (side +1) is at crankAngle, the left one half a turn behind.
-      const a = this.crankAngle + (side > 0 ? 0 : Math.PI)
-      const pedalPos = new THREE.Vector3(0.125 * side, BB.y + CRANK_R * Math.cos(a), BB.z + CRANK_R * Math.sin(a))
+      const pa = a + (side > 0 ? 0 : Math.PI)
+      const pedalPos = new THREE.Vector3(0.125 * side, BB.y + CRANK_R * Math.cos(pa), BB.z + CRANK_R * Math.sin(pa))
       pedal.position.copy(pedalPos)
       // Heel drops a little on the downstroke, as in a real pedal stroke.
-      const heel = 0.12 * Math.sin(a)
       const footPos = pedalPos.clone().setX(0.115 * side)
       shoe.position.copy(footPos).add(new THREE.Vector3(0, 0.035, 0.015))
-      shoe.rotation.x = heel
+      shoe.rotation.x = 0.12 * Math.sin(pa)
       const ankle = footPos.clone().add(ANKLE_OFFSET)
-      const hip = new THREE.Vector3(0.095 * side, HIP.y, HIP.z)
-      const kneePos = solveJoint(hip, ankle, THIGH, SHIN, new THREE.Vector3(0.12 * side, 0, 1))
-      placeTube(thigh, hip, kneePos)
-      knee.position.copy(kneePos)
-      placeTube(calf, kneePos, ankle)
+      const legHip = hip.clone().setX(hip.x + 0.095 * side)
+      const knee = solveJoint(legHip, ankle, THIGH, SHIN, new THREE.Vector3(0.12 * side, 0, 1))
+      orient(bones[0], legHip, knee)
+      orient(bones[1], knee, ankle)
     }
   }
 
   dispose() {
+    for (const s of this.skeletons) s.dispose()
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) {
         o.geometry.dispose()

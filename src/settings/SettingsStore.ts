@@ -10,28 +10,46 @@ export interface Settings {
   bikeMassKg: number
   cdaPreset: CdaPreset
   units: 'metric' | 'imperial'
+  ftpW: number // functional threshold power; training targets are % of it
+  ergMode: boolean // trainings: the trainer holds the target power instead of simulating the road
+  firstRunDone: boolean // the welcome flow has been completed or skipped
 }
 
-const DEFAULTS: Settings = { riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric' }
+const DEFAULTS: Settings = {
+  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', ftpW: 200, ergMode: true, firstRunDone: false,
+}
 const LOCAL_KEY = 'spinroad.settings'
 
 interface SettingsState extends Settings {
+  loaded: boolean
   update: (patch: Partial<Settings>) => void
   load: () => Promise<void>
 }
 
 export const SettingsStore = create<SettingsState>((set, get) => ({
   ...DEFAULTS,
+  loaded: false,
   update: (patch) => {
     set(patch)
-    const { riderMassKg, bikeMassKg, cdaPreset, units } = get()
-    const settings: Settings = { riderMassKg, bikeMassKg, cdaPreset, units }
+    const s = get()
+    const settings = Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, s[k as keyof Settings]])) as unknown as Settings
     if (bridge) void bridge.saveSettings(settings) // userData/settings.json
-    else localStorage.setItem(LOCAL_KEY, JSON.stringify(settings))
+    else {
+      try {
+        localStorage.setItem(LOCAL_KEY, JSON.stringify(settings))
+      } catch {
+        // storage blocked: settings last for this session only
+      }
+    }
   },
   load: async () => {
-    const saved = bridge ? await bridge.loadSettings() : JSON.parse(localStorage.getItem(LOCAL_KEY) ?? 'null')
-    if (saved && typeof saved === 'object') set({ ...DEFAULTS, ...(saved as Partial<Settings>) })
+    try {
+      const saved = bridge ? await bridge.loadSettings() : JSON.parse(localStorage.getItem(LOCAL_KEY) ?? 'null')
+      if (saved && typeof saved === 'object') set({ ...DEFAULTS, ...(saved as Partial<Settings>) })
+    } catch {
+      // unreadable settings: start from the defaults
+    }
+    set({ loaded: true })
   },
 }))
 

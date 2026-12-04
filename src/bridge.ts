@@ -9,9 +9,13 @@ export interface StravaUploadMeta { name: string; description: string; externalI
 export interface Bridge {
   onBleDevices(cb: (devices: BleDeviceInfo[]) => void): () => void
   selectBleDevice(deviceId: string): void
+  /** Runs `window.__spinroadGesture()` as if the user had clicked (background device scans). */
+  bleUserGesture(): Promise<void>
   saveFit(bytes: Uint8Array, defaultName: string): Promise<string | null>
   loadSettings(): Promise<unknown>
   saveSettings(settings: unknown): Promise<void>
+  loadRides(): Promise<unknown>
+  saveRides(rides: unknown[]): Promise<void>
   cacheRead(key: string): Promise<string | null>
   cacheWrite(key: string, text: string): Promise<void>
   stravaStatus(): Promise<StravaStatus>

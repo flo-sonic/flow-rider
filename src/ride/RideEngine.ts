@@ -6,8 +6,10 @@ import { DeviceStore } from '../sensors/DeviceStore'
 import type { SensorSource } from '../sensors/SensorSource'
 import { physicsConfig } from '../settings/SettingsStore'
 import type { WorldScene } from '../world/WorldScene'
+import { WorkoutStore, ergTargetW } from '../workout/WorkoutStore'
 import { metricsBuffer } from './MetricsBuffer'
 import { RideStore } from './RideStore'
+import { initialMotion, nextMotion, type Motion } from './autoPause'
 
 const TRAINER_COMMAND_INTERVAL_MS = 1000
 const LOOK_AHEAD_S = 5
@@ -15,7 +17,7 @@ const STALE_DATA_MS = 5000 // BLE: hold the last reading this long, then zero
 const MAX_TICK_MS = 250 // a backgrounded window must not teleport the rider
 const FALLBACK_TICK_MS = 250 // rAF stops while the window is hidden; a timer keeps the ride going
 
-export interface EngineDebug { targetGrade: number; commandedGrade: number; speedMs: number; stale: boolean }
+export interface EngineDebug { targetGrade: number; commandedGrade: number; ergTargetW: number | null; speedMs: number; stale: boolean }
 
 /**
  * Main loop: requestAnimationFrame (~60 fps) for physics + world, 1 Hz for trainer grade
@@ -24,13 +26,14 @@ export interface EngineDebug { targetGrade: number; commandedGrade: number; spee
  * has run for a while.
  */
 export class RideEngine {
-  readonly debug: EngineDebug = { targetGrade: 0, commandedGrade: 0, speedMs: 0, stale: false }
+  readonly debug: EngineDebug = { targetGrade: 0, commandedGrade: 0, ergTargetW: null, speedMs: 0, stale: false }
   private lastTickMs = 0
   private trainerCommandAccumMs = 0
   private sampleAccumMs = 0
   private raf = 0
   private fallback: ReturnType<typeof setInterval> | undefined
-  private paused = false
+  private paused = false // paused by the rider (as opposed to auto-paused)
+  private motion: Motion = initialMotion()
   private pid = createGradePID()
 
   constructor(
@@ -39,8 +42,10 @@ export class RideEngine {
     private readonly onFinish: () => void,
   ) {}
 
+  /** Starts the loop. The clock and the recording start with the first pedal stroke. */
   start(): void {
-    RideStore.getState().setStatus('riding')
+    this.motion = initialMotion()
+    RideStore.getState().setStatus('waiting')
     this.lastTickMs = 0
     this.raf = requestAnimationFrame(this.loop)
     this.fallback = setInterval(() => {
@@ -62,7 +67,7 @@ export class RideEngine {
 
   resume(): void {
     this.paused = false
-    RideStore.getState().setStatus('riding')
+    RideStore.getState().setStatus(this.motion.state)
   }
 
   get isPaused(): boolean {
@@ -72,6 +77,29 @@ export class RideEngine {
   private loop = (nowMs: number) => {
     this.raf = requestAnimationFrame(this.loop)
     this.tick(nowMs)
+  }
+
+  /**
+   * Training in ERG mode: the trainer holds the step's target power. Otherwise (free ride,
+   * ERG off, sprints, or a trainer without ERG) it simulates the road's gradient.
+   * A failed write is logged and the ride carries on.
+   */
+  private commandTrainer(grade: number): void {
+    const source = this.source
+    if (!source) return
+    const ergW = ergTargetW()
+    this.debug.ergTargetW = ergW
+    const sendGrade = () => source.setGrade(grade)
+    const done = ergW === null
+      ? sendGrade().then(() => false)
+      : source.setTargetPower(ergW).then(async (ok) => {
+          if (!ok) await sendGrade()
+          return ok
+        })
+    done.then(
+      (erg) => { if (WorkoutStore.getState().ergActive !== erg) WorkoutStore.setState({ ergActive: erg }) },
+      (e) => console.warn('Trainer command failed:', e),
+    )
   }
 
   private tick(nowMs: number): void {
@@ -93,7 +121,31 @@ export class RideEngine {
     const heartRate = stale ? 0 : dev.heartRate
     const gradient = route.currentGradient()
 
-    const speedMs = computeSpeed(power, gradient, physicsConfig(), this.debug.speedMs)
+    let speedMs = computeSpeed(power, gradient, physicsConfig(), this.debug.speedMs)
+    const motion = nextMotion(this.motion, { power, cadence, speedMs, dtMs })
+    if (motion.state !== this.motion.state) RideStore.getState().setStatus(motion.state)
+    this.motion = motion
+    if (motion.state !== 'riding') speedMs = 0
+
+    // Trainer commands also run while waiting / auto-paused: the first pedal stroke should
+    // already meet the road's resistance.
+    this.trainerCommandAccumMs += dtMs
+    if (this.trainerCommandAccumMs >= TRAINER_COMMAND_INTERVAL_MS) {
+      this.trainerCommandAccumMs = 0
+      const target = RouteStore.getState().lookAheadGradient(LOOK_AHEAD_S, speedMs)
+      const cmd = this.pid.update(target, this.debug.commandedGrade, 1.0)
+      this.debug.targetGrade = target
+      this.debug.commandedGrade = cmd
+      this.commandTrainer(cmd)
+    }
+
+    if (motion.state !== 'riding') {
+      // Nothing is recorded until the rider is moving again.
+      Object.assign(this.debug, { speedMs, stale })
+      this.world.tick(dtMs, { distanceM: route.currentDistanceM, speedMs: 0, cadence })
+      return
+    }
+
     route.advance(speedMs * dtS)
     const distanceM = RouteStore.getState().currentDistanceM
     const pos = sampleRoute(route.points, distanceM)
@@ -109,17 +161,6 @@ export class RideEngine {
         power, speedKmh: speedMs * 3.6, cadence, heartRate, distanceM,
         elevationM: pos.elevationM, gradient, lat: pos.lat, lon: pos.lon,
       })
-    }
-
-    this.trainerCommandAccumMs += dtMs
-    if (this.trainerCommandAccumMs >= TRAINER_COMMAND_INTERVAL_MS) {
-      this.trainerCommandAccumMs = 0
-      const target = RouteStore.getState().lookAheadGradient(LOOK_AHEAD_S, speedMs)
-      const cmd = this.pid.update(target, this.debug.commandedGrade, 1.0)
-      this.debug.targetGrade = target
-      this.debug.commandedGrade = cmd
-      // No-op in demo mode. A failed write is logged and the ride carries on.
-      this.source?.setGrade(cmd).catch((e) => console.warn('Trainer grade write failed:', e))
     }
 
     this.world.tick(dtMs, { distanceM, speedMs, cadence })

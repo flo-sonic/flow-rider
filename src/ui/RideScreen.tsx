@@ -4,9 +4,12 @@ import { metricsBuffer } from '../ride/MetricsBuffer'
 import { RideEngine } from '../ride/RideEngine'
 import { RideStore } from '../ride/RideStore'
 import { RouteStore } from '../route/RouteStore'
-import { DeviceStore } from '../sensors/DeviceStore'
+import { DEVICE_LABEL } from './DeviceDrawer'
+import { DeviceStore, type DeviceType } from '../sensors/DeviceStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
 import { getActiveSource } from '../sensors/activeSource'
+import { SettingsStore } from '../settings/SettingsStore'
+import { WorkoutStore } from '../workout/WorkoutStore'
 import { WorldScene } from '../world/WorldScene'
 import HUD from './HUD'
 
@@ -23,16 +26,20 @@ function Ride() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<RideEngine | null>(null)
   const worldRef = useRef<WorldScene | null>(null)
-  const endRideRef = useRef<() => void>(() => {})
-  const [paused, setPaused] = useState(false)
+  const status = RideStore((s) => s.status)
   const [debug, setDebug] = useState(false)
   const [confirmEnd, setConfirmEnd] = useState(false)
+  const controlsVisible = useMouseActivity(3000)
+  const isDemo = DeviceStore((s) => s.sourceMode) === 'mock'
+  const training = WorkoutStore((s) => s.workout) !== null
+  const ergMode = SettingsStore((s) => s.ergMode)
 
   // Engine starts on mount and stops on unmount.
   useEffect(() => {
     const src = getActiveSource()
     RideStore.getState().reset()
     metricsBuffer.clear()
+    WorkoutStore.setState({ ergActive: false })
     const route = RouteStore.getState()
     route.load(route.points, route.name) // restart from the beginning
     const world = new WorldScene(canvasRef.current!)
@@ -47,63 +54,146 @@ function Ride() {
     }
   }, [navigate])
 
+  const togglePause = () => {
+    const engine = engineRef.current
+    if (!engine) return
+    if (engine.isPaused) engine.resume()
+    else engine.pause()
+  }
+  const endRide = () => {
+    engineRef.current?.stop()
+    RideStore.getState().setStatus('finished')
+    navigate('/summary')
+  }
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void document.documentElement.requestFullscreen()
+  }
+  const toggleErg = () => {
+    if (WorkoutStore.getState().workout) SettingsStore.getState().update({ ergMode: !SettingsStore.getState().ergMode })
+  }
+  // Keyboard handlers read the latest closures through a ref.
+  const actions = useRef({ togglePause, endRide, toggleFullscreen, toggleErg })
+  actions.current = { togglePause, endRide, toggleFullscreen, toggleErg }
+
   useEffect(() => {
-    const endRide = () => {
-      engineRef.current?.stop()
-      RideStore.getState().setStatus('finished')
-      navigate('/summary')
-    }
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return
-      const engine = engineRef.current
       if (confirmEnd) {
-        if (e.key === 'Enter') endRide()
+        if (e.key === 'Enter') actions.current.endRide()
         else if (e.key === 'Escape') setConfirmEnd(false)
         return
       }
       if (e.code === 'Space') {
         e.preventDefault()
-        if (!engine) return
-        if (engine.isPaused) engine.resume()
-        else engine.pause()
-        setPaused(engine.isPaused)
+        actions.current.togglePause()
       } else if (e.key === 'Escape') {
         setConfirmEnd(true)
       } else if (e.key === 'f' || e.key === 'F') {
-        if (document.fullscreenElement) void document.exitFullscreen()
-        else void document.documentElement.requestFullscreen()
+        actions.current.toggleFullscreen()
+      } else if (e.key === 'e' || e.key === 'E') {
+        actions.current.toggleErg()
       } else if (e.key === 'd' || e.key === 'D') {
         setDebug((v) => !v)
       }
     }
     window.addEventListener('keydown', onKey)
-    endRideRef.current = endRide
     return () => window.removeEventListener('keydown', onKey)
-  }, [confirmEnd, navigate])
+  }, [confirmEnd])
+
+  const paused = status === 'paused'
+  const showControls = controlsVisible || paused || status === 'waiting'
 
   return (
-    <div className="ride-screen">
+    <div className={`ride-screen ${showControls ? '' : 'hide-cursor'}`}>
       <canvas ref={canvasRef} className="world-canvas" />
       <HUD />
-      <div className="ride-help">Space pause · Esc end · F fullscreen · D debug</div>
+      <DeviceWarnings />
+      {status === 'waiting' && !confirmEnd && (
+        <div className="ride-banner">
+          <strong>Start pedalling to begin</strong>
+          <span>The clock starts with your first pedal stroke.</span>
+        </div>
+      )}
+      {status === 'autopaused' && !confirmEnd && (
+        <div className="ride-banner">
+          <strong>Auto-paused</strong>
+          <span>Pedal to carry on.</span>
+        </div>
+      )}
+      <div className={`ride-controls ${showControls ? 'visible' : ''}`}>
+        <button className="ride-control" onClick={togglePause} disabled={status === 'waiting'}>
+          {paused ? 'Resume' : 'Pause'} <kbd>Space</kbd>
+        </button>
+        <button className="ride-control" onClick={() => setConfirmEnd(true)}>End ride <kbd>Esc</kbd></button>
+        {training && (
+          <button className="ride-control" onClick={toggleErg} aria-pressed={ergMode}>ERG {ergMode ? 'on' : 'off'} <kbd>E</kbd></button>
+        )}
+        <button className="ride-control" onClick={toggleFullscreen}>Fullscreen <kbd>F</kbd></button>
+      </div>
       {debug && <DebugOverlay engine={engineRef} world={worldRef} />}
       {paused && !confirmEnd && (
         <div className="overlay-center">
-          <div className="overlay-card"><h2>Paused</h2><p>Press Space to resume</p></div>
+          <div className="overlay-card">
+            <h2>Paused</h2>
+            <p>The clock is stopped.</p>
+            <div className="modal-actions">
+              <button className="ghost-button" onClick={() => setConfirmEnd(true)}>End ride</button>
+              <button className="primary-button" onClick={togglePause}>Resume (Space)</button>
+            </div>
+          </div>
         </div>
       )}
       {confirmEnd && (
         <div className="overlay-center">
           <div className="overlay-card">
             <h2>End ride?</h2>
-            <p>Your ride will be summarised and can be saved as a FIT file.</p>
+            <p>{isDemo ? "Demo rides aren't saved to your history." : 'The ride is saved to your history. You can upload it to Strava next.'}</p>
             <div className="modal-actions">
               <button className="ghost-button" onClick={() => setConfirmEnd(false)}>Keep riding (Esc)</button>
-              <button className="primary-button" onClick={() => endRideRef.current()}>End ride (Enter)</button>
+              <button className="primary-button" onClick={endRide}>End ride (Enter)</button>
             </div>
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/** True while the mouse has moved in the last `idleMs`. */
+function useMouseActivity(idleMs: number): boolean {
+  const [active, setActive] = useState(true)
+  useEffect(() => {
+    let timer = setTimeout(() => setActive(false), idleMs)
+    const onMove = () => {
+      setActive(true)
+      clearTimeout(timer)
+      timer = setTimeout(() => setActive(false), idleMs)
+    }
+    window.addEventListener('mousemove', onMove)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('mousemove', onMove)
+    }
+  }, [idleMs])
+  return active
+}
+
+/** A pill for every device that was connected when the ride started and isn't now. */
+function DeviceWarnings() {
+  const devices = DeviceStore((s) => s.devices)
+  const [atStart] = useState(() =>
+    (Object.keys(DeviceStore.getState().devices) as DeviceType[]).filter((t) => DeviceStore.getState().devices[t].status === 'connected'),
+  )
+  const lost = atStart.filter((t) => devices[t].status !== 'connected')
+  if (!lost.length) return null
+  return (
+    <div className="ride-warnings">
+      {lost.map((t) => (
+        <span key={t} className="ride-warning">
+          {DEVICE_LABEL[t]} {devices[t].status === 'disconnected' ? 'disconnected' : 'reconnecting…'}
+        </span>
+      ))}
     </div>
   )
 }
@@ -127,6 +217,7 @@ function DebugOverlay({ engine, world }: { engine: React.RefObject<RideEngine | 
     ['route grade (current)', `${route.currentGradient().toFixed(2)} %`],
     ['look-ahead target', `${(dbg?.targetGrade ?? 0).toFixed(2)} %`],
     ['last commanded grade', `${(dbg?.commandedGrade ?? 0).toFixed(2)} %`],
+    ['ERG target', dbg?.ergTargetW == null ? 'off (road gradient)' : `${dbg.ergTargetW} W${WorkoutStore.getState().ergActive ? '' : ' (not accepted)'}`],
     ['distance / index', `${route.currentDistanceM.toFixed(1)} m / ${route.currentIndex}`],
     ['samples logged', String(metricsBuffer.length)],
   ]

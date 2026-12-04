@@ -31,10 +31,10 @@ function tarmacTexture(): THREE.CanvasTexture {
 
 /**
  * Procedural road ribbon along the route, built once on route load. Per route point we
- * offset left/right along the horizontal normal. Routes are resampled to 10 m, so every
- * point is used (sampling coarser cuts the corners of hairpins).
+ * offset left/right along the horizontal normal. The scene passes the smooth path sampled
+ * every 2.5 m, so every point is used (sampling coarser would make corners polygonal).
  */
-const CHUNK_POINTS = 50 // ~500 m per chunk at 10 m spacing
+const CHUNK_POINTS = 200 // ~500 m per chunk at 2.5 m spacing
 
 /**
  * The road is split into ~500 m chunks so the scene can hide the parts beyond the streamed
@@ -126,6 +126,9 @@ function buildChunk(
   vergeGeo.computeVertexNormals()
 
   const group = new THREE.Group()
-  group.add(new THREE.Mesh(roadGeo, roadMat), new THREE.Mesh(vergeGeo, vergeMat))
+  const roadMesh = new THREE.Mesh(roadGeo, roadMat)
+  const vergeMesh = new THREE.Mesh(vergeGeo, vergeMat)
+  roadMesh.receiveShadow = vergeMesh.receiveShadow = true
+  group.add(roadMesh, vergeMesh)
   return group
 }

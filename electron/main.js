@@ -1,4 +1,4 @@
-// Electron main process: window, Web Bluetooth device selection, FIT save, settings + cache I/O,
+// Electron main process: window, Web Bluetooth device selection, FIT save, settings, ride history + cache I/O,
 // Strava connection and upload.
 const { app, BrowserWindow, ipcMain, dialog, session, shell, safeStorage } = require('electron')
 const path = require('node:path')
@@ -61,6 +61,12 @@ ipcMain.on('ble:select', (_e, deviceId) => {
   }
 })
 
+// navigator.bluetooth.requestDevice() needs a user gesture. Reconnecting remembered devices
+// happens without one, so the renderer asks us to run its pending scan with one.
+ipcMain.handle('ble:user-gesture', async (e) => {
+  await e.sender.executeJavaScript('window.__spinroadGesture?.()', true)
+})
+
 ipcMain.handle('fit:save', async (_e, bytes, defaultName) => {
   const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
     title: 'Save ride as FIT',
@@ -102,6 +108,13 @@ ipcMain.handle('cache:write', async (_e, key, text) => {
   await fs.mkdir(path.dirname(cachePath(key)), { recursive: true })
   await fs.writeFile(cachePath(key), text)
 })
+
+// Ride history: userData/rides.json (see rides.mjs). The renderer owns the list logic.
+const ridesApi = import('./rides.mjs')
+const ridesPath = () => path.join(app.getPath('userData'), 'rides.json')
+
+ipcMain.handle('rides:load', async () => (await ridesApi).readRides(ridesPath()))
+ipcMain.handle('rides:save', async (_e, rides) => (await ridesApi).writeRides(ridesPath(), rides))
 
 // ── Strava ────────────────────────────────────────────────────────────────────────────
 // The athlete's own Strava API application (client ID + secret) and the OAuth tokens live

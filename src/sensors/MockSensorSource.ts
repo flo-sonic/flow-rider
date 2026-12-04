@@ -34,13 +34,15 @@ function hrTarget(power: number): number {
 export class MockSensorSource implements SensorSource {
   readonly mode = 'mock' as const
   lastCommandedGrade = 0
+  lastCommandedPower: number | null = null
   targetPower = 150
   private listeners: ((r: Partial<Reading>) => void)[] = []
   private timer: ReturnType<typeof setInterval> | null = null
   private elapsedS = 0
   private heartRate = 70
 
-  constructor(readonly behaviour: MockBehaviour = 'scripted') {}
+  /** `follow`: in scripted mode, ride to this target (e.g. a training's) instead of the built-in script. */
+  constructor(readonly behaviour: MockBehaviour = 'scripted', private readonly follow?: () => number | null) {}
 
   async start(): Promise<void> {
     if (this.timer) return
@@ -63,6 +65,12 @@ export class MockSensorSource implements SensorSource {
 
   async setGrade(gradientPercent: number): Promise<void> {
     this.lastCommandedGrade = gradientPercent // recorded for the debug overlay only
+    this.lastCommandedPower = null
+  }
+
+  async setTargetPower(watts: number): Promise<boolean> {
+    this.lastCommandedPower = watts // the demo's power comes from its script, not the trainer
+    return true
   }
 
   pairedDevices(): Record<string, string> {
@@ -81,9 +89,15 @@ export class MockSensorSource implements SensorSource {
     e.preventDefault()
   }
 
+  private scripted(): number {
+    const target = this.follow?.()
+    if (target == null) return scriptedPower(this.elapsedS)
+    return Math.max(0, Math.round(target + 5 * Math.sin(this.elapsedS * 1.3) + 3 * Math.sin(this.elapsedS * 0.37)))
+  }
+
   private emit() {
     const dt = EMIT_INTERVAL_MS / 1000
-    const power = this.behaviour === 'scripted' ? scriptedPower(this.elapsedS) : this.targetPower
+    const power = this.behaviour === 'interactive' ? this.targetPower : this.scripted()
     // First-order lag towards the target HR (time constant ~30 s).
     this.heartRate += (hrTarget(power) - this.heartRate) * (dt / 30)
     const reading: Reading = {

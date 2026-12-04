@@ -27,13 +27,23 @@ If `npm run dev` reports that Electron failed to install, run `node node_modules
 
 ## Riding
 
-1. **Pairing**: *Demo mode* (scripted 20-min intervals, or interactive: ↑/↓ = ±10 W,
-   Shift = ±50 W) or *Connect devices* (trainer via FTMS, power meter, cadence, HR).
-2. **Route**: one of the bundled climbs (offline), or any OSM route relation by ID.
-3. **Ride**: `Space` pause · `Esc` end · `F` fullscreen · `D` debug overlay (raw readings,
-   physics, commanded grade, fps).
-4. **Summary**: totals, NP, power curve, then **Upload to Strava?** (title and description
-   editable). If an upload fails you can save the FIT file instead.
+1. **First launch**: a short setup (weight and units, pair your trainer, optionally Strava). Every
+   step can be skipped.
+2. **Home**: pick a climb; the panel on the right shows its profile, an estimated time at
+   2.5 W/kg and whether your trainer is ready. Paired devices are remembered and reconnect on
+   their own; the chips in the header show their status and open the **Devices** panel. With
+   no trainer connected, **Start demo ride** uses simulated power (scripted intervals, or
+   interactive: ↑/↓ = ±10 W, Shift = ±50 W).
+   The **Training** tab offers ten interval trainings (2 × 20 threshold, 4 × 5 VO2max,
+   over-unders, sprints, …) with targets at your FTP (Settings). Pick one, then a route. In
+   **ERG mode** (default, `E` toggles in the ride) the trainer holds each target power;
+   all-out sprints and ERG off ride the road's gradient. The summary and History show each
+   effort's target against what you rode.
+3. **Ride**: the clock starts with your first pedal stroke and pauses itself when you stop.
+   Move the mouse for on-screen controls, or use `Space` pause · `Esc` end · `F` fullscreen ·
+   `D` debug overlay (raw readings, physics, commanded grade, fps).
+4. **Summary**: totals, NP and power curve. Upload to Strava (title and description editable)
+   or save the FIT file; nothing uploads on its own. Real rides are saved to **History**.
 
 ## Strava
 
