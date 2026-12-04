@@ -417,3 +417,28 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .spin-speed.in-range { color: var(--fg-success); }
 .spin-done { color: var(--fg-success); }
 .field small a { color: var(--fg-accent); }
+
+/* Strava segments: shaded on elevation profiles, listed in the route preview, timed in the ride */
+.profile-segment { fill: var(--warning-400); opacity: 0.14; }
+.route-segments { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--bg-raised); border: 1px solid var(--border-subtle); }
+.route-segments h3 { margin: 0; font-size: var(--text-sm); }
+.route-segments p { margin: 0; font-size: var(--text-xs); }
+.route-segments .secondary-button { align-self: flex-start; }
+.segment-list { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow-y: auto; }
+.segment-list li { display: flex; flex-direction: column; padding: var(--space-1\.5) 0; border-top: 1px solid var(--border-subtle); }
+.segment-list li:first-child { border-top: 0; }
+.segment-name { font-size: var(--text-sm); color: var(--fg-1); }
+.segment-meta { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-3); }
+.segment-foot { color: var(--fg-3); }
+.hud-segments { position: absolute; top: 96px; right: var(--space-6); width: 280px; display: flex; flex-direction: column; gap: var(--space-2); }
+.seg-live, .seg-next, .seg-result { background: rgba(14, 14, 16, 0.8); backdrop-filter: blur(12px); border: 1px solid var(--border-default); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
+.seg-live { border-color: var(--warning-400); }
+.seg-result { border-color: var(--success-400); }
+.seg-head, .seg-foot { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); font-size: var(--text-xs); color: var(--fg-2); }
+.seg-name { font-weight: var(--weight-semibold); color: var(--fg-1); }
+.seg-time { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: var(--weight-semibold); color: var(--fg-1); }
+.seg-time.big { font-size: var(--text-4xl); line-height: 1; }
+.seg-bar { height: 4px; border-radius: var(--radius-full); background: var(--bg-overlay); overflow: hidden; }
+.seg-bar span { display: block; height: 100%; background: var(--warning-400); }
+.seg-foot .ahead { color: var(--fg-success); font-family: var(--font-mono); }
+.seg-foot .behind { color: var(--fg-warning); font-family: var(--font-mono); }

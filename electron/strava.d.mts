@@ -6,6 +6,7 @@ export interface Tokens { accessToken: string; refreshToken: string; expiresAt: 
 export const SCOPE: string
 export function authorizeUrl(clientId: string, redirectUri: string, state: string): string
 export function grantedUpload(scopeParam: string | null | undefined): boolean
+export function grantedRead(scopeParam: string | null | undefined): boolean
 export function exchangeCode(fetchFn: FetchFn, creds: Credentials, code: string): Promise<Tokens>
 export function freshTokens(fetchFn: FetchFn, creds: Credentials, tokens: Tokens, nowS?: number): Promise<Tokens>
 export function deauthorize(fetchFn: FetchFn, accessToken: string): Promise<void>
@@ -20,3 +21,10 @@ export function waitForActivity(
   uploadId: string,
   opts?: { intervalMs?: number; timeoutMs?: number; sleep?: (ms: number) => Promise<void> },
 ): Promise<{ activityId: string; duplicate: boolean }>
+export interface ExploredSegment { id: number; name: string; distanceM: number; avgGrade: number; climbCategory: number; polyline: string }
+export function exploreSegments(fetchFn: FetchFn, accessToken: string, bounds: [number, number, number, number]): Promise<ExploredSegment[]>
+export function segmentRecords(
+  fetchFn: FetchFn,
+  accessToken: string,
+  id: number,
+): Promise<{ id: number; kom: string | null; qom: string | null; prS: number | null }>

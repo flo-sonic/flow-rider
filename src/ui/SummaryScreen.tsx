@@ -5,6 +5,7 @@ import { HistoryStore } from '../ride/HistoryStore'
 import { saveFitFile } from '../ride/export'
 import { metricsBuffer } from '../ride/MetricsBuffer'
 import { rideId, toRecord } from '../ride/history'
+import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { summarize } from '../ride/summary'
 import { RouteStore } from '../route/RouteStore'
 import { DeviceStore } from '../sensors/DeviceStore'
@@ -36,6 +37,7 @@ export default function SummaryScreen() {
     () => (WorkoutStore.getState().workout?.test === 'ramp' ? rampTestFtp(metricsBuffer.samples.map((x) => x.power)) : undefined),
     [],
   )
+  const segmentResults = useMemo(() => SegmentTimer.getState().results, [])
   const routeName = RouteStore((st) => st.name)
   const settings = SettingsStore()
   const u = settings.units
@@ -102,6 +104,8 @@ export default function SummaryScreen() {
           </section>
         )}
 
+        {segmentResults.length > 0 && <SegmentResults results={segmentResults} />}
+
         {settings.maxHrBpm > 0 && s.avgHeartRate > 0 && <HrZones samples={metricsBuffer.samples} maxHr={settings.maxHrBpm} />}
 
         <h2>Power curve</h2>
@@ -141,6 +145,34 @@ export default function SummaryScreen() {
         />
       )}
     </div>
+  )
+}
+
+/** Strava segments ridden, against the KOM / QOM and the athlete's Strava PR. */
+function SegmentResults({ results }: { results: SegmentResult[] }) {
+  const vs = (timeS: number, refS: number | null) =>
+    refS === null ? '--' : <>{fmtDuration(refS)} <small className={timeS > refS ? 'fit-low' : 'fit-ok'}>{timeS > refS ? '+' : '−'}{fmtDuration(Math.abs(timeS - refS))}</small></>
+  return (
+    <section className="training-result">
+      <h2>Strava segments</h2>
+      <p className="muted">Timed in Spinroad on moving time. Strava doesn't match segments on indoor rides, so these times stay in Spinroad.</p>
+      <table className="training-table">
+        <thead>
+          <tr><th>Segment</th><th>Your time</th><th>KOM</th><th>QOM</th><th>Strava PR</th></tr>
+        </thead>
+        <tbody>
+          {results.map((r, i) => (
+            <tr key={i}>
+              <td>{r.segment.name}</td>
+              <td>{fmtDuration(r.timeS)}</td>
+              <td>{vs(r.timeS, r.segment.komS)}</td>
+              <td>{vs(r.timeS, r.segment.qomS)}</td>
+              <td>{vs(r.timeS, r.segment.prS)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   )
 }
 

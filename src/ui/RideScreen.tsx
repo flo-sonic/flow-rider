@@ -4,6 +4,7 @@ import { metricsBuffer } from '../ride/MetricsBuffer'
 import { RideEngine } from '../ride/RideEngine'
 import { RideStore } from '../ride/RideStore'
 import { RouteStore } from '../route/RouteStore'
+import { SegmentTimer } from '../ride/segmentTimer'
 import { DEVICE_LABEL } from './DeviceDrawer'
 import { DeviceStore, type DeviceType } from '../sensors/DeviceStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
@@ -46,6 +47,7 @@ function Ride() {
     resetTrainingSession()
     const route = RouteStore.getState()
     route.load(route.points, route.name) // restart from the beginning
+    SegmentTimer.getState().reset()
     const world = new WorldScene(canvasRef.current!)
     world.setRoute(route.points)
     const engine = new RideEngine(world, src)
