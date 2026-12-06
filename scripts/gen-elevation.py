@@ -42,6 +42,7 @@ PRESETS = {
         'name': "Alpe d'Huez", 'subtitle': "Le Bourg-d’Oisans → Alpe d'Huez (D211)",
         'ref': '^D ?211$', 'bbox': (45.04, 6.02, 45.10, 6.08),
         'start': (45.0556, 6.0346), 'end': (45.0918, 6.0688),
+        'hairpins': 21,  # the numbered "virages"; the game numbers the first 21 it detects
     },
     'mont-ventoux': {
         'name': 'Mont Ventoux', 'subtitle': 'Bédoin → summit (D974)',
@@ -52,6 +53,7 @@ PRESETS = {
         'name': 'Passo dello Stelvio', 'subtitle': 'Prato allo Stelvio → pass (SS38)',
         'ref': '^SS ?38$', 'bbox': (46.52, 10.44, 46.64, 10.61),
         'start': (46.6190, 10.5900), 'end': (46.5285, 10.4530),
+        'hairpins': 48,  # the numbered "tornanti" on the Prato side
     },
     # Flat and rolling roads, so endurance rides and trainings aren't always uphill.
     'oosterschelde': {
@@ -304,6 +306,7 @@ def main():
         out = {
             'id': pid, 'name': p['name'], 'subtitle': p['subtitle'],
             'source': 'Geometry (c) OpenStreetMap contributors (ODbL); elevation: ' + source,
+            **({'hairpins': p['hairpins']} if 'hairpins' in p else {}),
             'points': [{'lat': round(a, 6), 'lon': round(b, 6), 'elevationM': round(z, 1)}
                        for (a, b), z in zip(pts, elev)],
         }

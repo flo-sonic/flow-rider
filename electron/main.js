@@ -271,7 +271,7 @@ app.whenReady().then(() => {
           ...details.responseHeaders,
           'Content-Security-Policy': [
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-              'connect-src https://overpass-api.de https://overpass.kumi.systems https://api.open-elevation.com https://api.open-meteo.com',
+              'connect-src https://overpass-api.de https://overpass.kumi.systems https://api.open-elevation.com https://api.open-meteo.com https://s3.amazonaws.com',
           ],
         },
       })

@@ -64,6 +64,17 @@ Open-Meteo (route start rounded to ~1 km; no key) brings clouds, rain, snow, fog
 wind along the road (half the 10 m forecast speed, at rider height) changes your speed and is
 added to the trainer's gradient as the equivalent drag. Offline or off: a clear morning, no wind.
 
+**The world around the road.** Roadside detail is derived from the route itself: guard rails on
+the outside of hairpins and tight bends, low stone walls where the ground drops away, kilometre
+posts (on climbs, cyclist signs with the distance to the summit and the next kilometre's
+gradient), numbered hairpin signs ("Virage 21" … "1" on Alpe d'Huez, "Tornante 48" on the
+Stelvio; French or Italian from the location), a summit sign, town signs from the route's
+subtitle, painted cheers on the steep parts, and grass, flowers and boulders within 20 m of the
+road. Beyond the streamed terrain (700 m), a **skyline** of real terrain reaches 35 km past the
+route (AWS Open Data terrain tiles, 400 m grid), drawn in its own pass behind the near world and
+hazed with distance. Presets ship with it baked (`python3 scripts/gen-skyline.py`, needs
+Pillow); imported routes download it once and keep it in the cache, or ride without it offline.
+
 **Calibration.** Devices → Smart trainer → **Calibrate (spin-down)** runs an FTMS spin-down
 (op `0x13`, progress from Fitness Machine Status `0x2ADA`). Offered when the trainer's feature
 flags allow it; mainly useful for wheel-on trainers.

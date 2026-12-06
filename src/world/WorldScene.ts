@@ -1,6 +1,12 @@
 import * as THREE from 'three'
 import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
+import type { RouteMeta } from '../route/RouteStore'
 import type { Precipitation as PrecipitationKind } from '../weather/weather'
+import { GroundDetail } from './GroundDetail'
+import { findBarriers, findHairpins, placePaint, placeSigns, signLanguage } from './roadside'
+import { buildRoadside, disposeRoadside } from './RoadsideMesh'
+import type { SkylineGrid } from './skyline'
+import { buildSkylineMesh, hazeUniforms } from './SkylineMesh'
 import type { Lighting } from './lighting'
 import { Precipitation } from './Precipitation'
 import { RiderAvatar } from './RiderAvatar'
@@ -29,6 +35,17 @@ const GHOST_LANE_OFFSET = 0.5 // the ghost rides just left of the rider, so pass
 const GHOST_OPACITY = 0.38
 const GHOST_CADENCE = 85
 const LIGHTING_TAU_S = 2.5 // sky and light ease to a new time of day / weather over a few seconds
+// The far skyline is drawn first, in its own pass with a far clipping plane, then the depth
+// buffer is cleared and the near world drawn over it with the usual planes, so depth precision
+// near the rider is unchanged.
+const SKY_LAYER = 1
+const SKY_NEAR = 20
+const SKY_FAR = 120_000
+const NEAR = 0.1
+const FAR = 5000
+const BASE_FOG = 0.0021
+const FOG_WITH_SKYLINE = 0.65 // with real mountains behind, the near haze can thin out
+const HAZE_PER_FOG = 0.006 // far haze per metre, per unit of the near fog's density
 
 export interface WorldFrame {
   distanceM: number
@@ -60,6 +77,8 @@ export class WorldScene {
   private terrain: TerrainMesh | null = null
   private scenery: ScenerySpawner | null = null
   private road: THREE.Group | null = null
+  private roadside: THREE.Group | null = null
+  private ground: GroundDetail | null = null
   private resizeObserver: ResizeObserver
   private frameTimes: number[] = []
   private ambient = new THREE.AmbientLight(0xffffff, 0.2)
@@ -71,6 +90,8 @@ export class WorldScene {
   private lightingTarget: Lighting | null = null // what it eases towards
   private precipitation = new Precipitation()
   private velocity = new THREE.Vector3()
+  private skyline: THREE.Mesh | null = null
+  private haze = hazeUniforms()
   private ghost: RiderAvatar | null = null
   private ghostLastM: number | null = null
 
@@ -82,8 +103,11 @@ export class WorldScene {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
 
-    this.scene.background = this.background
+    // No scene.background: a colour background clears the frame on every render call, which
+    // would wipe the skyline pass. The frame is cleared to the horizon colour by hand instead.
+    this.renderer.autoClear = false
     this.scene.fog = this.fog
+    this.sky.layers.set(SKY_LAYER)
     // Sky fill from the hemisphere light; a low ambient keeps shadowed sides from going black.
     this.scene.add(this.ambient, this.hemi)
     // The rider stays at the origin, so a sun aimed at the origin with a small shadow
@@ -96,6 +120,7 @@ export class WorldScene {
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.04
     this.rider.group.traverse((o) => (o.castShadow = o.receiveShadow = o instanceof THREE.Mesh))
+    for (const light of [this.ambient, this.hemi, sun]) light.layers.enable(SKY_LAYER)
     this.scene.add(sun, this.sky, this.world, this.rider.group, this.precipitation.group)
 
     this.resizeObserver = new ResizeObserver(() => this.resize())
@@ -103,7 +128,7 @@ export class WorldScene {
     this.resize()
   }
 
-  setRoute(points: RoutePoint[]) {
+  setRoute(points: RoutePoint[], info: { name?: string } & RouteMeta = {}) {
     this.disposeRoute()
     // The whole world (road, terrain, scenery, rider line) uses the same rounded geometry.
     this.points = smoothRoutePoints(points)
@@ -116,7 +141,17 @@ export class WorldScene {
     this.terrain = new TerrainMesh(field)
     this.scenery = new ScenerySpawner(this.points, field)
     this.road = buildRoadMesh(this.path.densify(ROAD_STEP_M, ROAD_EXTEND_M))
-    this.world.add(this.terrain.group, this.road, this.scenery.group)
+    // Roadside furniture from the route as given (the smoothing keeps distances, so it lines up).
+    const lang = signLanguage(points[0].lat, points[0].lon)
+    const hairpins = findHairpins(points, info.hairpins)
+    this.roadside = buildRoadside(
+      this.path,
+      findBarriers(points, hairpins, (x, z) => field.heightAt(x, -z)),
+      placeSigns(points, hairpins, info.name ?? '', info.subtitle ?? '', lang),
+      placePaint(points, lang, Math.round(this.path.length)),
+    )
+    this.ground = new GroundDetail(this.points, field)
+    this.world.add(this.terrain.group, this.road, this.scenery.group, this.roadside, this.ground.group)
     // Build the tiles around the start up front so the first frame is complete.
     const start = this.points[0]
     this.terrain.update(start.x, -start.z, 400) // ms budget
@@ -194,11 +229,57 @@ export class WorldScene {
 
     this.terrain?.update(riderPos.x, riderPos.z)
     this.scenery?.update(d)
-    for (const chunk of this.road?.children ?? []) {
+    this.ground?.update(d)
+    for (const chunk of [...(this.road?.children ?? []), ...(this.roadside?.children ?? [])]) {
       const c = chunk.userData.center as THREE.Vector3
       chunk.visible = Math.hypot(c.x - riderPos.x, c.z - riderPos.z) < ROAD_VISIBLE_RADIUS
     }
-    this.renderer.render(this.scene, this.camera)
+    this.render()
+  }
+
+  private render() {
+    const r = this.renderer
+    const cam = this.camera
+    r.setClearColor(this.background)
+    r.clear()
+    cam.layers.set(SKY_LAYER)
+    cam.near = SKY_NEAR
+    cam.far = SKY_FAR
+    cam.updateProjectionMatrix()
+    r.shadowMap.autoUpdate = false
+    r.render(this.scene, cam)
+    r.clearDepth()
+    cam.layers.set(0)
+    cam.near = NEAR
+    cam.far = FAR
+    cam.updateProjectionMatrix()
+    r.shadowMap.needsUpdate = true
+    r.render(this.scene, cam)
+  }
+
+  /** Real far terrain (35 km past the route), once it has loaded. */
+  setSkyline(grid: SkylineGrid, route: RoutePoint[]) {
+    this.removeSkyline()
+    this.skyline = buildSkylineMesh(grid, route, this.haze)
+    this.skyline.layers.set(SKY_LAYER)
+    this.world.add(this.skyline)
+    this.applyFog()
+  }
+
+  private removeSkyline() {
+    if (!this.skyline) return
+    this.world.remove(this.skyline)
+    this.skyline.geometry.dispose()
+    ;(this.skyline.material as THREE.Material).dispose()
+    this.skyline = null
+    this.applyFog()
+  }
+
+  private applyFog() {
+    const density = (this.lighting?.fogDensity ?? BASE_FOG) * (this.skyline ? FOG_WITH_SKYLINE : 1)
+    this.fog.density = density
+    this.haze.hazeDensity.value = density * HAZE_PER_FOG
+    this.haze.hazeColor.value.copy(this.fog.color)
   }
 
   /** Shows or removes the translucent ghost rider. */
@@ -279,7 +360,7 @@ export class WorldScene {
     u.glow.value = l.sunGlow
     this.background.copy(l.skyHorizon)
     this.fog.color.copy(l.skyHorizon)
-    this.fog.density = l.fogDensity
+    this.applyFog()
     this.sun.position.copy(l.lightDir).multiplyScalar(150)
     this.sun.color.copy(l.lightColor)
     this.sun.intensity = l.lightIntensity
@@ -305,9 +386,14 @@ export class WorldScene {
   }
 
   private disposeRoute() {
+    this.removeSkyline()
     this.path = null
     this.terrain?.dispose()
     this.scenery?.dispose()
+    this.ground?.dispose()
+    this.ground = null
+    if (this.roadside) disposeRoadside(this.roadside)
+    this.roadside = null
     this.road?.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose()

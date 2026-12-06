@@ -1,12 +1,13 @@
 import { buildRoute, routeStats, type RoutePoint, type Waypoint } from './RouteBuilder'
 
-interface PresetFile { id: string; name: string; subtitle: string; source: string; points: Waypoint[] }
+interface PresetFile { id: string; name: string; subtitle: string; source: string; hairpins?: number; points: Waypoint[] }
 
 export interface Preset {
   id: string
   name: string
   subtitle: string
   source: string
+  hairpins?: number // the climb's official count of numbered hairpins
   points: RoutePoint[]
   distanceM: number
   elevationGainM: number
@@ -18,6 +19,6 @@ const files = import.meta.glob<PresetFile>('./presets/*.json', { eager: true, im
 export const PRESETS: Preset[] = Object.values(files)
   .map((f) => {
     const points = buildRoute(f.points)
-    return { id: f.id, name: f.name, subtitle: f.subtitle, source: f.source, points, ...routeStats(points) }
+    return { id: f.id, name: f.name, subtitle: f.subtitle, source: f.source, hairpins: f.hairpins, points, ...routeStats(points) }
   })
   .sort((a, b) => a.distanceM - b.distanceM)

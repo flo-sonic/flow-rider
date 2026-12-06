@@ -15,6 +15,7 @@ import {
 } from '../workout/WorkoutStore'
 import { WeatherStore } from '../weather/WeatherStore'
 import { computeLighting } from '../world/lighting'
+import { loadSkyline } from '../world/skyline'
 import { sunPosition } from '../world/sun'
 import { WorldScene } from '../world/WorldScene'
 import { PacerStore } from '../ride/PacerStore'
@@ -51,17 +52,20 @@ function Ride() {
     metricsBuffer.clear()
     resetTrainingSession()
     const route = RouteStore.getState()
-    route.load(route.points, route.name) // restart from the beginning
+    route.load(route.points, route.name, route.meta) // restart from the beginning
     SegmentTimer.getState().reset()
     const world = new WorldScene(canvasRef.current!)
-    world.setRoute(route.points)
+    world.setRoute(route.points, { name: route.name, ...route.meta })
     const engine = new RideEngine(world, src)
     worldRef.current = world
     engineRef.current = engine
     world.setGhost(PacerStore.getState().pacer !== null)
+    let alive = true
+    void loadSkyline(route.points, route.meta.id).then((grid) => { if (alive && grid) world.setSkyline(grid, route.points) })
     const stopLiveWorld = SettingsStore.getState().liveWorld ? startLiveWorld(world, route.points[0]) : () => {}
     engine.start()
     return () => {
+      alive = false
       engine.stop()
       stopLiveWorld()
       world.dispose()

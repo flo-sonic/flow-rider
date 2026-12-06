@@ -30,7 +30,7 @@ import RouteSegments from './RouteSegments'
 import WorkoutChart from './WorkoutChart'
 import { toast } from './toast'
 
-interface RouteChoice { id: string; name: string; subtitle: string; points: RoutePoint[]; distanceM: number; elevationGainM: number }
+interface RouteChoice { id: string; name: string; subtitle: string; hairpins?: number; points: RoutePoint[]; distanceM: number; elevationGainM: number }
 
 export default function HomeScreen() {
   const firstRunDone = SettingsStore((s) => s.firstRunDone)
@@ -181,7 +181,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
     WorkoutStore.setState({ workout })
     PacerStore.setState({ pacer })
     if (asDemo) await setActiveSource(new MockSensorSource(demo, workout ? currentTargetW : undefined))
-    RouteStore.getState().load(route.points, route.name)
+    RouteStore.getState().load(route.points, route.name, { id: route.id, subtitle: route.subtitle, hairpins: route.hairpins })
     SegmentTimer.getState().setSegments(SegmentStore.getState().byRoute[route.id]?.segments ?? [])
     navigate('/ride')
   }
