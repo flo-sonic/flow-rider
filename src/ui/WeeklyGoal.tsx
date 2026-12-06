@@ -62,11 +62,9 @@ export default function WeeklyGoalCard() {
     <section className="weekly-goal" aria-labelledby="weekly-goal-title">
       <div className="weekly-goal-head">
         <h2 id="weekly-goal-title">This week · {METRIC_LABEL[goal.metric]}</h2>
-        <span className="weekly-goal-value">
-          <b>{fmt(goal.metric, p.done, units)}</b> of {fmt(goal.metric, goal.target, units)}
-          <span className={p.fraction >= 1 ? 'weekly-goal-pct reached' : 'weekly-goal-pct'}>
-            {p.fraction >= 1 ? 'Goal reached' : `${Math.floor(p.fraction * 100)} %`}
-          </span>
+        <span className="weekly-goal-value"><b>{fmt(goal.metric, p.done, units)}</b> of {fmt(goal.metric, goal.target, units)}</span>
+        <span className={p.fraction >= 1 ? 'weekly-goal-pct reached' : 'weekly-goal-pct'}>
+          {p.fraction >= 1 ? 'Goal reached' : `${Math.floor(p.fraction * 100)} %`}
         </span>
         <button className="ghost-button" onClick={() => setEditing(true)}>Edit</button>
       </div>
@@ -96,7 +94,7 @@ function GoalForm({ goal, units, onDone }: { goal: WeeklyGoal | null; units: Set
     const d = toDisplay(goal.metric, goal.target, units)
     return String(Math.round(d * 10) / 10)
   })
-  const n = Number(value)
+  const n = Number(value.trim().replace(',', '.')) // 2,5 as well as 2.5
   const valid = value.trim() !== '' && Number.isFinite(n) && n > 0
   const save = (g: WeeklyGoal | null) => {
     SettingsStore.getState().update({ weeklyGoal: g })
@@ -107,7 +105,7 @@ function GoalForm({ goal, units, onDone }: { goal: WeeklyGoal | null; units: Set
       <select className="text-input" value={metric} onChange={(e) => setMetric(e.target.value as GoalMetric)} aria-label="Goal type">
         {(Object.keys(METRIC_LABEL) as GoalMetric[]).map((m) => <option key={m} value={m}>{METRIC_LABEL[m]}</option>)}
       </select>
-      <input className="text-input" type="number" min="0" step="any" value={value} onChange={(e) => setValue(e.target.value)} aria-label="Weekly target" autoFocus />
+      <input className="text-input" type="text" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} aria-label="Weekly target" autoFocus />
       <span className="muted">{unitOf(metric, units)} per week</span>
       <button className="primary-button" type="submit" disabled={!valid}>Save</button>
       <button className="ghost-button" type="button" onClick={onDone}>Cancel</button>
