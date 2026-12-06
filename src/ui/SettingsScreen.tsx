@@ -148,7 +148,7 @@ function RaceRadioSettings() {
         <>
           <label className="field">
             <span>Voice</span>
-            <select value={s.radioVoice} onChange={(e) => s.update({ radioVoice: e.target.value })}>
+            <select className="text-input" value={s.radioVoice} onChange={(e) => s.update({ radioVoice: e.target.value })}>
               <option value="">Most natural installed{best ? ` (${best.name})` : ''}</option>
               {voices.voices.map((v) => <option key={v.name} value={v.name}>{v.name} · {v.lang}</option>)}
             </select>
