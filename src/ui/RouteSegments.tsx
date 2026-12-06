@@ -43,7 +43,7 @@ export default function RouteSegments({ routeId, points }: { routeId: string; po
       <>
         {entry.status === 'loading' && <p className="muted">Looking up segments on Strava…</p>}
         {entry.status === 'error' && <p className="error-text">{entry.error}</p>}
-        {entry.status !== 'loading' && entry.fetchedAt && !entry.segments.length && <p className="muted">No popular Strava segments on this route.</p>}
+        {entry.status !== 'loading' && entry.fetchedAt && !entry.segments.length && <p className="muted">No Strava segments on this route yet. Star segments on Strava and they show up here.</p>}
         {entry.segments.length > 0 && (
           <ul className="segment-list">
             {entry.segments.map((s) => (

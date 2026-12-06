@@ -23,6 +23,13 @@ export function waitForActivity(
 ): Promise<{ activityId: string; duplicate: boolean }>
 export interface ExploredSegment { id: number; name: string; distanceM: number; avgGrade: number; climbCategory: number; polyline: string }
 export function exploreSegments(fetchFn: FetchFn, accessToken: string, bounds: [number, number, number, number]): Promise<ExploredSegment[]>
+export interface SegmentRecords { id: number; kom: string | null; qom: string | null; prS: number | null }
+export function segmentDetails(fetchFn: FetchFn, accessToken: string, id: number): Promise<{ candidate: ExploredSegment | null; records: SegmentRecords }>
+export function starredSegments(
+  fetchFn: FetchFn,
+  accessToken: string,
+  opts?: { perPage?: number; maxPages?: number },
+): Promise<{ id: number; start: [number, number]; end: [number, number] }[]>
 export function segmentRecords(
   fetchFn: FetchFn,
   accessToken: string,

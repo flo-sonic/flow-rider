@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { bridge, bridgeError } from '../bridge'
 import type { RoutePoint } from '../route/RouteBuilder'
+import { PRESET_SEGMENTS } from '../route/presetSegments'
 import { matchSegments, parseStravaTime, segmentQueryBoxes, type RouteSegment } from '../route/segments'
 
 export interface RouteSegments {
@@ -50,9 +51,18 @@ export const SegmentStore = create<SegmentState>((set, get) => {
       try {
         // Long routes get larger boxes so one lookup stays within the call budget.
         const chunkM = Math.max(2000, lengthOf(points) / (MAX_BOXES - 1))
-        const candidates = await bridge.stravaExploreSegments(segmentQueryBoxes(points, chunkM))
-        const matched = matchSegments(points, candidates)
-        const records = new Map((await bridge.stravaSegmentRecords(matched.map((m) => m.id))).map((r) => [r.id, r]))
+        // Popular segments (explore; skipped where Strava refuses it), the preset route's built-in
+        // ones and the rider's starred ones.
+        const boxes = segmentQueryBoxes(points, chunkM)
+        const [explored, known] = await Promise.all([
+          bridge.stravaExploreSegments(boxes),
+          bridge.stravaKnownSegments(boxes[0], PRESET_SEGMENTS[routeId] ?? []),
+        ])
+        const candidates = new Map([...explored, ...known.candidates].map((c) => [c.id, c]))
+        const matched = matchSegments(points, [...candidates.values()])
+        const records = new Map(known.records.map((r) => [r.id, r]))
+        const missing = matched.map((m) => m.id).filter((id) => !records.has(id))
+        for (const r of await bridge.stravaSegmentRecords(missing)) records.set(r.id, r)
         const segments: RouteSegment[] = matched.map((m) => {
           const r = records.get(m.id)
           return {

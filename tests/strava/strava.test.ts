@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  SCOPE, authorizeUrl, exchangeCode, exploreSegments, freshTokens, grantedRead, grantedUpload, segmentRecords, startUpload,
+  SCOPE, authorizeUrl, exchangeCode, exploreSegments, freshTokens, grantedRead, grantedUpload, segmentDetails, segmentRecords,
+  starredSegments, startUpload,
   waitForActivity,
 } from '../../electron/strava.mjs'
 
@@ -67,6 +68,11 @@ describe('Strava OAuth', () => {
   it('explains a rejected authorization', async () => {
     const { fn } = fakeFetch([401, { message: 'Authorization Error' }])
     await expect(exchangeCode(fn, creds, 'bad')).rejects.toThrow(/Reconnect Strava/)
+  })
+
+  it("keeps Strava's reason for a rejected authorization", async () => {
+    const { fn } = fakeFetch([401, { message: 'Authorization Error', errors: [{ resource: 'Athlete', field: 'access_token', code: 'invalid' }] }])
+    await expect(exploreSegments(fn, 'a1', [0, 0, 1, 1])).rejects.toThrow('Strava rejected the authorization (Athlete access_token invalid). Reconnect Strava in Settings.')
   })
 })
 
@@ -139,5 +145,40 @@ describe('Strava segments', () => {
   it('reports the rate limit', async () => {
     const { fn } = fakeFetch([429, { message: 'Rate Limit Exceeded' }])
     await expect(exploreSegments(fn, 'a1', [0, 0, 1, 1])).rejects.toThrow(/rate limit/i)
+  })
+})
+
+describe('Strava starred segments', () => {
+  it('lists starred ride segments over all pages', async () => {
+    const page1 = [
+      { id: 1, activity_type: 'Ride', start_latlng: [45.1, 6.0], end_latlng: [45.2, 6.1] },
+      { id: 2, activity_type: 'Run', start_latlng: [45.1, 6.0], end_latlng: [45.2, 6.1] },
+    ]
+    const page2 = [{ id: 3, activity_type: 'Ride', start_latlng: [], end_latlng: [45.2, 6.1] }]
+    const { fn, calls } = fakeFetch([200, page1], [200, page2])
+    expect(await starredSegments(fn, 'a1', { perPage: 2 })).toEqual([{ id: 1, start: [45.1, 6.0], end: [45.2, 6.1] }])
+    expect(calls.map((c) => new URL(c.url).searchParams.get('page'))).toEqual(['1', '2'])
+    expect(new URL(calls[0].url).pathname).toBe('/api/v3/segments/starred')
+  })
+
+  it("reads a segment's shape and records in one call", async () => {
+    const { fn } = fakeFetch([200, {
+      id: 229781, name: 'Hawk Hill', distance: 2658.5, average_grade: 6.8, climb_category: 1,
+      map: { polyline: 'abc' }, xoms: { kom: '5:56' }, athlete_segment_stats: { pr_elapsed_time: 480 },
+    }])
+    expect(await segmentDetails(fn, 'a1', 229781)).toEqual({
+      candidate: { id: 229781, name: 'Hawk Hill', distanceM: 2658.5, avgGrade: 6.8, climbCategory: 1, polyline: 'abc' },
+      records: { id: 229781, kom: '5:56', qom: null, prS: 480 },
+    })
+  })
+
+  it('has no candidate without a shape', async () => {
+    const { fn } = fakeFetch([200, { id: 5 }])
+    expect((await segmentDetails(fn, 'a1', 5)).candidate).toBeNull()
+  })
+
+  it('keeps the HTTP status on errors, so explore can be skipped when Strava refuses it', async () => {
+    const { fn } = fakeFetch([401, { message: 'Authorization Error', errors: [] }])
+    await expect(exploreSegments(fn, 'a1', [0, 0, 1, 1])).rejects.toMatchObject({ status: 401 })
   })
 })

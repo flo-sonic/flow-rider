@@ -36,9 +36,10 @@ export function grantedRead(scopeParam) {
 }
 
 function errorMessage(status, body) {
-  if (status === 401) return 'Strava rejected the authorization. Reconnect Strava in Settings.'
-  if (status === 429) return 'Strava rate limit reached. Try again in 15 minutes.'
   const details = Array.isArray(body?.errors) ? body.errors.map((e) => [e.resource, e.field, e.code].filter(Boolean).join(' ')).join('; ') : ''
+  // Strava's reason (e.g. "access_token invalid", a missing scope) tells a bad token from a missing permission.
+  if (status === 401) return `Strava rejected the authorization${details ? ` (${details})` : ''}. Reconnect Strava in Settings.`
+  if (status === 429) return 'Strava rate limit reached. Try again in 15 minutes.'
   return `Strava error ${status}${body?.message ? `: ${body.message}` : ''}${details ? ` (${details})` : ''}`
 }
 
@@ -123,7 +124,7 @@ export async function waitForActivity(fetchFn, accessToken, uploadId, { interval
 async function getJson(fetchFn, accessToken, url) {
   const res = await fetchFn(url, { headers: { Authorization: `Bearer ${accessToken}` } })
   const body = await json(res)
-  if (!res.ok) throw new Error(errorMessage(res.status, body))
+  if (!res.ok) throw Object.assign(new Error(errorMessage(res.status, body)), { status: res.status })
   return body
 }
 
@@ -146,9 +147,7 @@ export async function exploreSegments(fetchFn, accessToken, [south, west, north,
     }))
 }
 
-/** KOM / QOM times as Strava formats them ("5:56", "1:02:03", "45s"), and the athlete's PR when Strava shares it. */
-export async function segmentRecords(fetchFn, accessToken, id) {
-  const body = await getJson(fetchFn, accessToken, `${API}/segments/${encodeURIComponent(id)}`)
+function recordsOf(body) {
   const pr = body.athlete_segment_stats?.pr_elapsed_time
   return {
     id: body.id,
@@ -156,4 +155,50 @@ export async function segmentRecords(fetchFn, accessToken, id) {
     qom: typeof body.xoms?.qom === 'string' ? body.xoms.qom : null,
     prS: Number.isFinite(pr) ? pr : null,
   }
+}
+
+/** KOM / QOM times as Strava formats them ("5:56", "1:02:03", "45s"), and the athlete's PR when Strava shares it. */
+export async function segmentRecords(fetchFn, accessToken, id) {
+  return recordsOf(await getJson(fetchFn, accessToken, `${API}/segments/${encodeURIComponent(id)}`))
+}
+
+/** One segment's shape (null without a polyline) and its records, from a single call. */
+export async function segmentDetails(fetchFn, accessToken, id) {
+  const body = await getJson(fetchFn, accessToken, `${API}/segments/${encodeURIComponent(id)}`)
+  const polyline = body.map?.polyline
+  return {
+    candidate: typeof polyline === 'string' && polyline
+      ? {
+          id: body.id,
+          name: String(body.name ?? 'Segment'),
+          distanceM: Number(body.distance) || 0,
+          avgGrade: Number(body.average_grade) || 0,
+          climbCategory: Number(body.climb_category) || 0,
+          polyline,
+        }
+      : null,
+    records: recordsOf(body),
+  }
+}
+
+const latLng = (v) => (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) ? v : null)
+
+/**
+ * The athlete's starred ride segments (all pages). Summaries only: start and end, no shape.
+ * Works where segment explore is refused, which Strava does for some API applications.
+ */
+export async function starredSegments(fetchFn, accessToken, { perPage = 200, maxPages = 5 } = {}) {
+  const out = []
+  for (let page = 1; page <= maxPages; page++) {
+    const params = new URLSearchParams({ per_page: String(perPage), page: String(page) })
+    const body = await getJson(fetchFn, accessToken, `${API}/segments/starred?${params}`)
+    const list = Array.isArray(body) ? body : []
+    for (const s of list) {
+      const start = latLng(s?.start_latlng)
+      const end = latLng(s?.end_latlng)
+      if (s?.activity_type === 'Ride' && Number.isFinite(s.id) && start && end) out.push({ id: s.id, start, end })
+    }
+    if (list.length < perPage) break
+  }
+  return out
 }

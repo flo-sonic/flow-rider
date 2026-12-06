@@ -29,6 +29,8 @@ export interface Bridge {
   stravaUpload(bytes: Uint8Array, meta: StravaUploadMeta): Promise<{ activityId: string; duplicate: boolean }>
   /** Segments in each box (`[south, west, north, east]`), without duplicates. */
   stravaExploreSegments(boxes: [number, number, number, number][]): Promise<SegmentCandidate[]>
+  /** Starred ride segments that start and end inside `bounds` (`[south, west, north, east]`) plus `ids`, with their records. */
+  stravaKnownSegments(bounds: [number, number, number, number], ids: number[]): Promise<{ candidates: SegmentCandidate[]; records: StravaSegmentRecords[] }>
   stravaSegmentRecords(ids: number[]): Promise<StravaSegmentRecords[]>
   openStravaActivity(activityId: string): Promise<void>
 }
