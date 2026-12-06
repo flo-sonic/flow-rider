@@ -4,8 +4,10 @@ Generate the bundled preset routes in src/route/presets/<id>.json (run once, off
 the output is committed so preset rides never touch the network at runtime).
 
 1. Road geometry from OpenStreetMap via Overpass: all ways carrying the climb's road `ref`
-   inside a bounding box, joined into a graph, then the shortest path between the start
-   and finish coordinates (this orders the ways and drops side branches/roundabouts).
+   inside a bounding box (or, for routes that change roads, all ways of the given `highway`
+   types), joined into a graph, then the shortest path from the start through any `via`
+   points to the finish (this orders the ways and drops side branches/roundabouts; with
+   via points a route can also be a loop that ends where it starts).
 2. Resampled to an even 10 m spacing.
 3. Elevation per point, from one of the sources below, then cleaned (clean_profile):
    --source opentopography  SRTM GL1 (30 m) GeoTIFF from OpenTopography, sampled with
@@ -36,6 +38,7 @@ UA = 'spinroad-preset-generator/0.1'
 OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter',
             'https://overpass.private.coffee/api/interpreter']
 SPACING_M = 10.0
+ROADS = '^(primary|secondary|tertiary|unclassified|residential|living_street)$'  # paved roads, no tracks or paths
 
 PRESETS = {
     'alpe-dhuez': {
@@ -54,6 +57,45 @@ PRESETS = {
         'ref': '^SS ?38$', 'bbox': (46.52, 10.44, 46.64, 10.61),
         'start': (46.6190, 10.5900), 'end': (46.5285, 10.4530),
         'hairpins': 48,  # the numbered "tornanti" on the Prato side
+    },
+    'sa-calobra': {
+        'name': 'Sa Calobra', 'subtitle': 'Port de sa Calobra → Coll dels Reis (Ma-2141, Mallorca)',
+        'ref': '^Ma-?2141$', 'bbox': (39.80, 2.79, 39.86, 2.83),
+        'start': (39.85057, 2.79951), 'end': (39.82658, 2.81741),  # as Strava's "Sa Calobra" segment
+    },
+    # Routes that change roads (or whose ref has gaps in OSM): all roads of these types,
+    # routed through `via` points.
+    'tourmalet': {
+        'name': 'Col du Tourmalet', 'subtitle': 'Luz-Saint-Sauveur → col via Barèges (D918)',
+        'highway': ROADS, 'bbox': (42.86, -0.02, 42.92, 0.16),
+        'start': (42.87318, -0.00327), 'via': [(42.8964, 0.0645)], 'end': (42.908388, 0.145297),  # via Barèges
+    },
+    'zoncolan': {
+        'name': 'Monte Zoncolan', 'subtitle': 'Ovaro → summit via Liariis (the Giro side)',
+        'highway': ROADS, 'bbox': (46.47, 12.85, 46.51, 12.94),
+        'start': (46.4839, 12.86567), 'via': [(46.492087, 12.876009)], 'end': (46.501830, 12.926844),
+        'max_grade': 0.22,  # real ramps reach ~22 %; the default 15 % cap would flatten them
+    },
+    'flanders': {
+        'name': 'Flemish Ardennes', 'subtitle': 'Kluisbergen → Melden over the Oude Kwaremont, Paterberg and Koppenberg (Tour of Flanders cobbles)',
+        'highway': ROADS, 'bbox': (50.76, 3.51, 50.83, 3.60),
+        # Start, via and end points follow Strava's Oude Kwaremont, Paterberg and Koppenberg segments.
+        'start': (50.78949, 3.52419),  # foot of the Oude Kwaremont
+        'via': [(50.784, 3.52513), (50.77897, 3.5255), (50.77519, 3.52613), (50.76855, 3.53052),  # up to its top
+                (50.78266, 3.54406), (50.78205, 3.54888),  # Paterberg foot, top
+                (50.81278, 3.57219)],  # Koppenberg foot
+        'end': (50.81084, 3.57948),  # Koppenberg top
+        'max_grade': 0.22,  # Koppenberg and Paterberg pass 20 %
+    },
+    'richmond-park': {
+        'name': 'Richmond Park', 'subtitle': 'Anticlockwise lap from Sheen Cross, London',
+        # The park's own roads; parts are closed to cars (pedestrian / private) but open to bikes.
+        'highway': '^(secondary|secondary_link|tertiary|unclassified|residential|pedestrian)$',
+        'name_re': "^(Queen'?s Road|Sawyer's Hill|Dark Hill|Broomfield Hill|Robin Hood Gate|Roehampton Gate|Kingston Gate)$",
+        'bbox': (51.415, -0.305, 51.458, -0.25),
+        'start': (51.45192, -0.26748),  # Sheen Cross, where Strava's anticlockwise lap starts
+        'via': [(51.450117, -0.296178), (51.420253, -0.286384), (51.436349, -0.256322), (51.453993, -0.257132)],  # Richmond, Kingston, Robin Hood, Roehampton Gates
+        'end': (51.45192, -0.26748),  # a loop: the ride repeats it
     },
     # Flat and rolling roads, so endurance rides and trainings aren't always uphill.
     'oosterschelde': {
@@ -95,7 +137,15 @@ def http(url, data=None, tries=4):
 
 def fetch_ways(preset):
     s, w, n, e = preset['bbox']
-    query = '[out:json][timeout:90];way["highway"]["ref"~"%s"](%f,%f,%f,%f);out geom;' % (preset['ref'], s, w, n, e)
+    tag = '["highway"]["ref"~"%s"]' % preset['ref'] if 'ref' in preset else '["highway"~"%s"]' % preset['highway']
+    box = '(%f,%f,%f,%f)' % (s, w, n, e)
+    if 'name_re' in preset:
+        # Only roads with these names, plus unnamed connectors (e.g. a park's own roads, so the
+        # path can't leave the park).
+        query = '[out:json][timeout:90];(way%s["name"~"%s"]%s;way%s[!"name"]%s;);out geom;' % (
+            tag, preset['name_re'], box, tag, box)
+    else:
+        query = '[out:json][timeout:90];way%s%s;out geom;' % (tag, box)
     os.makedirs(CACHE_DIR, exist_ok=True)
     cache = os.path.join(CACHE_DIR, 'overpass-%s.json' % hashlib.sha1(query.encode()).hexdigest()[:12])
     if os.path.exists(cache):
@@ -117,9 +167,10 @@ def fetch_ways(preset):
     raise RuntimeError('all Overpass endpoints failed: %s' % last)
 
 
-def shortest_path(ways, start, end):
+def shortest_path(ways, stops, bridge_gaps=True):
     # Geometry only: one-way tags are ignored (village loops are often one-way downhill),
-    # and way endpoints are bridged to any other way within GAP_M (untagged OSM gaps).
+    # and way endpoints are bridged to any other way within GAP_M (untagged OSM gaps in a
+    # single road's ref; a network of all roads is connected through shared nodes).
     GAP_M = 40.0
     coords, adj, way_nodes = {}, {}, []
 
@@ -134,7 +185,7 @@ def shortest_path(ways, start, end):
             coords[nid] = (g['lat'], g['lon'])
             if i:
                 link(nodes[i - 1], nid, haversine(coords[nodes[i - 1]], coords[nid]))
-    for wi, nodes in enumerate(way_nodes):
+    for wi, nodes in enumerate(way_nodes if bridge_gaps else []):
         for end_node in (nodes[0], nodes[-1]):
             for wj, other in enumerate(way_nodes):
                 if wj == wi:
@@ -143,25 +194,37 @@ def shortest_path(ways, start, end):
                 d = haversine(coords[best], coords[end_node])
                 if 0 < d < GAP_M:
                     link(end_node, best, d)
-    src = min(coords, key=lambda n: haversine(coords[n], start))
-    dst = min(coords, key=lambda n: haversine(coords[n], end))
-    dist, prev, heap = {src: 0.0}, {}, [(0.0, src)]
-    while heap:
-        d, u = heapq.heappop(heap)
-        if u == dst:
-            break
-        if d > dist.get(u, math.inf):
-            continue
-        for v, w in adj.get(u, []):
-            if d + w < dist.get(v, math.inf):
-                dist[v], prev[v] = d + w, u
-                heapq.heappush(heap, (d + w, v))
-    if dst not in dist:
-        raise RuntimeError('start and finish are not connected by ways with that ref')
-    path = [dst]
-    while path[-1] != src:
-        path.append(prev[path[-1]])
-    return [coords[n] for n in reversed(path)]
+
+    def leg(src, dst):
+        dist, prev, heap = {src: 0.0}, {}, [(0.0, src)]
+        while heap:
+            d, u = heapq.heappop(heap)
+            if u == dst:
+                break
+            if d > dist.get(u, math.inf):
+                continue
+            for v, w in adj.get(u, []):
+                if d + w < dist.get(v, math.inf):
+                    dist[v], prev[v] = d + w, u
+                    heapq.heappush(heap, (d + w, v))
+        if dst not in dist:
+            raise RuntimeError('%s and %s are not connected by the fetched ways' % (coords[src], coords[dst]))
+        path = [dst]
+        while path[-1] != src:
+            path.append(prev[path[-1]])
+        return path[::-1]
+
+    nodes = [min(coords, key=lambda n: haversine(coords[n], p)) for p in stops]
+    path = [nodes[0]]
+    for a, b in zip(nodes, nodes[1:]):
+        for n in leg(a, b)[1:]:
+            # A via point at the end of a spur (e.g. a park gate) makes the path go out and
+            # straight back: drop the out-and-back, keep the road.
+            if len(path) >= 2 and path[-2] == n:
+                path.pop()
+            else:
+                path.append(n)
+    return [coords[n] for n in path]
 
 
 def resample(points, spacing):
@@ -196,33 +259,38 @@ def elevations_terrain_tiles(points, zoom=14):
     from PIL import Image  # bundled with most Python distributions (Anaconda)
 
     tiles = {}
+    NODATA = -32768  # an all-black pixel; whole z14 tiles can be empty (e.g. at the prime meridian)
 
-    def tile(tx, ty):
-        if (tx, ty) not in tiles:
+    def tile(z, tx, ty):
+        if (z, tx, ty) not in tiles:
             os.makedirs(CACHE_DIR, exist_ok=True)
-            path = os.path.join(CACHE_DIR, 'terrarium-%d-%d-%d.png' % (zoom, tx, ty))
+            path = os.path.join(CACHE_DIR, 'terrarium-%d-%d-%d.png' % (z, tx, ty))
             if not os.path.exists(path):
-                url = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/%d/%d/%d.png' % (zoom, tx, ty)
+                url = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/%d/%d/%d.png' % (z, tx, ty)
                 with open(path, 'wb') as f:
                     f.write(http(url))
-            tiles[(tx, ty)] = Image.open(BytesIO(open(path, 'rb').read())).convert('RGB').load()
-        return tiles[(tx, ty)]
+            tiles[(z, tx, ty)] = Image.open(BytesIO(open(path, 'rb').read())).convert('RGB').load()
+        return tiles[(z, tx, ty)]
 
-    def height(px, py):  # global pixel coordinates at this zoom
+    def height(z, px, py):  # global pixel coordinates at zoom z
         tx, ty = int(px // 256), int(py // 256)
-        r, g, b = tile(tx, ty)[int(px) % 256, int(py) % 256]
+        r, g, b = tile(z, tx, ty)[int(px) % 256, int(py) % 256]
         return r * 256 + g + b / 256 - 32768
 
-    out, n = [], 2 ** zoom
-    for lat, lon in points:
+    def sample(lat, lon, z):
+        n = 2 ** z
         x = (lon + 180) / 360 * n * 256 - 0.5
         lr = math.radians(lat)
         y = (1 - math.log(math.tan(lr) + 1 / math.cos(lr)) / math.pi) / 2 * n * 256 - 0.5
         x0, y0 = math.floor(x), math.floor(y)
         fx, fy = x - x0, y - y0
-        h00, h10, h01, h11 = height(x0, y0), height(x0 + 1, y0), height(x0, y0 + 1), height(x0 + 1, y0 + 1)
-        out.append((h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy)
-    return out
+        hs = [height(z, x0, y0), height(z, x0 + 1, y0), height(z, x0, y0 + 1), height(z, x0 + 1, y0 + 1)]
+        if min(hs) <= NODATA and z > 10:
+            return sample(lat, lon, z - 1)  # a hole in the dataset: the coarser tile has data
+        h00, h10, h01, h11 = hs
+        return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy
+
+    return [sample(lat, lon, zoom) for lat, lon in points]
 
 
 def elevations_opentopography(points, bbox):
@@ -284,7 +352,8 @@ def main():
     for pid in args.presets:
         p = PRESETS[pid]
         print('%s: fetching OSM ways' % pid)
-        path = shortest_path(fetch_ways(p), p['start'], p['end'])
+        stops = [p['start'], *p.get('via', []), p['end']]
+        path = shortest_path(fetch_ways(p), stops, bridge_gaps='ref' in p or 'name_re' in p)
         pts = resample(path, SPACING_M)
         print('  %d OSM nodes → %d points at %.0f m' % (len(path), len(pts), SPACING_M))
         if args.source == 'terrain-tiles':
@@ -298,7 +367,7 @@ def main():
             source = 'SRTM GL1 via OpenTopography'
         length = sum(haversine(a, b) for a, b in zip(pts, pts[1:]))
         raw_gain = sum(max(0.0, b - a) for a, b in zip(elev, elev[1:]))
-        elev = clean_profile(elev)
+        elev = clean_profile(elev, max_grade=p.get('max_grade', 0.15))
         gain = sum(max(0.0, b - a) for a, b in zip(elev, elev[1:]))
         steepest = max((b - a) / SPACING_M * 100 for a, b in zip(elev, elev[1:]))
         print('  %.2f km, %.0f → %.0f m, gain %.0f m (raw %.0f m), max %.1f %%'

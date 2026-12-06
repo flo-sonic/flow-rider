@@ -29,8 +29,8 @@ If `npm run dev` reports that Electron failed to install, run `node node_modules
 
 1. **First launch**: a short setup (weight and units, pair your trainer, optionally Strava). Every
    step can be skipped.
-2. **Home**: **Free ride** on top, **Training** below. Pick a route (three climbs, a flat and a
-   rolling road, or your own via **Import a route…**: a GPX file or an OSM relation ID; imported
+2. **Home**: **Free ride** on top, **Training** below. Pick a route (six climbs, the Flemish Ardennes'
+   cobbled bergs, a flat road, a rolling road and the Richmond Park lap, or your own via **Import a route…**: a GPX file or an OSM relation ID; imported
    routes are kept and can be removed from their panel). The panel on the right shows the
    profile, an estimated time at 2.5 W/kg and whether your trainer is ready. Paired devices are remembered and reconnect on
    their own; the chips in the header show their status and open the **Devices** panel. With
@@ -116,9 +116,11 @@ rate, cadence, speed, elevation, lap and session totals), flagged as a trainer r
 ## Preset routes
 
 `scripts/gen-elevation.py` builds `src/route/presets/*.json` once, offline (committed):
-OSM ways with the climb's road `ref` → shortest path start→finish → resample to 10 m →
-elevation → `clean_profile` (median, ~200 m average, 15 % local gradient cap; DEM samples
-on hairpins are otherwise ±50 % noise).
+OSM ways with the climb's road `ref` (or, for routes that change roads, all paved roads routed
+through `via` points; a route can be a loop) → shortest path start→finish → resample to 10 m →
+elevation → `clean_profile` (median, ~200 m average, 15 % local gradient cap, 22 % on Zoncolan
+and the Flemish bergs; DEM samples on hairpins are otherwise ±50 % noise). Where a terrain tile
+has no data, the next-coarser zoom is used.
 
 ```bash
 python3 scripts/gen-elevation.py --source terrain-tiles      # what the committed files use
@@ -132,6 +134,11 @@ OPENTOPOGRAPHY_API_KEY=... python3 scripts/gen-elevation.py  # SRTM GL1 30 m (ne
 | Stelvio from Prato (SS38) | 24.7 km | ~1875 m | 24.3 km, ~1840 m |
 | Oosterscheldekering (N57), flat | 16.5 km | ~55 m | storm-surge barrier, sea level |
 | Chiantigiana (SR222), rolling | 20.2 km | ~360 m | Grassina → Greve in Chianti |
+| Sa Calobra (Ma-2141), Mallorca | 10.0 km | ~750 m | Strava "Sa Calobra": 10.2 km |
+| Col du Tourmalet from Luz (D918) | 18.7 km | ~1390 m | Strava: 18.8 km, 1388 m |
+| Monte Zoncolan from Ovaro | 9.8 km | ~1195 m | 10.1 km, ~1210 m, ramps over 20 % |
+| Flemish Ardennes: Oude Kwaremont, Paterberg, Koppenberg | 9.0 km | ~180 m | Tour of Flanders cobbles |
+| Richmond Park, anticlockwise lap | 10.9 km | ~90 m | Strava lap: 10.9 km |
 
 Road geometry © OpenStreetMap contributors (ODbL). Elevation: AWS Open Data terrain tiles.
 
