@@ -22,6 +22,15 @@ const ANKLE_OFFSET = new THREE.Vector3(0, 0.075, -0.055) // ankle relative to th
 const STAND_HIP = new THREE.Vector3(0, 0.1, 0.2)
 const STAND_SHOULDER = new THREE.Vector3(0, 0.05, 0.1)
 const BLEND = 0.05 // half-width (m) of the skin weight blend around a joint
+// Drinking: the right hand reaches down for the bottle, brings it up, drinks with the head
+// tipped back, puts it back and returns to the hood. Times in seconds from the start.
+const DRINK = { reach: 0.9, lift: 1.8, drink: 3.8, lower: 4.8, done: 5.6 }
+const DRINK_EVERY_S: [number, number] = [240, 480] // a sip every 4-8 minutes of riding
+const BOTTLE_GRIP = 0.04 // hand above the bottle's centre, along its axis
+const DRINK_DIP = 0.12 // shoulders drop (m) to reach the bottle on the down tube
+const DRINK_HEAD_TILT = 0.35 // rad, head tipped back while drinking
+const MOUTH = new THREE.Vector3(0, -0.055, 0.115) // relative to the head group
+const SIP_DIR = new THREE.Vector3(0, -0.45, -1).normalize() // bottle cap towards the mouth
 
 const Y = new THREE.Vector3(0, 1, 0)
 const X = new THREE.Vector3(1, 0, 0)
@@ -329,6 +338,12 @@ export class RiderAvatar {
   private standing = 0 // 0 seated .. 1 out of the saddle
   private lean = 0
   private skeletons: THREE.Skeleton[] = []
+  private bottle!: THREE.Mesh
+  private cagePos = new THREE.Vector3()
+  private cageQuat = new THREE.Quaternion()
+  private sipQuat = new THREE.Quaternion().setFromUnitVectors(Y, SIP_DIR)
+  private drinkS = -1 // seconds into a drink, -1 when not drinking
+  private nextDrinkS = DRINK_EVERY_S[0] + Math.random() * (DRINK_EVERY_S[1] - DRINK_EVERY_S[0])
 
   constructor() {
     this.group.add(this.body)
@@ -513,6 +528,9 @@ export class RiderAvatar {
     bottle.quaternion.setFromUnitVectors(Y, downTube)
     bottle.position.copy(BB).lerp(headBottom, 0.45).add(new THREE.Vector3(0, downTube.z, -downTube.y).multiplyScalar(0.06))
     this.body.add(bottle)
+    this.bottle = bottle
+    this.cagePos.copy(bottle.position)
+    this.cageQuat.copy(bottle.quaternion)
 
     // Short-nosed saddle on the aero post.
     const saddle = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 10), mat.dark)
@@ -572,8 +590,26 @@ export class RiderAvatar {
     this.body.add(derailleur)
   }
 
-  /** `leanRad` > 0 leans bike and rider to the left (into a left-hand corner). */
-  update(dtS: number, speedMs: number, cadenceRpm: number, gradientPercent = 0, leanRad = 0) {
+  /** Mounts an object on the bike (it leans and rocks with it), e.g. the lights. */
+  attach(object: THREE.Object3D) {
+    this.body.add(object)
+  }
+
+  /** Takes a drink from the bottle now (unless already drinking). */
+  drink() {
+    if (this.drinkS < 0) this.drinkS = 0
+  }
+
+  get drinking(): boolean {
+    return this.drinkS >= 0
+  }
+
+  /**
+   * `leanRad` > 0 leans bike and rider to the left (into a left-hand corner). `standing`: out of
+   * the saddle or not, when the caller knows (the rider's own power and cadence); without it the
+   * avatar stands on steep, slow pitches.
+   */
+  update(dtS: number, speedMs: number, cadenceRpm: number, gradientPercent = 0, leanRad = 0, standing?: boolean) {
     this.lean = leanRad
     this.wheelAngle += (speedMs / WHEEL_R) * dtS
     for (const w of this.wheels) w.rotation.x = this.wheelAngle
@@ -581,9 +617,44 @@ export class RiderAvatar {
     this.crank.rotation.x = this.crankAngle
     // Stand on steep, slow pitches; sit back down once it eases (hysteresis avoids flicker).
     const pedalling = cadenceRpm > 20 && speedMs > 0.5
-    const stand = pedalling && (gradientPercent >= 10 ? cadenceRpm < 75 : this.standing > 0.5 && gradientPercent >= 8 && cadenceRpm < 80)
+    const stand = standing ?? (pedalling && (gradientPercent >= 10 ? cadenceRpm < 75 : this.standing > 0.5 && gradientPercent >= 8 && cadenceRpm < 80))
     this.standing += ((stand ? 1 : 0) - this.standing) * Math.min(1, dtS * 2.5)
+
+    // Drink every few minutes of riding, when seated and not cornering.
+    if (this.drinkS >= 0) {
+      this.drinkS += dtS
+      if (this.drinkS >= DRINK.done) {
+        this.drinkS = -1
+        this.nextDrinkS = DRINK_EVERY_S[0] + Math.random() * (DRINK_EVERY_S[1] - DRINK_EVERY_S[0])
+      }
+    } else if (speedMs > 2) {
+      this.nextDrinkS -= dtS
+      if (this.nextDrinkS <= 0 && this.standing < 0.05 && Math.abs(leanRad) < 0.1) this.drink()
+    }
     this.pose()
+  }
+
+  /**
+   * Right hand target while drinking (bike frame), how far the shoulders dip towards the bottle
+   * (0..1), how far the head is tipped back (0..1) and the bottle in hand (null: in its cage).
+   */
+  private drinkPose(head: THREE.Vector3, hood: THREE.Vector3): { hand: THREE.Vector3; dip: number; tilt: number; bottle: THREE.Quaternion | null } {
+    const t = this.drinkS
+    const { reach, lift, drink, lower, done } = DRINK
+    const cageAxis = Y.clone().applyQuaternion(this.cageQuat)
+    const grab = this.cagePos.clone().addScaledVector(cageAxis, BOTTLE_GRIP)
+    const sip = head.clone().add(MOUTH).addScaledVector(SIP_DIR, -(0.1 - BOTTLE_GRIP))
+    const hand = t < reach ? hood.clone().lerp(grab, smoothstep(0, reach, t))
+      : t < lift ? grab.clone().lerp(sip, smoothstep(reach, lift, t))
+      : t < drink ? sip
+      : t < lower ? sip.clone().lerp(grab, smoothstep(drink, lower, t))
+      : grab.clone().lerp(hood, smoothstep(lower, done, t))
+    // Shoulders dip while the hand is down at the cage.
+    const dip = smoothstep(0, reach, t) * (1 - smoothstep(reach, lift, t)) + smoothstep(drink, lower, t) * (1 - smoothstep(lower, done, t))
+    const up = smoothstep(reach, lift, t) * (1 - smoothstep(drink, lower, t))
+    const tilt = smoothstep(lift - 0.4, lift + 0.2, t) * (1 - smoothstep(drink - 0.2, drink + 0.4, t))
+    const holding = t >= reach && t < lower
+    return { hand, dip, tilt, bottle: holding ? this.cageQuat.clone().slerp(this.sipQuat, up) : null }
   }
 
   private pose() {
@@ -599,7 +670,14 @@ export class RiderAvatar {
     hip.x = 0.006 * effort * (1 - st)
     const shoulder = SHOULDER.clone().addScaledVector(STAND_SHOULDER, st)
     shoulder.x = -0.01 * effort
-    const roll = new THREE.Vector3(1, (0.03 + 0.04 * st) * effort, 0).normalize() // shoulder line
+    const hood = (side: number) => new THREE.Vector3(HOOD_X * side, 0.987, 0.575)
+    const drink = this.drinkS >= 0
+      ? this.drinkPose(shoulder.clone().add(HEAD).sub(SHOULDER), hood(-1))
+      : null
+    // Reaching for the bottle: shoulders down, the right one lowest.
+    const dip = drink?.dip ?? 0
+    shoulder.y -= DRINK_DIP * dip
+    const roll = new THREE.Vector3(1, (0.03 + 0.04 * st) * effort + 0.6 * dip, 0).normalize() // shoulder line
     const mid = this.torsoMid(hip, shoulder)
     const [lower, upper] = this.torsoBones
     orient(lower, hip, mid)
@@ -609,15 +687,20 @@ export class RiderAvatar {
     const headPos = shoulder.clone().add(HEAD).sub(SHOULDER)
     headPos.y += 0.005 * Math.cos(2 * a)
     this.head.position.copy(headPos)
+    this.head.rotation.x = -DRINK_HEAD_TILT * (drink?.tilt ?? 0)
     placeTube(this.neck, shoulder.clone().add(new THREE.Vector3(0, 0.02, 0.02)), headPos)
 
-    // Arms: shoulders follow the torso, hands stay on the hoods.
+    // Arms: shoulders follow the torso, hands stay on the hoods (the right one may be drinking).
     for (const { side, bones } of this.arms) {
       const s = shoulder.clone().addScaledVector(roll, SHOULDER_HALF_WIDTH * side).add(new THREE.Vector3(0, -0.03, -0.01))
-      const hand = new THREE.Vector3(HOOD_X * side, 0.987, 0.575)
+      const hand = side < 0 && drink ? drink.hand.clone() : hood(side)
+      // Out of reach: the hand stops at the end of the straight arm (the bottle goes with it).
+      const reach = UPPER_ARM + FOREARM - 1e-3
+      if (s.distanceTo(hand) > reach) hand.sub(s).setLength(reach).add(s)
       const elbow = solveJoint(s, hand, UPPER_ARM, FOREARM, new THREE.Vector3(0.5 * side, -1, -0.2))
       orient(bones[0], s, elbow)
       orient(bones[1], elbow, hand)
+      if (side < 0) this.poseBottle(hand, drink?.bottle ?? null)
     }
 
     for (const { side, bones, shoe, pedal } of this.legs) {
@@ -635,6 +718,17 @@ export class RiderAvatar {
       orient(bones[0], legHip, knee)
       orient(bones[1], knee, ankle)
     }
+  }
+
+  /** The bottle in the right hand (held a little below its cap) or back in its cage. */
+  private poseBottle(hand: THREE.Vector3, held: THREE.Quaternion | null) {
+    if (!held) {
+      this.bottle.position.copy(this.cagePos)
+      this.bottle.quaternion.copy(this.cageQuat)
+      return
+    }
+    this.bottle.quaternion.copy(held)
+    this.bottle.position.copy(hand).addScaledVector(Y.clone().applyQuaternion(held), -BOTTLE_GRIP)
   }
 
   dispose() {

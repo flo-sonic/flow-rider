@@ -4,18 +4,19 @@ import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
 import { rng } from './noise'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
 import { forestDensity } from './ScenerySpawner'
+import { edgeScale, slotCentres, slotsNear } from './slotWindow'
 import type { TerrainField } from './TerrainMesh'
 
 // The ground within ~20 m of the road, where most of what the rider sees is: grass tufts,
-// flowers and boulders. Same streaming scheme as the trees, on a finer grid and a shorter
-// window ahead.
+// flowers and boulders. Same streaming scheme as the trees, on a finer grid and a smaller
+// radius around the rider.
 const SLOT_M = 5
-const BEHIND_M = 30
-const AHEAD_M = 220
+const RADIUS_M = 250
+const FADE_M = 60
 const CANDIDATES = 16 // per slot and side
 const NEAR = ROAD_HALF_WIDTH + 1.1 // just past the verge
 const FAR = ROAD_HALF_WIDTH + 20
-const MAX_PER_KIND = 4000
+const MAX_PER_KIND = 6000
 const TREELINE_M = 2150
 const SNOWLINE_M = 2650
 
@@ -72,8 +73,12 @@ export class GroundDetail {
   private cache = new Map<number, Placement[]>()
   private q = new THREE.Quaternion()
   private e = new THREE.Euler()
+  private centres: Float64Array
+  private matrix = new THREE.Matrix4()
+  private grow = new THREE.Matrix4()
 
   constructor(private readonly points: RoutePoint[], private readonly field: TerrainField) {
+    this.centres = slotCentres(points, SLOT_M)
     this.meshes = KINDS.map((kind) => {
       const mesh = new THREE.InstancedMesh(
         kindGeometry(kind),
@@ -93,15 +98,19 @@ export class GroundDetail {
     const slot = Math.floor(distanceM / SLOT_M)
     if (slot === this.lastSlot) return
     this.lastSlot = slot
-    const first = slot - BEHIND_M / SLOT_M
-    const last = slot + AHEAD_M / SLOT_M
-    for (const s of this.cache.keys()) if (s < first || s > last) this.cache.delete(s)
+    const at = sampleRoute(this.points, distanceM)
+    const near = slotsNear(this.centres, at.x, -at.z, RADIUS_M)
+    const keep = new Set(near.map((n) => n.slot))
+    for (const s of this.cache.keys()) if (!keep.has(s)) this.cache.delete(s)
     const counts = this.meshes.map(() => 0)
-    for (let s = first; s <= last; s++) {
+    for (const { slot: s, dist } of near) {
+      const k = edgeScale(dist, RADIUS_M, FADE_M)
+      if (k <= 0) continue
+      this.grow.makeScale(k, k, k)
       for (const p of this.placements(s)) {
         const i = counts[p.kind]
         if (i >= MAX_PER_KIND) continue
-        this.meshes[p.kind].setMatrixAt(i, p.matrix)
+        this.meshes[p.kind].setMatrixAt(i, k < 1 ? this.matrix.multiplyMatrices(p.matrix, this.grow) : p.matrix)
         this.meshes[p.kind].setColorAt(i, p.color)
         counts[p.kind]++
       }

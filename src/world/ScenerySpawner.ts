@@ -3,15 +3,16 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
 import { fbm, rng } from './noise'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
+import { edgeScale, slotCentres, slotsNear } from './slotWindow'
 import type { TerrainField } from './TerrainMesh'
 
 const SLOT_M = 10 // one placement slot per 10 m of route
-const BEHIND_M = 60
-const AHEAD_M = 400
+const RADIUS_M = 500 // straight-line distance from the rider (see slotWindow)
+const FADE_M = 100 // trees grow in over the outer 100 m instead of popping in
 const CANDIDATES = 10 // per slot and side; forest density decides how many are kept
 const MIN_OFFSET = 4 // m beyond the road edge
 const MAX_OFFSET = 90
-const MAX_PER_KIND = 1200
+const MAX_PER_KIND = 4000
 const TREELINE_M = 2150
 
 const smoothstep = (a: number, b: number, v: number) => {
@@ -95,8 +96,8 @@ interface Placement { kind: number; matrix: THREE.Matrix4; color: THREE.Color }
  * deterministic per 10 m slot (seeded by the slot's route distance): candidates 4-90 m from
  * the road edge are kept according to a forest-density noise (clusters of forest between
  * open meadows), never on any road (hairpins included). The species follows the altitude
- * and every instance gets a slight colour variation. Only the window around the rider is
- * instanced; instances are recycled as the rider advances.
+ * and every instance gets a slight colour variation. Only the slots within RADIUS_M of the
+ * rider are instanced; instances are recycled as the rider advances.
  */
 export class ScenerySpawner {
   readonly group = new THREE.Group()
@@ -105,8 +106,12 @@ export class ScenerySpawner {
   private cache = new Map<number, Placement[]>()
   private q = new THREE.Quaternion()
   private up = new THREE.Vector3(0, 1, 0)
+  private centres: Float64Array
+  private matrix = new THREE.Matrix4()
+  private grow = new THREE.Matrix4()
 
   constructor(private readonly points: RoutePoint[], private readonly field: TerrainField) {
+    this.centres = slotCentres(points, SLOT_M)
     this.meshes = KINDS.map((kind) => {
       const mesh = new THREE.InstancedMesh(
         kindGeometry(kind),
@@ -126,16 +131,21 @@ export class ScenerySpawner {
     if (slot === this.lastSlot) return
     this.lastSlot = slot
 
-    const first = slot - BEHIND_M / SLOT_M
-    const last = slot + AHEAD_M / SLOT_M
-    for (const s of this.cache.keys()) if (s < first || s > last) this.cache.delete(s)
+    const at = sampleRoute(this.points, distanceM)
+    const near = slotsNear(this.centres, at.x, -at.z, RADIUS_M)
+    const keep = new Set(near.map((n) => n.slot))
+    for (const s of this.cache.keys()) if (!keep.has(s)) this.cache.delete(s)
 
+    // Nearest first, so a full batch drops the farthest objects.
     const counts = this.meshes.map(() => 0)
-    for (let s = first; s <= last; s++) {
+    for (const { slot: s, dist } of near) {
+      const k = edgeScale(dist, RADIUS_M, FADE_M)
+      if (k <= 0) continue
+      this.grow.makeScale(k, k, k)
       for (const p of this.placements(s)) {
         const i = counts[p.kind]
         if (i >= MAX_PER_KIND) continue
-        this.meshes[p.kind].setMatrixAt(i, p.matrix)
+        this.meshes[p.kind].setMatrixAt(i, k < 1 ? this.matrix.multiplyMatrices(p.matrix, this.grow) : p.matrix)
         this.meshes[p.kind].setColorAt(i, p.color)
         counts[p.kind]++
       }
