@@ -29,6 +29,16 @@ describe('stepSpeed (momentum)', () => {
     expect(ride(5, -500, 0, 0.1)).toBeLessThanOrEqual(5)
   })
 
+  it('keeps crawling up a steep ramp instead of stalling', () => {
+    // Alpe d'Huez tops out at ~16 %, Zoncolan at ~22 %: low power must still give a (slow) pace.
+    for (const [P, g] of [[120, 16], [100, 16], [150, 22], [200, 30]]) {
+      const v = ride(1.5, P, g, 120)
+      expect(v).toBeGreaterThan(0.5)
+      expect(v).toBeCloseTo(computeSpeed(P, g, DEFAULT_PHYSICS), 1)
+    }
+    expect(ride(0, 120, 16, 60)).toBeCloseTo(computeSpeed(120, 16, DEFAULT_PHYSICS), 1) // and pulls away from a standstill
+  })
+
   it('is independent of the frame rate', () => {
     expect(ride(9, 0, 0, 3, 0, 0.25)).toBeCloseTo(ride(9, 0, 0, 3, 0, 1 / 120), 2)
   })

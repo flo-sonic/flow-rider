@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
 import type { RouteMeta } from '../route/RouteStore'
 import type { Precipitation as PrecipitationKind } from '../weather/weather'
+import { BikeLights, bikeLightLevel } from './BikeLights'
 import { GroundDetail } from './GroundDetail'
 import { findBarriers, findHairpins, placePaint, placeSigns, signLanguage } from './roadside'
 import { buildRoadside, disposeRoadside } from './RoadsideMesh'
@@ -54,12 +55,19 @@ const DRONE_LOOK_AHEAD = 20
 const DRONE_SPAN = 150 // the drone faces from 150 m behind the rider to 150 m ahead
 const DRONE_CLEARANCE = 8 // stays at least this far above the ground under it
 const DRONE_TAU_S = 0.7
+// Sun shadows: the shadow box is centred ahead of the rider, where the camera looks, so the
+// shade of trees on the road is there long before the rider reaches it.
+const SHADOW_HALF_M = 80
+const SHADOW_AHEAD_M = 45
+const SHADOW_MAP = 4096
+const SUN_DISTANCE = 150
 
 export interface WorldFrame {
   distanceM: number
   speedMs: number
   cadence: number
   ghostDistanceM?: number | null // position on the route (within the lap); null/undefined: no ghost
+  standing?: boolean // the rider is out of the saddle (from their power and cadence)
 }
 
 /** `size`: render at this fixed size (the flyover video) instead of filling the canvas's parent. */
@@ -78,6 +86,7 @@ export class WorldScene {
   private world = new THREE.Group()
   private sky = buildSkyDome()
   private rider = new RiderAvatar()
+  private lights = new BikeLights()
   private points: RoutePoint[] = []
   private path: RoutePath | null = null
   private lean = 0
@@ -126,15 +135,17 @@ export class WorldScene {
     // The rider stays at the origin, so a sun aimed at the origin with a small shadow
     // frustum always covers the rider and the scenery around them.
     const sun = this.sun
-    sun.position.copy(SUN_DIRECTION).multiplyScalar(150)
+    sun.position.copy(SUN_DIRECTION).multiplyScalar(SUN_DISTANCE)
     sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 2048)
-    Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 10, far: 400 })
+    sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP)
+    const h = SHADOW_HALF_M
+    Object.assign(sun.shadow.camera, { left: -h, right: h, top: h, bottom: -h, near: 10, far: 400 })
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.04
     this.rider.group.traverse((o) => (o.castShadow = o.receiveShadow = o instanceof THREE.Mesh))
+    this.rider.attach(this.lights.group) // after the shadow flags: the lamps cast none
     for (const light of [this.ambient, this.hemi, sun]) light.layers.enable(SKY_LAYER)
-    this.scene.add(sun, this.sky, this.world, this.rider.group, this.precipitation.group)
+    this.scene.add(sun, sun.target, this.sky, this.world, this.rider.group, this.precipitation.group)
 
     if (!options.size) {
       this.resizeObserver = new ResizeObserver(() => this.resize())
@@ -224,7 +235,7 @@ export class WorldScene {
     this.lean += (targetLean - this.lean) * (1 - Math.exp(-dt / LEAN_TAU_S))
     // The unclamped step (the engine caps it at 250 ms): clamping would turn the cranks slower than
     // the ridden cadence whenever the frame rate drops below 10 fps.
-    this.rider.update(dtMs / 1000, frame.speedMs, frame.cadence, sampleRoute(this.points, d).gradientPercent, this.lean)
+    this.rider.update(dtMs / 1000, frame.speedMs, frame.cadence, sampleRoute(this.points, d).gradientPercent, this.lean, frame.standing)
 
     if (mode === 'flyover') {
       this.droneCamera(d, riderPos, dt)
@@ -247,6 +258,8 @@ export class WorldScene {
       this.camera.rotateZ(this.lean * CAMERA_ROLL)
     }
     this.sky.position.copy(this.camera.position)
+    this.sun.target.position.copy(this.heading(d)).multiplyScalar(SHADOW_AHEAD_M)
+    this.sun.position.copy(this.lighting?.lightDir ?? SUN_DIRECTION).multiplyScalar(SUN_DISTANCE).add(this.sun.target.position)
 
     this.updateGhost(dt, frame.ghostDistanceM ?? null, riderPos)
     this.easeLighting(dt)
@@ -409,7 +422,7 @@ export class WorldScene {
     this.background.copy(l.skyHorizon)
     this.fog.color.copy(l.skyHorizon)
     this.applyFog()
-    this.sun.position.copy(l.lightDir).multiplyScalar(150)
+    this.sun.position.copy(l.lightDir).multiplyScalar(SUN_DISTANCE).add(this.sun.target.position)
     this.sun.color.copy(l.lightColor)
     this.sun.intensity = l.lightIntensity
     this.hemi.color.copy(l.hemiSky)
@@ -417,6 +430,7 @@ export class WorldScene {
     this.hemi.intensity = l.hemiIntensity
     this.ambient.intensity = l.ambient
     this.renderer.toneMappingExposure = l.exposure
+    this.lights.setLevel(bikeLightLevel(THREE.MathUtils.radToDeg(Math.asin(l.skyDir.y))))
   }
 
   get fps(): number {
@@ -458,6 +472,7 @@ export class WorldScene {
     this.disposeRoute()
     this.setGhost(false)
     this.precipitation.dispose()
+    this.lights.dispose()
     this.rider.dispose()
     this.sky.geometry.dispose()
     ;(this.sky.material as THREE.Material).dispose()

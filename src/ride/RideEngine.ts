@@ -14,6 +14,7 @@ import { PacerStore, pacerDistanceAt } from './PacerStore'
 import { RideStore } from './RideStore'
 import { initialMotion, nextMotion, type Motion } from './autoPause'
 import { SegmentTimer } from './segmentTimer'
+import { StandDetector } from './standDetector'
 
 const TRAINER_COMMAND_INTERVAL_MS = 1000
 const LOOK_AHEAD_S = 5
@@ -42,6 +43,7 @@ export class RideEngine {
   private paused = false // paused by the rider (as opposed to auto-paused)
   private motion: Motion = initialMotion()
   private pid = createGradePID()
+  private stand = new StandDetector() // the avatar stands up when the rider does
 
   constructor(
     private readonly world: WorldScene,
@@ -116,6 +118,7 @@ export class RideEngine {
     const route = RouteStore.getState()
 
     if (this.paused) {
+      this.stand.reset()
       this.world.tick(dtMs, { distanceM: route.currentDistanceM, speedMs: 0, cadence: 0, ghostDistanceM: this.ghostRouteM() })
       return
     }
@@ -155,6 +158,7 @@ export class RideEngine {
       this.commandTrainer(cmd)
     }
 
+    const standing = this.stand.update(dtS, power, cadence)
     if (motion.state !== 'riding') {
       // Nothing is recorded until the rider is moving again.
       Object.assign(this.debug, { speedMs, stale })
@@ -181,7 +185,7 @@ export class RideEngine {
       })
     }
 
-    this.world.tick(dtMs, { distanceM: routeM, speedMs, cadence, ghostDistanceM: this.ghostRouteM() })
+    this.world.tick(dtMs, { distanceM: routeM, speedMs, cadence, ghostDistanceM: this.ghostRouteM(), standing })
   }
 
   /** The pace partner's position on the route (within its lap), or null without one. */

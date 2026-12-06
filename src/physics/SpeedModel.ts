@@ -76,7 +76,11 @@ function speedInWind(P: number, K: number, a: number, w: number): number {
 /** Air density used by the speed model, for code that adds aerodynamic forces of its own. */
 export const AIR_DENSITY = RHO
 
-const MIN_DRIVE_SPEED = 1 // m/s: caps the pedal force P / v when starting from a standstill
+// m/s: caps the pedal force P / v when starting from a standstill. Below it the force is too small
+// to hold a slow climb: with 1 m/s, 120 W on 16 % (equilibrium ~3.3 km/h) stalled to 0. 0.2 m/s
+// keeps any pace above 0.7 km/h; Euler stays stable as long as it exceeds MAX_STEP_S * F / (2 m)
+// (~0.07 m/s at 30 %).
+const MIN_DRIVE_SPEED = 0.2
 const MAX_STEP_S = 0.05 // Euler sub-step, small enough to stay stable for P / v near standstill
 
 /**
