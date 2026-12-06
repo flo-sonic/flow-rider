@@ -160,6 +160,10 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   const devices = DeviceStore((s) => s.devices)
   const [demo, setDemo] = useState<MockBehaviour>('scripted')
   const imported = ImportedRoutes((s) => s.routes.some((r) => r.id === route.id))
+  // The name being typed while renaming an imported route; null when not renaming.
+  const [draftName, setDraftName] = useState<string | null>(null)
+  const cancelRename = useRef(false)
+  useEffect(() => setDraftName(null), [route.id])
   const segments = SegmentStore((s) => s.byRoute[route.id]?.segments)
   const u = settings.units
 
@@ -191,9 +195,29 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   return (
     <aside className="route-preview" aria-label="Selected route">
       <div className="preview-kicker">{workout ? `Training · ${workout.name}` : 'Selected route'}</div>
-      <h2>{route.name}</h2>
+      {draftName === null ? (
+        <h2>{route.name}</h2>
+      ) : (
+        <input
+          className="text-input route-name-input"
+          aria-label="Route name"
+          autoFocus
+          value={draftName}
+          onChange={(e) => setDraftName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+            if (e.key === 'Escape') { cancelRename.current = true; e.currentTarget.blur() }
+          }}
+          onBlur={() => {
+            if (!cancelRename.current) ImportedRoutes.getState().rename(route.id, draftName)
+            cancelRename.current = false
+            setDraftName(null)
+          }}
+        />
+      )}
       <p className="muted">
         {route.subtitle}
+        {imported && <button className="link-button" onClick={() => setDraftName(route.name)}>Rename</button>}
         {imported && <button className="link-button" onClick={() => ImportedRoutes.getState().remove(route.id)}>Remove route</button>}
       </p>
       <ElevationProfile points={route.points} segments={segments} width={360} height={130} className="preview-profile" />
