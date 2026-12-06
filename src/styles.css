@@ -490,12 +490,13 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 /* Home: weekly goal, progress coloured by power zone */
 .weekly-goal { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-raised); }
 .weekly-goal h2 { margin: 0; font-size: var(--text-lg); }
-.weekly-goal-head { display: flex; align-items: baseline; gap: var(--space-4); flex-wrap: wrap; }
-.weekly-goal-head .ghost-button { margin-left: auto; }
-.weekly-goal-value { color: var(--fg-2); font-size: var(--text-sm); }
-.weekly-goal-value b { font-family: var(--font-mono); font-size: var(--text-lg); color: var(--fg-1); }
-.weekly-goal-pct { margin-left: var(--space-2); font-family: var(--font-mono); color: var(--fg-1); }
-.weekly-goal-pct.reached { color: var(--fg-success); font-family: var(--font-body); font-weight: var(--weight-semibold); }
+.weekly-goal-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.weekly-goal-head h2 { margin-right: auto; }
+.weekly-goal-value { color: var(--fg-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.weekly-goal-value b { font-size: var(--text-base); font-weight: var(--weight-semibold); color: var(--fg-1); }
+.weekly-goal-pct { padding: 2px var(--space-2); border-radius: var(--radius-full); border: 1px solid var(--border-default); background: var(--bg-base); font-size: var(--text-xs); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; color: var(--fg-1); }
+.weekly-goal-pct.reached { color: var(--fg-success); border-color: currentColor; }
+.weekly-goal-head .ghost-button { margin-right: calc(-1 * var(--space-2)); }
 .weekly-goal-bar { display: flex; height: 14px; border-radius: var(--radius-full); background: var(--bg-base); border: 1px solid var(--border-subtle); overflow: hidden; }
 .weekly-goal-bar .seg { height: 100%; }
 .weekly-goal .seg.z1 { background: var(--z1); } .weekly-goal .seg.z2 { background: var(--z2); } .weekly-goal .seg.z3 { background: var(--z3); }

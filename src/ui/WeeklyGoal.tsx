@@ -62,11 +62,9 @@ export default function WeeklyGoalCard() {
     <section className="weekly-goal" aria-labelledby="weekly-goal-title">
       <div className="weekly-goal-head">
         <h2 id="weekly-goal-title">This week · {METRIC_LABEL[goal.metric]}</h2>
-        <span className="weekly-goal-value">
-          <b>{fmt(goal.metric, p.done, units)}</b> of {fmt(goal.metric, goal.target, units)}
-          <span className={p.fraction >= 1 ? 'weekly-goal-pct reached' : 'weekly-goal-pct'}>
-            {p.fraction >= 1 ? 'Goal reached' : `${Math.floor(p.fraction * 100)} %`}
-          </span>
+        <span className="weekly-goal-value"><b>{fmt(goal.metric, p.done, units)}</b> of {fmt(goal.metric, goal.target, units)}</span>
+        <span className={p.fraction >= 1 ? 'weekly-goal-pct reached' : 'weekly-goal-pct'}>
+          {p.fraction >= 1 ? 'Goal reached' : `${Math.floor(p.fraction * 100)} %`}
         </span>
         <button className="ghost-button" onClick={() => setEditing(true)}>Edit</button>
       </div>
