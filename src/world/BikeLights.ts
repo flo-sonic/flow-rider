@@ -14,10 +14,10 @@ const FRONT_CD = 2000 // candela at full power
 const FRONT_RANGE_M = 90
 const FRONT_ANGLE = 0.24 // rad, half-angle of the beam
 const FRONT_PENUMBRA = 0.85 // soft edge: the road just ahead of the wheel is not a white blob
-const REAR_AIM = new THREE.Vector3(0, 0, -2.5) // a red pool on the road just behind the wheel
-const REAR_CD = 6
+const REAR_AIM = new THREE.Vector3(0, 0, -0.6) // a faint red pool under the back wheel: further back, it sits right behind the HUD profile
+const REAR_CD = 2
 const REAR_RANGE_M = 12
-const REAR_ANGLE = 0.7
+const REAR_ANGLE = 0.35
 
 const smoothstep = (a: number, b: number, v: number) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)))
@@ -74,7 +74,7 @@ export class BikeLights {
       this.group.add(body, lens, glow)
     }
     lamp(FRONT_POS, 1, 0xfff3df, 0.4)
-    lamp(REAR_POS, -1, 0xff2414, 0.3)
+    lamp(REAR_POS, -1, 0xff2414, 0.12) // small: it faces the chase camera head-on
 
     this.front.position.copy(FRONT_POS)
     this.front.target.position.copy(FRONT_AIM)
@@ -91,7 +91,7 @@ export class BikeLights {
     this.front.intensity = FRONT_CD * level
     this.rear.intensity = REAR_CD * level
     for (const m of this.lenses) m.emissiveIntensity = 4 * level
-    this.glows.forEach((m, i) => (m.opacity = (i === 0 ? 0.9 : 0.8) * level))
+    this.glows.forEach((m, i) => (m.opacity = (i === 0 ? 0.9 : 0.4) * level))
   }
 
   dispose() {
