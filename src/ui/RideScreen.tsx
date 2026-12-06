@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { metricsBuffer } from '../ride/MetricsBuffer'
+import { RadioStore, setRadioOn, startRaceRadio } from '../radio/RaceRadio'
 import { RideEngine } from '../ride/RideEngine'
 import { RideStore } from '../ride/RideStore'
 import { RouteStore } from '../route/RouteStore'
 import { SegmentTimer } from '../ride/segmentTimer'
 import { DEVICE_LABEL } from './DeviceDrawer'
+import { toast } from './toast'
 import { DeviceStore, type DeviceType } from '../sensors/DeviceStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
 import { getActiveSource } from '../sensors/activeSource'
@@ -44,6 +46,7 @@ function Ride() {
   const training = workout !== null
   const intensity = WorkoutStore((s) => s.intensity)
   const ergMode = SettingsStore((s) => s.ergMode)
+  const radioOn = RadioStore((s) => s.on)
 
   // Engine starts on mount and stops on unmount.
   useEffect(() => {
@@ -64,8 +67,10 @@ function Ride() {
     void loadSkyline(route.points, route.meta.id).then((grid) => { if (alive && grid) world.setSkyline(grid, route.points) })
     const stopLiveWorld = SettingsStore.getState().liveWorld ? startLiveWorld(world, route.points[0]) : () => {}
     engine.start()
+    const stopRadio = startRaceRadio(() => engine.debug.speedMs)
     return () => {
       alive = false
+      stopRadio()
       engine.stop()
       stopLiveWorld()
       world.dispose()
@@ -90,11 +95,16 @@ function Ride() {
   const toggleErg = () => {
     if (WorkoutStore.getState().workout) SettingsStore.getState().update({ ergMode: !SettingsStore.getState().ergMode })
   }
+  const toggleRadio = () => {
+    const on = !RadioStore.getState().on
+    setRadioOn(on)
+    toast(on ? 'Race radio on' : 'Race radio muted for this ride')
+  }
   // Ramp test: "next" ends the test (straight to the cool-down) instead of skipping one step.
   const nextStep = () => (WorkoutStore.getState().workout?.test ? endRampTest() : skipStep())
   // Keyboard handlers read the latest closures through a ref.
-  const actions = useRef({ togglePause, endRide, toggleFullscreen, toggleErg, nextStep })
-  actions.current = { togglePause, endRide, toggleFullscreen, toggleErg, nextStep }
+  const actions = useRef({ togglePause, endRide, toggleFullscreen, toggleErg, nextStep, toggleRadio })
+  actions.current = { togglePause, endRide, toggleFullscreen, toggleErg, nextStep, toggleRadio }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -122,6 +132,8 @@ function Ride() {
         nudgeIntensity(-INTENSITY_STEP)
       } else if (e.key === 'n' || e.key === 'N') {
         actions.current.nextStep()
+      } else if (e.key === 'r' || e.key === 'R') {
+        actions.current.toggleRadio()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -176,6 +188,7 @@ function Ride() {
             <button className="ride-control" onClick={nextStep}>{workout?.test ? 'End test' : 'Skip step'} <kbd>N</kbd></button>
           </>
         )}
+        <button className="ride-control" onClick={toggleRadio} aria-pressed={radioOn}>Radio {radioOn ? 'on' : 'off'} <kbd>R</kbd></button>
         <button className="ride-control" onClick={toggleFullscreen}>Fullscreen <kbd>F</kbd></button>
       </aside>
       {debug && <DebugOverlay engine={engineRef} world={worldRef} />}

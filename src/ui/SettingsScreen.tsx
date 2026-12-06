@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { radioVoices, speak, voiceIsBasic } from '../radio/RaceRadio'
+import type { Voice } from '../radio/voices'
 import { CDA_PRESETS, SettingsStore, type CdaPreset } from '../settings/SettingsStore'
 import { diagnosticsReport } from '../support/diagnostics'
 import AppHeader from './AppHeader'
@@ -92,6 +94,7 @@ export default function SettingsScreen() {
             <button className={s.units === 'imperial' ? 'active' : ''} onClick={() => s.update({ units: 'imperial' })}>mph · mi · ft</button>
           </div>
         </div>
+        <RaceRadioSettings />
         <section className="settings-section">
           <h2>Strava</h2>
           <p className="muted">After each ride, Spinroad offers to upload it to your Strava account.</p>
@@ -110,6 +113,60 @@ export default function SettingsScreen() {
         </section>
       </main>
     </div>
+  )
+}
+
+function RaceRadioSettings() {
+  const s = SettingsStore()
+  const [voices, setVoices] = useState<{ voices: Voice[]; rendered: boolean } | null>(null)
+  const [testing, setTesting] = useState(false)
+  useEffect(() => { void radioVoices().then(setVoices) }, [])
+  const best = voices?.voices[0]
+  const test = async () => {
+    setTesting(true)
+    try {
+      await speak({ urgency: 'firm', text: "Radio check. | Okay, | 5 k to the foot of the climb. | It's 7.2 k at 7 percent. | Stay on the wheel, | save it for there." })
+    } finally {
+      setTesting(false)
+    }
+  }
+  return (
+    <section className="settings-section">
+      <h2>Race radio</h2>
+      <label className="erg-toggle">
+        <input type="checkbox" checked={s.raceRadio} onChange={(e) => s.update({ raceRadio: e.target.checked })} />
+        <span>
+          <b>Team director on the radio</b>
+          <small>
+            Calls out climbs, crosswinds, the gap to your pace partner, your power against the target, when to eat and
+            the final kilometres. Speech is made on this computer; nothing is sent anywhere. This is the default for
+            every ride; press R during a ride (or use Ride controls) to mute or unmute it for that ride.
+          </small>
+        </span>
+      </label>
+      {s.raceRadio && voices && (
+        <>
+          <label className="field">
+            <span>Voice</span>
+            <select value={s.radioVoice} onChange={(e) => s.update({ radioVoice: e.target.value })}>
+              <option value="">Most natural installed{best ? ` (${best.name})` : ''}</option>
+              {voices.voices.map((v) => <option key={v.name} value={v.name}>{v.name} · {v.lang}</option>)}
+            </select>
+            {voiceIsBasic(best) && (
+              <small className="muted">
+                For a much more natural voice, install a Premium or Enhanced English voice: on a Mac, System Settings ›
+                Accessibility › Spoken Content › System voice › Manage Voices (for example Jamie, Serena or Zoe, Premium).
+                Then restart Spinroad.
+              </small>
+            )}
+            {!voices.rendered && <small className="muted">The earpiece effect needs the desktop app on macOS; here the voice plays without it.</small>}
+          </label>
+          <div className="settings-actions">
+            <button className="secondary-button" disabled={testing} onClick={() => void test()}>{testing ? 'Playing…' : 'Test radio'}</button>
+          </div>
+        </>
+      )}
+    </section>
   )
 }
 

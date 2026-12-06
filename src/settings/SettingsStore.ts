@@ -15,10 +15,12 @@ export interface Settings {
   maxHrBpm: number // for heart-rate zones; 0 = not set
   liveWorld: boolean // the ride's sky follows the real time of day and weather (and wind) at the route
   firstRunDone: boolean // the welcome flow has been completed or skipped
+  raceRadio: boolean // a team director's announcements during rides
+  radioVoice: string // speech voice for the race radio; '' = the most natural one installed
 }
 
 const DEFAULTS: Settings = {
-  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false,
+  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false, raceRadio: true, radioVoice: '',
 }
 const LOCAL_KEY = 'spinroad.settings'
 
