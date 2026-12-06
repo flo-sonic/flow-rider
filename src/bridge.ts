@@ -35,6 +35,10 @@ export interface Bridge {
   stravaKnownSegments(bounds: [number, number, number, number], ids: number[]): Promise<{ candidates: SegmentCandidate[]; records: StravaSegmentRecords[] }>
   stravaSegmentRecords(ids: number[]): Promise<StravaSegmentRecords[]>
   openStravaActivity(activityId: string): Promise<void>
+  /** Installed speech voices (macOS); empty where speech can't be rendered to audio. */
+  ttsVoices(): Promise<{ name: string; lang: string }[]>
+  /** `text` spoken by `voice` (empty: the system voice) at `rate` words per minute, as WAV bytes; null where unsupported. */
+  ttsRender(text: string, voice: string, rate: number): Promise<Uint8Array | null>
 }
 
 /** Error text from a failed bridge call, without Electron's "Error invoking remote method" prefix. */

@@ -122,6 +122,42 @@ ipcMain.handle('cache:write', async (_e, key, text) => {
   await fs.writeFile(cachePath(key), text)
 })
 
+// Race radio voice: macOS renders speech to a WAV with `say`, so the renderer can play it
+// through its earpiece effect. Other platforms return nothing and the renderer falls back to
+// the browser's speech engine.
+const { execFile } = require('node:child_process')
+const os = require('node:os')
+
+const runSay = (args) =>
+  new Promise((resolve, reject) =>
+    execFile('say', args, { timeout: 20_000, maxBuffer: 1 << 20 }, (err, out) => (err ? reject(err) : resolve(out))))
+
+ipcMain.handle('tts:voices', async () => {
+  if (process.platform !== 'darwin') return []
+  const out = await runSay(['-v', '?'])
+  return out.split('\n').flatMap((line) => {
+    const m = /^(.*?)\s+([a-z]{2,3}_[A-Za-z0-9]+)\s+#/.exec(line)
+    return m ? [{ name: m[1].trim(), lang: m[2] }] : []
+  })
+})
+
+ipcMain.handle('tts:render', async (_e, text, voice, rate) => {
+  if (process.platform !== 'darwin' || typeof text !== 'string' || text.length > 2000) return null
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'spinroad-tts-'))
+  try {
+    const input = path.join(dir, 'line.txt')
+    const output = path.join(dir, 'line.wav')
+    await fs.writeFile(input, text)
+    const wpm = Math.round(Math.max(100, Math.min(320, Number(rate) || 185)))
+    const args = ['-r', String(wpm), '-f', input, '-o', output, '--file-format=WAVE', '--data-format=LEI16@24000']
+    if (typeof voice === 'string' && voice) args.unshift('-v', voice)
+    await runSay(args)
+    return new Uint8Array(await fs.readFile(output))
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
 // Ride history: userData/rides.json (see rides.mjs). The renderer owns the list logic.
 const ridesApi = import('./rides.mjs')
 const ridesPath = () => path.join(app.getPath('userData'), 'rides.json')

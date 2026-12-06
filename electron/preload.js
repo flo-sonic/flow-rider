@@ -26,4 +26,6 @@ contextBridge.exposeInMainWorld('bridge', {
   stravaKnownSegments: (bounds, ids) => ipcRenderer.invoke('strava:known-segments', bounds, ids),
   stravaSegmentRecords: (ids) => ipcRenderer.invoke('strava:segment-records', ids),
   openStravaActivity: (activityId) => ipcRenderer.invoke('strava:open-activity', activityId),
+  ttsVoices: () => ipcRenderer.invoke('tts:voices'),
+  ttsRender: (text, voice, rate) => ipcRenderer.invoke('tts:render', text, voice, rate),
 })
