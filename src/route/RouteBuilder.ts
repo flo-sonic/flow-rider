@@ -1,4 +1,5 @@
 import { computeGradient } from '../physics/GradientModel'
+import { climbedAt } from './climbing'
 
 export interface Waypoint { lat: number; lon: number; elevationM?: number }
 
@@ -20,12 +21,12 @@ export function haversineM(a: { lat: number; lon: number }, b: { lat: number; lo
   return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h))
 }
 
-/** 5-point centred moving average (window shrinks at the ends). */
-export function smoothElevation(elevations: number[]): number[] {
+/** Centred moving average over `radius` points each side (window shrinks at the ends). */
+export function smoothElevation(elevations: number[], radius = 2): number[] {
   return elevations.map((_, i) => {
     let sum = 0
     let n = 0
-    for (let j = Math.max(0, i - 2); j <= Math.min(elevations.length - 1, i + 2); j++) {
+    for (let j = Math.max(0, i - radius); j <= Math.min(elevations.length - 1, i + radius); j++) {
       sum += elevations[j]
       n++
     }
@@ -33,7 +34,8 @@ export function smoothElevation(elevations: number[]): number[] {
   })
 }
 
-export function buildRoute(waypoints: Waypoint[]): RoutePoint[] {
+/** `smoothRadius`: points each side averaged for elevation (see smoothElevation). */
+export function buildRoute(waypoints: Waypoint[], smoothRadius = 2): RoutePoint[] {
   if (waypoints.length < 2) throw new Error('A route needs at least two waypoints')
 
   // 1. cumulative distance
@@ -41,7 +43,7 @@ export function buildRoute(waypoints: Waypoint[]): RoutePoint[] {
   for (let i = 1; i < waypoints.length; i++) dist.push(dist[i - 1] + haversineM(waypoints[i - 1], waypoints[i]))
 
   // 2. smoothed elevation (SRTM noise)
-  const elev = smoothElevation(waypoints.map((w) => w.elevationM ?? 0))
+  const elev = smoothElevation(waypoints.map((w) => w.elevationM ?? 0), smoothRadius)
 
   // 4. equirectangular projection anchored at the route midpoint
   const mid = waypoints[Math.floor(waypoints.length / 2)]
@@ -124,21 +126,21 @@ export function sampleRoute(points: RoutePoint[], distanceM: number): RouteSampl
   }
 }
 
-/** Elevation gained from the start up to each point. */
+/** Elevation gained from the start up to each point (counted as in climbing.ts). */
 export function cumulativeGain(points: RoutePoint[]): number[] {
-  const out = [0]
-  for (let i = 1; i < points.length; i++) out.push(out[i - 1] + Math.max(0, points[i].elevationM - points[i - 1].elevationM))
-  return out
+  return climbedAt(points.map((p) => p.elevationM))
 }
 
 /** Elevation gained from the start up to `distanceM` (`cumGain` from cumulativeGain). */
 export function gainAt(points: RoutePoint[], cumGain: number[], distanceM: number): number {
   const s = sampleRoute(points, distanceM)
-  return cumGain[s.index] + Math.max(0, s.elevationM - points[s.index].elevationM)
+  const a = points[s.index]
+  const b = points[s.index + 1]
+  const span = b.distanceFromStartM - a.distanceFromStartM
+  const f = span > 0 ? Math.max(0, Math.min(1, (distanceM - a.distanceFromStartM) / span)) : 0
+  return cumGain[s.index] + (cumGain[s.index + 1] - cumGain[s.index]) * f
 }
 
 export function routeStats(points: RoutePoint[]): { distanceM: number; elevationGainM: number } {
-  let gain = 0
-  for (let i = 1; i < points.length; i++) gain += Math.max(0, points[i].elevationM - points[i - 1].elevationM)
-  return { distanceM: points[points.length - 1].distanceFromStartM, elevationGainM: gain }
+  return { distanceM: points[points.length - 1].distanceFromStartM, elevationGainM: cumulativeGain(points)[points.length - 1] }
 }

@@ -1,4 +1,5 @@
 import type { RideSample } from './MetricsBuffer'
+import { climbedAt } from '../route/climbing'
 
 export const POWER_CURVE_DURATIONS = [1, 5, 10, 30, 60, 300, 1200]
 
@@ -64,8 +65,7 @@ export function summarize(samples: RideSample[]): RideSummary {
   const hr = samples.map((s) => s.heartRate).filter((h) => h > 0)
   const cad = samples.map((s) => s.cadence).filter((c) => c > 0)
   const speed = samples.map((s) => s.speedKmh)
-  let gain = 0
-  for (let i = 1; i < samples.length; i++) gain += Math.max(0, samples[i].elevationM - samples[i - 1].elevationM)
+  const gain = climbedAt(samples.map((s) => s.elevationM)).at(-1) ?? 0
   const last = samples[samples.length - 1]
   return {
     movingTimeS: samples.length,

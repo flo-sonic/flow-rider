@@ -15,8 +15,12 @@ interface Saved { id: string; name: string; subtitle: string; waypoints: Waypoin
 
 const KEY = 'spinroad.routes'
 
+// Imported routes are often recorded rides, whose heights wobble from point to point; averaging
+// over ±5 points (about ±50 m at the 10 m import spacing) keeps that noise out of the gradient.
+const SMOOTH_RADIUS = 5
+
 const toRoute = (s: Saved): ImportedRoute => {
-  const points = buildRoute(s.waypoints)
+  const points = buildRoute(s.waypoints, SMOOTH_RADIUS)
   return { id: s.id, name: s.name, subtitle: s.subtitle, points, ...routeStats(points) }
 }
 
@@ -45,6 +49,8 @@ interface ImportedRoutesState {
   /** Adds (or replaces, same id) a route from evenly spaced waypoints with elevation. Returns whether it was saved to disk. */
   add: (s: Saved) => { route: ImportedRoute; persisted: boolean }
   remove: (id: string) => void
+  /** Gives a route a new name (blank names are ignored). */
+  rename: (id: string, name: string) => void
 }
 
 export const ImportedRoutes = create<ImportedRoutesState>((set, get) => {
@@ -69,6 +75,13 @@ export const ImportedRoutes = create<ImportedRoutesState>((set, get) => {
     remove: (id) => {
       const list = get().saved.filter((x) => x.id !== id)
       set({ saved: list, routes: get().routes.filter((r) => r.id !== id) })
+      write(list)
+    },
+    rename: (id, name) => {
+      const trimmed = name.trim()
+      if (!trimmed) return
+      const list = get().saved.map((x) => (x.id === id ? { ...x, name: trimmed } : x))
+      set({ saved: list, routes: get().routes.map((r) => (r.id === id ? { ...r, name: trimmed } : r)) })
       write(list)
     },
   }

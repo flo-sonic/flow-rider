@@ -32,7 +32,7 @@ describe('ride summary', () => {
     expect(s.avgHeartRate).toBe(140)
     expect(s.avgCadence).toBe(90)
     expect(s.distanceM).toBe(24)
-    expect(s.elevationGainM).toBe(1 + 4) // +1, -2, +4
+    expect(s.elevationGainM).toBe(4) // +1 (under the climbing threshold), -2, +4 from the low point
   })
 
   it('estimates calories from the work done (about 1 kcal per kJ)', () => {

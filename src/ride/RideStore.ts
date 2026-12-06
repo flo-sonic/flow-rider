@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { startClimb, stepClimb, type Climb } from '../route/climbing'
 
 // waiting: started, but the rider hasn't pedalled yet; autopaused: stopped riding (see autoPause.ts)
 export type RideStatus = 'idle' | 'waiting' | 'riding' | 'paused' | 'autopaused' | 'finished'
@@ -36,6 +37,8 @@ export interface RideState {
 
 // Recent per-tick power for the 3 s average (kept outside the store: changes every frame).
 let recent: { t: number; p: number }[] = []
+// Climbing so far, counted as in climbing.ts (also outside the store).
+let climb: Climb | null = null
 
 const initial = {
   status: 'idle' as RideStatus,
@@ -61,7 +64,7 @@ export const RideStore = create<RideState>((set, get) => ({
     const elapsedS = prev.elapsedS + s.dtS
     recent.push({ t: elapsedS, p: s.power })
     while (recent.length && recent[0].t < elapsedS - 3) recent.shift()
-    const gain = prev.elapsedS > 0 ? Math.max(0, s.elevationM - prev.elevationM) : 0
+    climb = climb ? stepClimb(climb, s.elevationM) : startClimb(s.elevationM)
     set({
       elapsedS,
       distanceM: s.distanceM,
@@ -72,7 +75,7 @@ export const RideStore = create<RideState>((set, get) => ({
       heartRate: s.heartRate,
       gradient: s.gradient,
       elevationM: s.elevationM,
-      elevationGainM: prev.elevationGainM + gain,
+      elevationGainM: climb.gainM,
       powerSum: prev.powerSum + s.power * s.dtS,
       maxPower: Math.max(prev.maxPower, s.power),
     })
@@ -80,6 +83,7 @@ export const RideStore = create<RideState>((set, get) => ({
   setStatus: (status) => set(status === 'riding' && !get().startedAtMs ? { status, startedAtMs: Date.now() } : { status }),
   reset: () => {
     recent = []
+    climb = null
     set(initial)
   },
 }))
