@@ -6,7 +6,7 @@ import { HistoryStore } from '../ride/HistoryStore'
 import { saveFitFile } from '../ride/export'
 import { metricsBuffer } from '../ride/MetricsBuffer'
 import { buildGhostTrace } from '../ride/ghost'
-import { rideId, toRecord } from '../ride/history'
+import { MIN_HISTORY_DISTANCE_M, isHistoryRide, rideId, toRecord } from '../ride/history'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { summarize } from '../ride/summary'
 import { RouteStore } from '../route/RouteStore'
@@ -50,6 +50,7 @@ export default function SummaryScreen() {
   const isDemo = DeviceStore((st) => st.sourceMode) === 'mock'
 
   const hasData = metricsBuffer.length > 0
+  const kept = !isDemo && isHistoryRide(metricsBuffer.samples) // saved to the history
 
   // Add the ride to the history (real rides only, not demo mode). Saving the same ride again
   // when this screen remounts replaces its record instead of adding a second one.
@@ -79,6 +80,7 @@ export default function SummaryScreen() {
         <p className="muted">
           {training ? `${training.name} on ${routeName}` : routeName}
           {isDemo && hasData ? ' · Demo ride, not saved to your history' : ''}
+          {!isDemo && hasData && !kept ? ` · Shorter than ${MIN_HISTORY_DISTANCE_M} m, a test ride: not saved to your history` : ''}
         </p>
 
         <div className="stat-grid">
@@ -141,7 +143,7 @@ export default function SummaryScreen() {
 
         <div className="summary-actions">
           <button className="primary-button big" onClick={() => navigate('/')}>Done</button>
-          {hasData && !isDemo && <Link className="secondary-button big" to="/history">View in history</Link>}
+          {kept && <Link className="secondary-button big" to="/history">View in history</Link>}
         </div>
         {!hasData && <p className="muted">The ride ended before you started pedalling, so there is nothing to show.</p>}
       </main>

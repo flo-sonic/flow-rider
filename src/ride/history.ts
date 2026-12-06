@@ -21,15 +21,21 @@ export interface RideRecord {
 /** A ramp test's outcome: FTP is 75 % of the best minute. */
 export interface FtpTestResult { bestMinuteW: number; ftpW: number }
 
+/** Shorter rides are tests (pairing, a quick spin), not kept in the history. */
+export const MIN_HISTORY_DISTANCE_M = 100
+
+/** Whether a ride is long enough to be kept in the history. */
+export const isHistoryRide = (samples: RideSample[]) => (samples.at(-1)?.distanceM ?? 0) >= MIN_HISTORY_DISTANCE_M
+
 export const rideId = (samples: RideSample[]): string | null => (samples.length ? String(samples[0].timestampS) : null)
 
-/** The record for a finished ride, or null when it has no data. */
+/** The record for a finished ride, or null when it has no data or is a short test ride. */
 export function toRecord(
   samples: RideSample[], routeName: string, training?: TrainingResult, ftpTest?: FtpTestResult, ghost?: GhostTrace | null,
   ftpW?: number,
 ): RideRecord | null {
   const id = rideId(samples)
-  if (!id) return null
+  if (!id || !isHistoryRide(samples)) return null
   const record: RideRecord = { id, startedAt: samples[0].timestampS, routeName, summary: summarize(samples) }
   if (training) record.training = training
   if (ftpTest) record.ftpTest = ftpTest

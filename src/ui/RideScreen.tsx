@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { bridge } from '../bridge'
+import { MIN_HISTORY_DISTANCE_M } from '../ride/history'
 import { metricsBuffer } from '../ride/MetricsBuffer'
 import { RadioStore, setRadioOn, startRaceRadio } from '../radio/RaceRadio'
 import { RideEngine } from '../ride/RideEngine'
@@ -43,6 +44,7 @@ function Ride() {
   const [panelOpen, setPanelOpen] = useState(false)
   const controlsVisible = useMouseActivity(3000)
   const isDemo = DeviceStore((s) => s.sourceMode) === 'mock'
+  const shortRide = RideStore((s) => s.distanceM < MIN_HISTORY_DISTANCE_M)
   const workout = WorkoutStore((s) => s.workout)
   const training = workout !== null
   const intensity = WorkoutStore((s) => s.intensity)
@@ -211,7 +213,9 @@ function Ride() {
         <div className="overlay-center">
           <div className="overlay-card">
             <h2>End ride?</h2>
-            <p>{isDemo ? "Demo rides aren't saved to your history." : 'The ride is saved to your history. You can upload it to Strava next.'}</p>
+            <p>{isDemo ? "Demo rides aren't saved to your history."
+              : shortRide ? `Rides shorter than ${MIN_HISTORY_DISTANCE_M} m are test rides and aren't saved to your history.`
+              : 'The ride is saved to your history. You can upload it to Strava next.'}</p>
             <div className="modal-actions">
               <button className="ghost-button" onClick={() => setConfirmEnd(false)}>Keep riding (Esc)</button>
               <button className="primary-button" onClick={endRide}>End ride (Enter)</button>

@@ -509,3 +509,11 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .weekly-goal-empty p { margin: 0; font-size: var(--text-sm); }
 .weekly-goal-form { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .weekly-goal-form input { width: 110px; font-family: var(--font-mono); }
+
+/* Ride HUD: time in each power zone */
+.zone-bar { display: flex; height: 16px; margin: var(--space-1) 0 var(--space-1\.5); border-radius: var(--radius-full); background: var(--bg-base); overflow: hidden; }
+.zone-bar .seg { height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: var(--text-2xs); font-weight: var(--weight-semibold); color: var(--bg-base); opacity: 0.6; transition: width 0.6s var(--ease-default); }
+.zone-bar .seg.current { opacity: 1; }
+.zone-bar .seg.z1 { background: var(--z1); } .zone-bar .seg.z2 { background: var(--z2); } .zone-bar .seg.z3 { background: var(--z3); }
+.zone-bar .seg.z4 { background: var(--z4); } .zone-bar .seg.z5 { background: var(--z5); } .zone-bar .seg.z6 { background: var(--z6); }
+.zone-bar .seg.z7 { background: var(--z7); }

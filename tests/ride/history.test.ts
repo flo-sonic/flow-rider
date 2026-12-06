@@ -47,6 +47,11 @@ describe('ride history records', () => {
     expect(toRecord([], 'x')).toBeNull()
   })
 
+  it('skips a test ride shorter than 100 m', () => {
+    expect(toRecord(samples(1000, 12), 'x')).toBeNull() // 88 m
+    expect(toRecord(samples(1000, 14), 'x')).not.toBeNull() // 104 m
+  })
+
   it('keeps one copy per ride, newest first, and keeps the Strava link on re-save', () => {
     let rides: RideRecord[] = []
     rides = upsertRide(rides, rec(1000))
