@@ -52,8 +52,12 @@ If `npm run dev` reports that Electron failed to install, run `node node_modules
    base), shows the target power at each point on the HUD, and a ghost rides the plan.
 3. **Ride**: the clock starts with your first pedal stroke and pauses itself when you stop.
    Move the mouse for on-screen controls, or use `Space` pause · `Esc` end · `F` fullscreen ·
-   `D` debug overlay (raw readings, physics, commanded grade, fps). The HUD shows W/kg and, with
-   a max heart rate set in Settings, your heart-rate zone.
+   `D` debug overlay (raw readings, physics, commanded grade, fps). The HUD shows W/kg, your
+   power zone (from FTP), the ride's average power, calories (estimated from your work, ~1 kcal
+   per kJ), the share of the route's distance and climbing done and, with a max heart rate set
+   in Settings, your heart-rate zone. In a training, a 5 s countdown runs into and out of every
+   effort, and each finished effort's average power is shown (as bars once there are several;
+   the summary and History chart them too). The Mac's display stays awake during a ride.
 4. **Summary**: totals, NP, power curve and time in heart-rate zones. Upload to Strava (title
    and description editable) or save the FIT file; nothing uploads on its own. Real rides are
    saved to **History**. **Create video** renders a 30 s portrait (1080×1920) flyover of the

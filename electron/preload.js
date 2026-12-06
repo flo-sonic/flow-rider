@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('bridge', {
   saveFit: (bytes, defaultName) => ipcRenderer.invoke('fit:save', bytes, defaultName),
   saveVideo: (bytes, defaultName) => ipcRenderer.invoke('video:save', bytes, defaultName),
   revealFile: (filePath) => ipcRenderer.invoke('file:reveal', filePath),
+  keepAwake: (on) => ipcRenderer.invoke('power:keep-awake', on),
   loadSettings: () => ipcRenderer.invoke('settings:load'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
   loadRides: () => ipcRenderer.invoke('rides:load'),

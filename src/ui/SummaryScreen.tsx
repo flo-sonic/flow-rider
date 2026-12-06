@@ -90,6 +90,7 @@ export default function SummaryScreen() {
           <Stat label="Normalized power" value={String(s.normalizedPower)} unit="W" />
           <Stat label="Heart rate" value={s.avgHeartRate ? String(s.avgHeartRate) : '--'} unit="bpm" sub={s.maxHeartRate ? `max ${s.maxHeartRate}` : 'no sensor'} />
           <Stat label="Cadence" value={s.avgCadence ? String(s.avgCadence) : '--'} unit="rpm" sub={s.maxCadence ? `max ${s.maxCadence}` : undefined} />
+          <Stat label="Calories" value={String(s.calories ?? 0)} unit="kcal" sub="estimated from your power" />
         </div>
 
         {rampTest && <FtpResult bestMinuteW={rampTest.bestMinuteW} ftpW={rampTest.ftpW} isDemo={isDemo} />}

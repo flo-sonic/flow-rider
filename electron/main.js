@@ -1,6 +1,6 @@
 // Electron main process: window, Web Bluetooth device selection, FIT save, settings, ride history + cache I/O,
 // Strava connection and upload.
-const { app, BrowserWindow, ipcMain, dialog, session, shell, safeStorage } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, session, shell, safeStorage, powerSaveBlocker } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs/promises')
 const http = require('node:http')
@@ -87,6 +87,16 @@ ipcMain.handle('video:save', async (_e, bytes, defaultName) => {
   if (canceled || !filePath) return null
   await fs.writeFile(filePath, Buffer.from(bytes))
   return filePath
+})
+
+// During a ride: no display sleep or screen saver (the rider isn't touching the Mac).
+let keepAwakeId = null
+ipcMain.handle('power:keep-awake', (_e, on) => {
+  if (on && keepAwakeId === null) keepAwakeId = powerSaveBlocker.start('prevent-display-sleep')
+  if (!on && keepAwakeId !== null) {
+    powerSaveBlocker.stop(keepAwakeId)
+    keepAwakeId = null
+  }
 })
 
 ipcMain.handle('file:reveal', (_e, filePath) => shell.showItemInFolder(filePath))

@@ -3,6 +3,8 @@ import { interpolateMissing } from '../../src/route/ElevationSource'
 import { parseOverpass } from '../../src/route/OSMFetcher'
 import {
   buildRoute,
+  cumulativeGain,
+  gainAt,
   haversineM,
   resampleWaypoints,
   sampleRoute,
@@ -125,5 +127,19 @@ describe('Elevation fallback', () => {
   })
   it('falls back to flat 0 m', () => {
     expect(interpolateMissing([{ lat: 0, lon: 0 }]).map((w) => w.elevationM)).toEqual([0])
+  })
+})
+
+describe('climbing done along the route', () => {
+  const pts = (elevations: number[]) =>
+    elevations.map((elevationM, i) => ({ distanceFromStartM: i * 100, elevationM, gradientPercent: 0, lat: 0, lon: 0, x: 0, z: 0 }))
+
+  it('counts only the rises, up to each point and in between', () => {
+    const points = pts([100, 110, 105, 125])
+    const cum = cumulativeGain(points)
+    expect(cum).toEqual([0, 10, 10, 30])
+    expect(gainAt(points, cum, 50)).toBeCloseTo(5) // halfway up the first rise
+    expect(gainAt(points, cum, 150)).toBeCloseTo(10) // descending gains nothing
+    expect(gainAt(points, cum, 300)).toBeCloseTo(30)
   })
 })

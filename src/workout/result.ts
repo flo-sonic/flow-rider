@@ -70,6 +70,9 @@ export function trainingResult(
   }
 }
 
+/** The effort a work step belongs to, as trainingResult groups them ("Set 1 · 3 of 10" → "Set 1"). */
+export const effortKey = (label: string) => label.split(' · ')[0]
+
 /** How many efforts the full training has (as trainingResult groups them). */
 export const effortCount = (w: Workout) =>
   new Set(w.steps.filter((s) => s.kind === 'work').map((s) => s.label.split(' · ')[0])).size
