@@ -152,15 +152,14 @@ function MiniProfile() {
   const segments = SegmentTimer((s) => s.segments)
   const [at, setAt] = useState(() => RouteStore.getState().currentDistanceM)
   useEffect(() => {
-    const id = setInterval(() => setAt(RouteStore.getState().currentDistanceM), 5000)
+    const id = setInterval(() => setAt(RouteStore.getState().currentDistanceM), 1000)
     return () => clearInterval(id)
   }, [])
   if (points.length < 2) return null
-  const end = points[points.length - 1].distanceFromStartM
-  const from = Math.max(0, Math.min(at - 300, end - 10_000))
+  // The whole route (lap), so the marker's position is the share of the distance done.
   return (
     <div className="hud-profile">
-      <ElevationProfile points={points} fromM={from} toM={from + 10_000} markerM={at} segments={segments} width={520} height={70} />
+      <ElevationProfile points={points} markerM={at} segments={segments} width={520} height={70} />
     </div>
   )
 }

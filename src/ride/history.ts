@@ -4,6 +4,7 @@ import type { TrainingResult } from '../workout/result'
 import { isGhostTrace, type GhostTrace } from './ghost'
 import type { RideSample } from './MetricsBuffer'
 import { summarize, type RideSummary } from './summary'
+import { isZoneSplit, zoneSplit, type ZoneSplit } from './weeklyGoal'
 
 export interface RideRecord {
   id: string // first sample's timestamp: saving the same ride again replaces it
@@ -13,6 +14,7 @@ export interface RideRecord {
   training?: TrainingResult // set when the ride followed a training
   ftpTest?: FtpTestResult // set when the ride was a ramp FTP test with a result
   ghost?: GhostTrace // progress over time, so a later ride on the same route can race it
+  zones?: ZoneSplit // time, distance and climbing per power zone (absent in rides saved before it was added)
   stravaActivityId?: string
 }
 
@@ -24,6 +26,7 @@ export const rideId = (samples: RideSample[]): string | null => (samples.length 
 /** The record for a finished ride, or null when it has no data. */
 export function toRecord(
   samples: RideSample[], routeName: string, training?: TrainingResult, ftpTest?: FtpTestResult, ghost?: GhostTrace | null,
+  ftpW?: number,
 ): RideRecord | null {
   const id = rideId(samples)
   if (!id) return null
@@ -31,6 +34,7 @@ export function toRecord(
   if (training) record.training = training
   if (ftpTest) record.ftpTest = ftpTest
   if (ghost) record.ghost = ghost
+  if (ftpW) record.zones = zoneSplit(samples, ftpW)
   return record
 }
 
@@ -77,6 +81,7 @@ export function parseRides(raw: unknown): RideRecord[] {
     const f = out.ftpTest
     if (f !== undefined && !(typeof f?.ftpW === 'number' && f.ftpW > 0 && typeof f.bestMinuteW === 'number')) delete out.ftpTest
     if (out.ghost !== undefined && !isGhostTrace(out.ghost)) delete out.ghost
+    if (out.zones !== undefined && !isZoneSplit(out.zones)) delete out.zones
     return out
   }
   return newestFirst(raw.filter(ok).map(clean))

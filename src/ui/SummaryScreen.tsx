@@ -58,7 +58,7 @@ export default function SummaryScreen() {
     const route = RouteStore.getState()
     const lapM = route.points.length ? route.points[route.points.length - 1].distanceFromStartM : 0
     const ghost = buildGhostTrace(metricsBuffer.samples, lapM)
-    const record = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost)
+    const record = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost, SettingsStore.getState().ftpW)
     if (record) {
       HistoryStore.getState().save(record).catch((e) => toast(`Could not save the ride to your history: ${bridgeError(e)}`, 'error'))
     }

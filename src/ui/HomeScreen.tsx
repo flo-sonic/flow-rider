@@ -27,6 +27,7 @@ import AppHeader from './AppHeader'
 import { DEVICE_LABEL, openDevices, statusText } from './DeviceDrawer'
 import ElevationProfile from './ElevationProfile'
 import RouteSegments from './RouteSegments'
+import WeeklyGoalCard from './WeeklyGoal'
 import WorkoutChart from './WorkoutChart'
 import { toast } from './toast'
 
@@ -63,6 +64,7 @@ export default function HomeScreen() {
     <div className="screen home">
       <AppHeader />
       <main className="home-main">
+        <WeeklyGoalCard />
         <section className="home-section" aria-labelledby="free-ride-title">
           <div className="route-heading">
             <div>
