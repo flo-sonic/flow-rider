@@ -14,6 +14,7 @@ import {
 } from '../settings/SettingsStore'
 import { metricsBuffer } from '../ride/MetricsBuffer'
 import { caloriesFromWork } from '../ride/summary'
+import { zoneSplit } from '../ride/weeklyGoal'
 import { hrZone } from '../ride/zones'
 import { WorkoutStore } from '../workout/WorkoutStore'
 import { effortFit, effortKey, trainingResult } from '../workout/result'
@@ -89,6 +90,7 @@ function PowerPanel() {
           {pz ? `Z${pz} ${POWER_ZONE_NAMES[pz - 1]}` : '--'}
         </b>
       </div>
+      <ZoneTimeBar current={pz} />
       <div className="hud-row"><span className="hud-label">3s avg</span><b>{power3s} W</b></div>
       <div className="hud-row"><span className="hud-label">Ride avg</span><b>{avgPower} W</b></div>
       <div className="hud-row"><span className="hud-label">W/kg</span><b>{(power3s / massKg).toFixed(1)}</b></div>
@@ -102,6 +104,32 @@ function PowerPanel() {
       </div>
       <div className="hud-row"><span className="hud-label">Calories</span><b>{kcal} kcal</b></div>
       {interactive && <div className="hud-hint">↑ / ↓ power · Shift ×5</div>}
+    </div>
+  )
+}
+
+const ZONE_LABEL_MIN_SHARE = 0.18 // narrower segments are too small for their "Z3"
+
+/**
+ * Time in each power zone so far, as one bar: each zone's segment grows with the seconds ridden
+ * in it, so the bar re-balances as the ride goes on. Recomputed from the per-second log once a second.
+ */
+function ZoneTimeBar({ current }: { current: number | null }) {
+  const ftpW = SettingsStore((s) => s.ftpW)
+  const logged = RideStore((s) => Math.floor(s.elapsedS))
+  const timeS = useMemo(() => zoneSplit(metricsBuffer.samples, ftpW).timeS, [ftpW, logged])
+  const total = timeS.reduce((a, b) => a + b, 0)
+  if (!total) return null
+  return (
+    <div className="zone-bar" role="img" aria-label="Time in each power zone">
+      {timeS.map((s, i) => s > 0 && (
+        <span
+          key={i} className={`seg z${i + 1} ${current === i + 1 ? 'current' : ''}`} style={{ width: `${(s / total) * 100}%` }}
+          title={`Z${i + 1} ${POWER_ZONE_NAMES[i]}: ${fmtDuration(s)} (${Math.round((s / total) * 100)} %)`}
+        >
+          {s / total >= ZONE_LABEL_MIN_SHARE ? `Z${i + 1}` : ''}
+        </span>
+      ))}
     </div>
   )
 }
