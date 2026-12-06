@@ -16,6 +16,8 @@ export interface Bridge {
   /** Runs `window.__spinroadGesture()` as if the user had clicked (background device scans). */
   bleUserGesture(): Promise<void>
   saveFit(bytes: Uint8Array, defaultName: string): Promise<string | null>
+  saveVideo(bytes: Uint8Array, defaultName: string): Promise<string | null>
+  revealFile(filePath: string): Promise<void>
   loadSettings(): Promise<unknown>
   saveSettings(settings: unknown): Promise<void>
   loadRides(): Promise<unknown>

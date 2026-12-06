@@ -46,12 +46,25 @@ const FAR = 5000
 const BASE_FOG = 0.0021
 const FOG_WITH_SKYLINE = 0.65 // with real mountains behind, the near haze can thin out
 const HAZE_PER_FOG = 0.006 // far haze per metre, per unit of the near fog's density
+// Flyover video: a drone behind and above the rider, facing along where the road heads over
+// the next few hundred metres rather than every bend, so it glides through hairpins.
+const DRONE_BACK = 55
+const DRONE_UP = 42
+const DRONE_LOOK_AHEAD = 20
+const DRONE_SPAN = 150 // the drone faces from 150 m behind the rider to 150 m ahead
+const DRONE_CLEARANCE = 8 // stays at least this far above the ground under it
+const DRONE_TAU_S = 0.7
 
 export interface WorldFrame {
   distanceM: number
   speedMs: number
   cadence: number
   ghostDistanceM?: number | null // position on the route (within the lap); null/undefined: no ghost
+}
+
+/** `size`: render at this fixed size (the flyover video) instead of filling the canvas's parent. */
+export interface WorldSceneOptions {
+  size?: { width: number; height: number }
 }
 
 /**
@@ -79,7 +92,7 @@ export class WorldScene {
   private road: THREE.Group | null = null
   private roadside: THREE.Group | null = null
   private ground: GroundDetail | null = null
-  private resizeObserver: ResizeObserver
+  private resizeObserver: ResizeObserver | null = null
   private frameTimes: number[] = []
   private ambient = new THREE.AmbientLight(0xffffff, 0.2)
   private hemi = new THREE.HemisphereLight(0xcfe3ff, 0x4a5a32, 1.1)
@@ -95,9 +108,9 @@ export class WorldScene {
   private ghost: RiderAvatar | null = null
   private ghostLastM: number | null = null
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly options: WorldSceneOptions = {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.renderer.setPixelRatio(options.size ? 1 : Math.min(window.devicePixelRatio, 2))
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.shadowMap.enabled = true
@@ -123,8 +136,10 @@ export class WorldScene {
     for (const light of [this.ambient, this.hemi, sun]) light.layers.enable(SKY_LAYER)
     this.scene.add(sun, this.sky, this.world, this.rider.group, this.precipitation.group)
 
-    this.resizeObserver = new ResizeObserver(() => this.resize())
-    this.resizeObserver.observe(canvas.parentElement ?? canvas)
+    if (!options.size) {
+      this.resizeObserver = new ResizeObserver(() => this.resize())
+      this.resizeObserver.observe(canvas.parentElement ?? canvas)
+    }
     this.resize()
   }
 
@@ -185,7 +200,11 @@ export class WorldScene {
     return ((b.x - a.x) * f.z - (b.z - a.z) * f.x) / (2 * h)
   }
 
-  tick(dtMs: number, frame: WorldFrame) {
+  /**
+   * `flyover`: the drone camera of the flyover video, and every frame complete (all the terrain
+   * in range built before drawing) however long that takes, instead of a few ms per frame.
+   */
+  tick(dtMs: number, frame: WorldFrame, mode: 'live' | 'flyover' = 'live') {
     this.frameTimes.push(performance.now())
     while (this.frameTimes.length > 60) this.frameTimes.shift()
     if (!this.points.length) return
@@ -205,29 +224,33 @@ export class WorldScene {
     this.lean += (targetLean - this.lean) * (1 - Math.exp(-dt / LEAN_TAU_S))
     this.rider.update(dt, frame.speedMs, frame.cadence, sampleRoute(this.points, d).gradientPercent, this.lean)
 
-    // Chase camera: behind the rider on the road, its offset eased so it swings round corners
-    // instead of snapping, and banking a little with the rider.
-    const wantOffset = this.lanePoint(d - CAMERA_BACK, CAMERA_UP).sub(riderPos)
-    const wantTarget = this.lanePoint(d + LOOK_AHEAD, 0.9).sub(riderPos)
-    if (!this.camReady || this.camOffset.distanceTo(wantOffset) > 10) {
-      this.camOffset.copy(wantOffset)
-      this.camTarget.copy(wantTarget)
-      this.camReady = true
+    if (mode === 'flyover') {
+      this.droneCamera(d, riderPos, dt)
     } else {
-      const k = 1 - Math.exp(-dt / CAMERA_TAU_S)
-      this.camOffset.lerp(wantOffset, k)
-      this.camTarget.lerp(wantTarget, k)
+      // Chase camera: behind the rider on the road, its offset eased so it swings round corners
+      // instead of snapping, and banking a little with the rider.
+      const wantOffset = this.lanePoint(d - CAMERA_BACK, CAMERA_UP).sub(riderPos)
+      const wantTarget = this.lanePoint(d + LOOK_AHEAD, 0.9).sub(riderPos)
+      if (!this.camReady || this.camOffset.distanceTo(wantOffset) > 10) {
+        this.camOffset.copy(wantOffset)
+        this.camTarget.copy(wantTarget)
+        this.camReady = true
+      } else {
+        const k = 1 - Math.exp(-dt / CAMERA_TAU_S)
+        this.camOffset.lerp(wantOffset, k)
+        this.camTarget.lerp(wantTarget, k)
+      }
+      this.camera.position.copy(this.camOffset)
+      this.camera.lookAt(this.camTarget)
+      this.camera.rotateZ(this.lean * CAMERA_ROLL)
     }
-    this.camera.position.copy(this.camOffset)
-    this.camera.lookAt(this.camTarget)
-    this.camera.rotateZ(this.lean * CAMERA_ROLL)
     this.sky.position.copy(this.camera.position)
 
     this.updateGhost(dt, frame.ghostDistanceM ?? null, riderPos)
     this.easeLighting(dt)
     this.precipitation.update(dt, this.velocity.copy(this.heading(d)).multiplyScalar(frame.speedMs))
 
-    this.terrain?.update(riderPos.x, riderPos.z)
+    this.terrain?.update(riderPos.x, riderPos.z, mode === 'flyover' ? Infinity : undefined)
     this.scenery?.update(d)
     this.ground?.update(d)
     for (const chunk of [...(this.road?.children ?? []), ...(this.roadside?.children ?? [])]) {
@@ -235,6 +258,29 @@ export class WorldScene {
       chunk.visible = Math.hypot(c.x - riderPos.x, c.z - riderPos.z) < ROAD_VISIBLE_RADIUS
     }
     this.render()
+  }
+
+  private droneCamera(d: number, riderPos: THREE.Vector3, dt: number) {
+    const along = this.lanePoint(d + DRONE_SPAN).sub(this.lanePoint(d - DRONE_SPAN)).setY(0)
+    if (along.lengthSq() < 1) this.heading(d, along)
+    along.normalize()
+    const wantOffset = along.clone().multiplyScalar(-DRONE_BACK).setY(DRONE_UP)
+    const wantTarget = along.clone().multiplyScalar(DRONE_LOOK_AHEAD)
+    // A new lap starts at the bottom again: cut there instead of flying across.
+    if (!this.camReady || this.camOffset.distanceTo(wantOffset) > 2 * DRONE_BACK) {
+      this.camOffset.copy(wantOffset)
+      this.camTarget.copy(wantTarget)
+      this.camReady = true
+    } else {
+      const k = 1 - Math.exp(-dt / DRONE_TAU_S)
+      this.camOffset.lerp(wantOffset, k)
+      this.camTarget.lerp(wantTarget, k)
+    }
+    // Rise over a slope instead of flying into it (offsets are relative to the rider).
+    const ground = this.terrain?.field.heightAt(riderPos.x + this.camOffset.x, riderPos.z + this.camOffset.z)
+    if (ground !== undefined) this.camOffset.y = Math.max(this.camOffset.y, ground + DRONE_CLEARANCE - riderPos.y)
+    this.camera.position.copy(this.camOffset)
+    this.camera.lookAt(this.camTarget)
   }
 
   private render() {
@@ -378,8 +424,8 @@ export class WorldScene {
 
   resize() {
     const el = this.canvas.parentElement ?? this.canvas
-    const w = el.clientWidth || 1
-    const h = el.clientHeight || 1
+    const w = this.options.size?.width ?? (el.clientWidth || 1)
+    const h = this.options.size?.height ?? (el.clientHeight || 1)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
@@ -406,7 +452,7 @@ export class WorldScene {
   }
 
   dispose() {
-    this.resizeObserver.disconnect()
+    this.resizeObserver?.disconnect()
     this.disposeRoute()
     this.setGhost(false)
     this.precipitation.dispose()

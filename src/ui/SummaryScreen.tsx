@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { bridge, bridgeError } from '../bridge'
+import { canRenderFlyover, renderFlyover } from '../flyover/render'
 import { HistoryStore } from '../ride/HistoryStore'
 import { saveFitFile } from '../ride/export'
 import { metricsBuffer } from '../ride/MetricsBuffer'
@@ -135,6 +136,7 @@ export default function SummaryScreen() {
             onSaveFit={() => void saveFitFile(routeName, settings.riderMassKg)}
           />
         )}
+        {hasData && canRenderFlyover() && <FlyoverCard routeName={routeName} activityId={activityId} />}
 
         <div className="summary-actions">
           <button className="primary-button big" onClick={() => navigate('/')}>Done</button>
@@ -209,6 +211,101 @@ function StravaCard({ activityId, onUpload, onSaveFit }: { activityId: string | 
             ) : bridge ? (
               <Link className="secondary-button" to="/settings">Connect Strava</Link>
             ) : null}
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
+type FlyoverState =
+  | { step: 'idle' }
+  | { step: 'rendering'; done: number }
+  | { step: 'ready'; bytes: Uint8Array; savedPath: string | null }
+  | { step: 'failed'; message: string }
+
+/**
+ * The 30 s portrait flyover video, made only when asked (it takes a minute of GPU time).
+ * Strava's API takes activity files only, so the athlete adds the video to the activity in Strava.
+ */
+function FlyoverCard({ routeName, activityId }: { routeName: string; activityId: string | null }) {
+  const [state, setState] = useState<FlyoverState>({ step: 'idle' })
+  const abort = useRef<AbortController | null>(null)
+  useEffect(() => () => abort.current?.abort(), [])
+
+  const save = async (bytes: Uint8Array) => {
+    const stamp = new Date(metricsBuffer.samples[0].timestampS * 1000).toISOString().slice(0, 10)
+    const name = `spinroad-${routeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${stamp}.mp4`
+    if (bridge) {
+      try {
+        const savedPath = await bridge.saveVideo(bytes, name)
+        setState({ step: 'ready', bytes, savedPath })
+      } catch (e) {
+        toast(`Could not save the video: ${bridgeError(e)}`, 'error')
+        setState({ step: 'ready', bytes, savedPath: null })
+      }
+    } else {
+      const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'video/mp4' }))
+      Object.assign(document.createElement('a'), { href: url, download: name }).click()
+      URL.revokeObjectURL(url)
+      setState({ step: 'ready', bytes, savedPath: name })
+    }
+  }
+
+  const create = async () => {
+    const ctl = new AbortController()
+    abort.current = ctl
+    setState({ step: 'rendering', done: 0 })
+    try {
+      const route = RouteStore.getState()
+      const bytes = await renderFlyover(
+        {
+          samples: metricsBuffer.samples,
+          route: { name: route.name, points: route.points, meta: route.meta },
+          units: SettingsStore.getState().units,
+          liveWorld: SettingsStore.getState().liveWorld,
+        },
+        (done) => setState({ step: 'rendering', done }),
+        ctl.signal,
+      )
+      await save(bytes)
+    } catch (e) {
+      if (ctl.signal.aborted) setState({ step: 'idle' })
+      else setState({ step: 'failed', message: (e as Error).message ?? String(e) })
+    } finally {
+      abort.current = null
+    }
+  }
+
+  return (
+    <section className="summary-card">
+      <div className="flyover-text">
+        <h3>Flyover video</h3>
+        {state.step === 'idle' && <p className="muted">A 30 second portrait video flying along your ride, with your numbers. Made on this computer in about a minute.</p>}
+        {state.step === 'rendering' && (
+          <>
+            <p className="muted">Rendering frame by frame… {Math.round(state.done * 100)} %</p>
+            <div className="progress flyover-progress"><span style={{ width: `${state.done * 100}%` }} /></div>
+          </>
+        )}
+        {state.step === 'ready' && (
+          <p className="muted">
+            {state.savedPath ? `Saved to ${state.savedPath}. ` : 'Not saved yet. '}
+            Strava doesn't take videos through its API, so add it yourself: open the activity in the Strava app, edit it and add the video.
+          </p>
+        )}
+        {state.step === 'failed' && <p className="muted">Could not make the video: {state.message}</p>}
+      </div>
+      <div className="summary-card-actions">
+        {(state.step === 'idle' || state.step === 'failed') && (
+          <button className="primary-button" onClick={() => void create()}>{state.step === 'failed' ? 'Try again' : 'Create video'}</button>
+        )}
+        {state.step === 'rendering' && <button className="ghost-button" onClick={() => abort.current?.abort()}>Cancel</button>}
+        {state.step === 'ready' && (
+          <>
+            {!state.savedPath && <button className="primary-button" onClick={() => void save(state.bytes)}>Save video</button>}
+            {state.savedPath && bridge && <button className="ghost-button" onClick={() => void bridge!.revealFile(state.savedPath!)}>Show in Finder</button>}
+            {activityId && bridge && <button className="primary-button" onClick={() => void bridge!.openStravaActivity(activityId)}>Open on Strava ↗</button>}
           </>
         )}
       </div>

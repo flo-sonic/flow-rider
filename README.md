@@ -56,7 +56,9 @@ If `npm run dev` reports that Electron failed to install, run `node node_modules
    a max heart rate set in Settings, your heart-rate zone.
 4. **Summary**: totals, NP, power curve and time in heart-rate zones. Upload to Strava (title
    and description editable) or save the FIT file; nothing uploads on its own. Real rides are
-   saved to **History**.
+   saved to **History**. **Create video** renders a 30 s portrait (1080×1920) flyover of the
+   ride with your numbers as an MP4, on demand, in about half a minute. Strava's API only takes
+   activity files, so add the video to the activity yourself in the Strava app.
 
 **Live time and weather** (Settings, on by default): sky and light follow the real sun at the
 route's location (dusk and a moonlit night included), and the current weather there from

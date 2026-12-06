@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('bridge', {
   selectBleDevice: (deviceId) => ipcRenderer.send('ble:select', deviceId),
   bleUserGesture: () => ipcRenderer.invoke('ble:user-gesture'),
   saveFit: (bytes, defaultName) => ipcRenderer.invoke('fit:save', bytes, defaultName),
+  saveVideo: (bytes, defaultName) => ipcRenderer.invoke('video:save', bytes, defaultName),
+  revealFile: (filePath) => ipcRenderer.invoke('file:reveal', filePath),
   loadSettings: () => ipcRenderer.invoke('settings:load'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
   loadRides: () => ipcRenderer.invoke('rides:load'),
