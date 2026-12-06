@@ -243,9 +243,38 @@ ipcMain.handle('strava:explore-segments', async (_e, boxes) => {
   const found = new Map()
   for (const box of boxes.slice(0, MAX_SEGMENT_CALLS)) {
     if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) continue
-    for (const seg of await api.exploreSegments(fetch, accessToken, box)) found.set(seg.id, seg)
+    try {
+      for (const seg of await api.exploreSegments(fetch, accessToken, box)) found.set(seg.id, seg)
+    } catch (e) {
+      // Strava refuses explore for some API applications (401 with no reason) while every
+      // other read works: skip it, starred segments still come through.
+      if (e.status !== 401) throw e
+      console.warn('Strava segment explore refused (401); using starred segments only')
+      break
+    }
   }
   return [...found.values()]
+})
+
+// Segments known without explore: the athlete's starred ride segments that start and end
+// inside `bounds` ([south, west, north, east]) plus the given ids (built into preset routes).
+// Their shapes and records, one call per segment.
+ipcMain.handle('strava:known-segments', async (_e, bounds, ids) => {
+  if (!Array.isArray(bounds) || bounds.length !== 4 || !bounds.every(Number.isFinite)) return { candidates: [], records: [] }
+  const api = await stravaApi
+  const { accessToken } = await stravaAccessToken(api)
+  const [south, west, north, east] = bounds
+  const inside = ([lat, lon]) => lat >= south && lat <= north && lon >= west && lon <= east
+  const starred = (await api.starredSegments(fetch, accessToken)).filter((s) => inside(s.start) && inside(s.end)).map((s) => s.id)
+  const all = [...new Set([...(Array.isArray(ids) ? ids.filter(Number.isInteger) : []), ...starred])]
+  const candidates = []
+  const records = []
+  for (const id of all.slice(0, MAX_SEGMENT_CALLS)) {
+    const d = await api.segmentDetails(fetch, accessToken, id)
+    if (d.candidate) candidates.push(d.candidate)
+    records.push(d.records)
+  }
+  return { candidates, records }
 })
 
 ipcMain.handle('strava:segment-records', async (_e, ids) => {
