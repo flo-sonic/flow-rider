@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
+import { bridge } from '../bridge'
 import { metricsBuffer } from '../ride/MetricsBuffer'
 import { RadioStore, setRadioOn, startRaceRadio } from '../radio/RaceRadio'
 import { RideEngine } from '../ride/RideEngine'
@@ -68,7 +69,9 @@ function Ride() {
     const stopLiveWorld = SettingsStore.getState().liveWorld ? startLiveWorld(world, route.points[0]) : () => {}
     engine.start()
     const stopRadio = startRaceRadio(() => engine.debug.speedMs)
+    void bridge?.keepAwake(true)
     return () => {
+      void bridge?.keepAwake(false)
       alive = false
       stopRadio()
       engine.stop()

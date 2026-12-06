@@ -210,6 +210,8 @@ export function positionAt(w: Workout, elapsedS: number): WorkoutPosition | null
   return null
 }
 
+export const POWER_ZONE_NAMES = ['Recovery', 'Endurance', 'Tempo', 'Threshold', 'VO2max', 'Anaerobic', 'Neuromuscular']
+
 /** Coggan power zone (1–7) for a fraction of FTP; used for colours. */
 export function powerZone(fraction: number): number {
   const limits = [0.55, 0.76, 0.91, 1.06, 1.21, 1.51]

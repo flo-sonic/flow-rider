@@ -1,20 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { PacerStore, pacerDistanceAt, pacerTimeAt, type Pacer } from '../ride/PacerStore'
 import { planPowerAt } from '../ride/pacing'
 import { RideStore } from '../ride/RideStore'
 import { bearingDeg, headwindMs } from '../physics/wind'
 import { WeatherStore } from '../weather/WeatherStore'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
+import { cumulativeGain, gainAt } from '../route/RouteBuilder'
 import { RouteStore } from '../route/RouteStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
 import { getActiveSource } from '../sensors/activeSource'
 import {
   SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, fmtSpeed, speedUnit,
 } from '../settings/SettingsStore'
+import { metricsBuffer } from '../ride/MetricsBuffer'
+import { caloriesFromWork } from '../ride/summary'
 import { hrZone } from '../ride/zones'
 import { WorkoutStore } from '../workout/WorkoutStore'
-import { positionAt, powerZone, totalDurationS, watts } from '../workout/workouts'
+import { effortFit, effortKey, trainingResult } from '../workout/result'
+import { POWER_ZONE_NAMES, positionAt, powerZone, totalDurationS, watts, type Step, type Workout } from '../workout/workouts'
 import ElevationProfile from './ElevationProfile'
+import { EffortBars } from './TrainingResultTable'
 import WorkoutChart from './WorkoutChart'
 
 // Every value is its own Zustand subscription with a rounded selector, so a component
@@ -32,18 +37,33 @@ function RouteProgress() {
   const remaining = RouteStore((s) =>
     s.points.length ? Math.round(fmtDistance(s.points[s.points.length - 1].distanceFromStartM - s.currentDistanceM, units) * 100) / 100 : 0,
   )
+  const pct = RouteStore((s) => (s.points.length ? Math.floor((s.currentDistanceM / s.points[s.points.length - 1].distanceFromStartM) * 100) : 0))
   return (
     <div className="hud-top-item center">
       <span className="hud-label">{lap > 0 ? `${name} · Lap ${lap + 1}` : name}</span>
       <span className="hud-value">{remaining.toFixed(2)} <small>{distanceUnit(units)} to the top</small></span>
+      <span className="hud-sub">{pct} % of the distance done</span>
     </div>
   )
 }
 
+const MIN_ROUTE_CLIMB_M = 10 // flatter routes show no climbing share
+
 function ElevationGain() {
   const units = SettingsStore((s) => s.units)
   const gain = RideStore((s) => Math.round(fmtElevation(s.elevationGainM, units)))
-  return <div className="hud-top-item right"><span className="hud-label">Climbed</span><span className="hud-value">{gain} <small>{elevationUnit(units)}</small></span></div>
+  const points = RouteStore((s) => s.points)
+  const atM = RouteStore((s) => Math.round(s.currentDistanceM / 10) * 10)
+  const cumGain = useMemo(() => cumulativeGain(points), [points])
+  const routeGainM = cumGain[cumGain.length - 1] ?? 0
+  const pct = routeGainM >= MIN_ROUTE_CLIMB_M ? Math.floor((gainAt(points, cumGain, atM) / routeGainM) * 100) : null
+  return (
+    <div className="hud-top-item right">
+      <span className="hud-label">Climbed</span>
+      <span className="hud-value">{gain} <small>{elevationUnit(units)}</small></span>
+      {pct !== null && <span className="hud-sub">{pct} % of the route's {Math.round(fmtElevation(routeGainM, units))} {elevationUnit(units)}</span>}
+    </div>
+  )
 }
 
 function PowerPanel() {
@@ -51,15 +71,26 @@ function PowerPanel() {
   const power3s = RideStore((s) => Math.round(s.power3s))
   const cadence = RideStore((s) => Math.round(s.cadence))
   const hr = RideStore((s) => Math.round(s.heartRate))
+  const avgPower = RideStore((s) => (s.elapsedS > 0 ? Math.round(s.powerSum / s.elapsedS) : 0))
+  const kcal = RideStore((s) => caloriesFromWork(s.powerSum))
   const massKg = SettingsStore((s) => s.riderMassKg)
   const maxHr = SettingsStore((s) => s.maxHrBpm)
+  const ftpW = SettingsStore((s) => s.ftpW)
   const zone = hrZone(hr, maxHr)
+  const pz = power3s > 0 && ftpW > 0 ? powerZone(power3s / ftpW) : null
   const src = getActiveSource()
   const interactive = src instanceof MockSensorSource && src.behaviour === 'interactive'
   return (
     <div className="hud-panel left">
       <div className="hud-big">{power}<small>W</small></div>
+      <div className="hud-row">
+        <span className="hud-label">Zone</span>
+        <b className={pz ? `zone-text z${pz}` : 'na'} title={`Power zone from your 3 s power and FTP (${ftpW} W)`}>
+          {pz ? `Z${pz} ${POWER_ZONE_NAMES[pz - 1]}` : '--'}
+        </b>
+      </div>
       <div className="hud-row"><span className="hud-label">3s avg</span><b>{power3s} W</b></div>
+      <div className="hud-row"><span className="hud-label">Ride avg</span><b>{avgPower} W</b></div>
       <div className="hud-row"><span className="hud-label">W/kg</span><b>{(power3s / massKg).toFixed(1)}</b></div>
       <div className="hud-row"><span className="hud-label">Cadence</span><b className={cadence ? '' : 'na'}>{cadence} rpm</b></div>
       <div className="hud-row">
@@ -69,6 +100,7 @@ function PowerPanel() {
           {zone && <span className={`hr-zone hz${zone}`}>Z{zone}</span>}
         </b>
       </div>
+      <div className="hud-row"><span className="hud-label">Calories</span><b>{kcal} kcal</b></div>
       {interactive && <div className="hud-hint">↑ / ↓ power · Shift ×5</div>}
     </div>
   )
@@ -282,34 +314,80 @@ function WorkoutPanel() {
         <span className="hud-label">{workout.name}</span>
         <strong>Training complete</strong>
         <span className="wk-next">Ride on freely, or end the ride.</span>
+        <IntervalResults workout={workout} current={null} />
       </div>
     )
   }
   const target = watts(pos.target * intensity, ftpW)
   const ratio = target ? power3s / target : 1
   const fit = ratio < 0.95 ? 'low' : ratio > 1.05 ? 'high' : 'ok'
+  // A 5 s countdown into and out of every effort.
+  const intoWork = pos.next?.kind === 'work'
+  const countdown = pos.remainingS <= COUNTDOWN_S && (pos.step.kind === 'work' || intoWork) ? Math.ceil(pos.remainingS) : null
+  const countdownLabel = intoWork ? `${pos.next!.label}${pos.step.kind === 'work' ? '' : ' starts'} in` : `${pos.step.label} ends in`
   return (
-    <div className={`hud-workout ${pos.remainingS <= 5 ? 'ending' : ''}`}>
-      <div className="wk-head">
-        <span className="hud-label">{pos.step.label}</span>
-        <span className={`wk-mode ${erg ? 'erg' : ''}`} title={erg ? 'The trainer holds the target power' : 'Riding the road gradient'}>
-          {erg ? 'ERG' : 'Road'}
-        </span>
-        {intensity !== 1 && <span className="wk-intensity" title="All targets are scaled by this (− / + to change)">{Math.round(intensity * 100)} %</span>}
-        <span className="wk-time">{fmtDuration(Math.ceil(pos.remainingS))}</span>
+    <>
+      {countdown !== null && (
+        <div className="wk-countdown" key={countdown}>
+          <span className="hud-label">{countdownLabel}</span>
+          <b>{countdown}</b>
+        </div>
+      )}
+      <div className={`hud-workout ${pos.remainingS <= 5 ? 'ending' : ''}`}>
+        <div className="wk-head">
+          <span className="hud-label">{pos.step.label}</span>
+          <span className={`wk-mode ${erg ? 'erg' : ''}`} title={erg ? 'The trainer holds the target power' : 'Riding the road gradient'}>
+            {erg ? 'ERG' : 'Road'}
+          </span>
+          {intensity !== 1 && <span className="wk-intensity" title="All targets are scaled by this (− / + to change)">{Math.round(intensity * 100)} %</span>}
+          <span className="wk-time">{fmtDuration(Math.ceil(pos.remainingS))}</span>
+        </div>
+        {workout.test && pos.step.kind !== 'cooldown' && <span className="wk-next">Hold the target as long as you can. When you can't, press End test (N).</span>}
+        <div className="wk-target">
+          <b className={`zone-text z${powerZone(pos.target)}`}>{target}</b><small>W target</small>
+          <span className={`wk-actual ${fit}`}>{power3s} W</span>
+        </div>
+        <WorkoutChart workout={workout} width={420} height={40} atS={elapsed} className="wk-chart" />
+        <div className="wk-foot">
+          <span className="wk-next">
+            {pos.next ? `Next: ${pos.next.label} · ${fmtDuration(pos.next.durationS)} @ ${watts(pos.next.from * intensity, ftpW)} W` : 'Last step'}
+          </span>
+          <span className="wk-next">{fmtDuration(Math.max(0, totalDurationS(workout) - elapsed))} left</span>
+        </div>
+        <IntervalResults workout={workout} current={pos.step} />
       </div>
-      {workout.test && pos.step.kind !== 'cooldown' && <span className="wk-next">Hold the target as long as you can. When you can't, press End test (N).</span>}
-      <div className="wk-target">
-        <b className={`zone-text z${powerZone(pos.target)}`}>{target}</b><small>W target</small>
-        <span className={`wk-actual ${fit}`}>{power3s} W</span>
-      </div>
-      <WorkoutChart workout={workout} width={420} height={40} atS={elapsed} className="wk-chart" />
-      <div className="wk-foot">
-        <span className="wk-next">
-          {pos.next ? `Next: ${pos.next.label} · ${fmtDuration(pos.next.durationS)} @ ${watts(pos.next.from * intensity, ftpW)} W` : 'Last step'}
-        </span>
-        <span className="wk-next">{fmtDuration(Math.max(0, totalDurationS(workout) - elapsed))} left</span>
-      </div>
+    </>
+  )
+}
+
+const COUNTDOWN_S = 5
+
+/**
+ * The efforts ridden so far: the last one's average power while recovering from it, and a bar
+ * for each once there are several. Recomputed from the per-second log once a second.
+ */
+function IntervalResults({ workout, current }: { workout: Workout; current: Step | null }) {
+  const ftpW = SettingsStore((s) => s.ftpW)
+  const adjustments = WorkoutStore((s) => s.adjustments)
+  const logged = RideStore((s) => Math.floor(s.elapsedS))
+  const result = useMemo(
+    () => (workout.test ? null : trainingResult(workout, metricsBuffer.samples, ftpW, adjustments)),
+    [workout, ftpW, adjustments, logged],
+  )
+  if (!result) return null
+  const riding = current?.kind === 'work' ? effortKey(current.label) : null
+  const done = result.efforts.filter((e) => e.label !== riding)
+  if (!done.length) return null
+  const last = done[done.length - 1]
+  return (
+    <div className="wk-efforts">
+      {current && current.kind !== 'work' && (
+        <div className="wk-last">
+          <span className="hud-label">{last.label} done</span>
+          <span><b className={`fit-${effortFit(last)}`}>{last.avgPower} W</b> avg · target {last.targetW} W</span>
+        </div>
+      )}
+      {done.length > 1 && <EffortBars efforts={done} compact />}
     </div>
   )
 }

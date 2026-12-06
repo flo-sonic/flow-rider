@@ -16,8 +16,16 @@ export interface RideSummary {
   maxCadence: number
   avgSpeedKmh: number
   maxSpeedKmh: number
+  /** Food energy burned, from the mechanical work (absent in rides saved before it was added). */
+  calories?: number
   powerCurve: { durationS: number; watts: number | null }[]
 }
+
+// Pedalling is ~24 % efficient and 1 kcal = 4.184 kJ, so the kcal burned roughly equal the kJ of work.
+const GROSS_EFFICIENCY = 0.24
+
+/** Calories (kcal) burned for `workJ` joules of work at the pedals. */
+export const caloriesFromWork = (workJ: number) => Math.round(workJ / 1000 / (GROSS_EFFICIENCY * 4.184))
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
 const max = (xs: number[]) => xs.reduce((a, b) => Math.max(a, b), 0) // no spread: rides can be 86,400 samples
@@ -73,6 +81,7 @@ export function summarize(samples: RideSample[]): RideSummary {
     maxCadence: max(cad),
     avgSpeedKmh: mean(speed),
     maxSpeedKmh: max(speed),
+    calories: caloriesFromWork(power.reduce((a, b) => a + b, 0)), // one sample per second: W x 1 s = J
     powerCurve: powerCurve(power),
   }
 }

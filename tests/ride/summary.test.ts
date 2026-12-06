@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizedPower, powerCurve, summarize } from '../../src/ride/summary'
+import { caloriesFromWork, normalizedPower, powerCurve, summarize } from '../../src/ride/summary'
 import type { RideSample } from '../../src/ride/MetricsBuffer'
 
 describe('ride summary', () => {
@@ -33,5 +33,14 @@ describe('ride summary', () => {
     expect(s.avgCadence).toBe(90)
     expect(s.distanceM).toBe(24)
     expect(s.elevationGainM).toBe(1 + 4) // +1, -2, +4
+  })
+
+  it('estimates calories from the work done (about 1 kcal per kJ)', () => {
+    expect(caloriesFromWork(1_000_000)).toBe(996) // 1000 kJ at 24 % efficiency
+    const samples: RideSample[] = Array.from({ length: 3600 }, (_, i) => ({
+      timestampS: i, power: 200, speedKmh: 30, cadence: 90, heartRate: 0,
+      distanceM: i * 8, elevationM: 0, gradient: 0, lat: 0, lon: 0,
+    }))
+    expect(summarize(samples).calories).toBe(caloriesFromWork(720_000)) // 200 W for an hour = 720 kJ
   })
 })

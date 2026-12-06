@@ -124,6 +124,19 @@ export function sampleRoute(points: RoutePoint[], distanceM: number): RouteSampl
   }
 }
 
+/** Elevation gained from the start up to each point. */
+export function cumulativeGain(points: RoutePoint[]): number[] {
+  const out = [0]
+  for (let i = 1; i < points.length; i++) out.push(out[i - 1] + Math.max(0, points[i].elevationM - points[i - 1].elevationM))
+  return out
+}
+
+/** Elevation gained from the start up to `distanceM` (`cumGain` from cumulativeGain). */
+export function gainAt(points: RoutePoint[], cumGain: number[], distanceM: number): number {
+  const s = sampleRoute(points, distanceM)
+  return cumGain[s.index] + Math.max(0, s.elevationM - points[s.index].elevationM)
+}
+
 export function routeStats(points: RoutePoint[]): { distanceM: number; elevationGainM: number } {
   let gain = 0
   for (let i = 1; i < points.length; i++) gain += Math.max(0, points[i].elevationM - points[i - 1].elevationM)
