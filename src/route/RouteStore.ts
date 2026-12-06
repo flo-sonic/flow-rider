@@ -1,14 +1,22 @@
 import { create } from 'zustand'
 import { type RoutePoint, sampleRoute, segmentIndexAt } from './RouteBuilder'
 
+/** What the 3D world needs to know about the route besides its points. */
+export interface RouteMeta {
+  id?: string // preset or imported route id
+  subtitle?: string // "Start → End (ref)": town signs at either end
+  hairpins?: number // official count of numbered hairpins (famous climbs)
+}
+
 export interface RouteState {
   name: string
+  meta: RouteMeta
   points: RoutePoint[]
   currentIndex: number // start of the segment the rider is on
   currentDistanceM: number // position on the route, within the current lap
   lap: number // laps completed: past the top the rider starts again at the bottom
   totalDistanceM: number // ridden over all laps
-  load: (points: RoutePoint[], name: string) => void
+  load: (points: RoutePoint[], name: string, meta?: RouteMeta) => void
   advance: (distanceDeltaM: number) => void
   currentGradient: () => number
   lookAheadGradient: (seconds: number, speedMs: number) => number
@@ -16,13 +24,14 @@ export interface RouteState {
 
 export const RouteStore = create<RouteState>((set, get) => ({
   name: '',
+  meta: {},
   points: [],
   currentIndex: 0,
   currentDistanceM: 0,
   lap: 0,
   totalDistanceM: 0,
 
-  load: (points, name) => set({ points, name, currentIndex: 0, currentDistanceM: 0, lap: 0, totalDistanceM: 0 }),
+  load: (points, name, meta = {}) => set({ points, name, meta, currentIndex: 0, currentDistanceM: 0, lap: 0, totalDistanceM: 0 }),
 
   advance: (distanceDeltaM) => {
     const { points, currentIndex, currentDistanceM, lap, totalDistanceM } = get()
