@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { bridge } from '../bridge'
 import type { PhysicsConfig } from '../physics/SpeedModel'
+import type { WeeklyGoal } from '../ride/weeklyGoal'
 
 export const CDA_PRESETS = { upright: 0.4, hoods: 0.32, drops: 0.28, tt: 0.23 } as const
 export type CdaPreset = keyof typeof CDA_PRESETS
@@ -17,10 +18,11 @@ export interface Settings {
   firstRunDone: boolean // the welcome flow has been completed or skipped
   raceRadio: boolean // a team director's announcements during rides
   radioVoice: string // speech voice for the race radio; '' = the most natural one installed
+  weeklyGoal: WeeklyGoal | null
 }
 
 const DEFAULTS: Settings = {
-  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false, raceRadio: true, radioVoice: '',
+  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false, raceRadio: true, radioVoice: '', weeklyGoal: null,
 }
 const LOCAL_KEY = 'spinroad.settings'
 

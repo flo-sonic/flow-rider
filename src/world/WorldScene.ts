@@ -222,7 +222,9 @@ export class WorldScene {
     this.rider.group.lookAt(this.heading(d))
     const targetLean = Math.max(-MAX_LEAN, Math.min(MAX_LEAN, Math.atan((frame.speedMs ** 2 * this.curvature(d)) / G)))
     this.lean += (targetLean - this.lean) * (1 - Math.exp(-dt / LEAN_TAU_S))
-    this.rider.update(dt, frame.speedMs, frame.cadence, sampleRoute(this.points, d).gradientPercent, this.lean)
+    // The unclamped step (the engine caps it at 250 ms): clamping would turn the cranks slower than
+    // the ridden cadence whenever the frame rate drops below 10 fps.
+    this.rider.update(dtMs / 1000, frame.speedMs, frame.cadence, sampleRoute(this.points, d).gradientPercent, this.lean)
 
     if (mode === 'flyover') {
       this.droneCamera(d, riderPos, dt)

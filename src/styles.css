@@ -486,3 +486,26 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .seg-bar span { display: block; height: 100%; background: var(--warning-400); }
 .seg-foot .ahead { color: var(--fg-success); font-family: var(--font-mono); }
 .seg-foot .behind { color: var(--fg-warning); font-family: var(--font-mono); }
+
+/* Home: weekly goal, progress coloured by power zone */
+.weekly-goal { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-raised); }
+.weekly-goal h2 { margin: 0; font-size: var(--text-lg); }
+.weekly-goal-head { display: flex; align-items: baseline; gap: var(--space-4); flex-wrap: wrap; }
+.weekly-goal-head .ghost-button { margin-left: auto; }
+.weekly-goal-value { color: var(--fg-2); font-size: var(--text-sm); }
+.weekly-goal-value b { font-family: var(--font-mono); font-size: var(--text-lg); color: var(--fg-1); }
+.weekly-goal-pct { margin-left: var(--space-2); font-family: var(--font-mono); color: var(--fg-1); }
+.weekly-goal-pct.reached { color: var(--fg-success); font-family: var(--font-body); font-weight: var(--weight-semibold); }
+.weekly-goal-bar { display: flex; height: 14px; border-radius: var(--radius-full); background: var(--bg-base); border: 1px solid var(--border-subtle); overflow: hidden; }
+.weekly-goal-bar .seg { height: 100%; }
+.weekly-goal .seg.z1 { background: var(--z1); } .weekly-goal .seg.z2 { background: var(--z2); } .weekly-goal .seg.z3 { background: var(--z3); }
+.weekly-goal .seg.z4 { background: var(--z4); } .weekly-goal .seg.z5 { background: var(--z5); } .weekly-goal .seg.z6 { background: var(--z6); }
+.weekly-goal .seg.z7 { background: var(--z7); }
+.weekly-goal .seg.unzoned { background: repeating-linear-gradient(45deg, var(--fg-3) 0 4px, transparent 4px 8px); }
+.weekly-goal-legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; font-size: var(--text-xs); }
+.weekly-goal-legend li { display: flex; align-items: center; gap: var(--space-1\.5); }
+.weekly-goal-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.weekly-goal-empty { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.weekly-goal-empty p { margin: 0; font-size: var(--text-sm); }
+.weekly-goal-form { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.weekly-goal-form input { width: 110px; font-family: var(--font-mono); }
