@@ -78,6 +78,19 @@ ipcMain.handle('fit:save', async (_e, bytes, defaultName) => {
   return filePath
 })
 
+ipcMain.handle('video:save', async (_e, bytes, defaultName) => {
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    title: 'Save flyover video',
+    defaultPath: path.join(app.getPath('videos'), defaultName),
+    filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
+  })
+  if (canceled || !filePath) return null
+  await fs.writeFile(filePath, Buffer.from(bytes))
+  return filePath
+})
+
+ipcMain.handle('file:reveal', (_e, filePath) => shell.showItemInFolder(filePath))
+
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json')
 
 ipcMain.handle('settings:load', async () => {
