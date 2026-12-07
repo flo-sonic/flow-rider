@@ -1,0 +1,120 @@
+# Riding with Spinroad
+
+The full guide to the app. The [README](../README.md) has the overview and how to run it.
+
+## First launch
+
+A short setup: weight and units, pair your trainer, optionally Strava. Every step can be skipped.
+
+## Home: routes and devices
+
+**Free ride** is on top, **Training** below. Pick a route (six climbs, the Flemish Ardennes'
+cobbled bergs, a flat road, a rolling road and the Richmond Park lap), or your own via
+**Import a route…**: a GPX file or an OSM relation ID. Imported routes are kept and can be
+renamed or removed from their panel.
+
+The panel on the right shows the profile, an estimated time at 2.5 W/kg and whether your trainer
+is ready. Paired devices are remembered and reconnect on their own; the chips in the header show
+their status and open the **Devices** panel. With no trainer connected, **Start demo ride** uses
+simulated power (scripted intervals, or interactive: ↑/↓ = ±10 W, Shift = ±50 W).
+
+Past the top of a route you start again at the bottom; the ride ends when you end it.
+
+## Trainings
+
+**Training** offers ten interval trainings (2 × 20 threshold, 4 × 5 VO2max, over-unders,
+sprints, …) with targets at your FTP (Settings), plus a **Ramp FTP Test** (1-minute steps, +6 %
+FTP each; your FTP is 75 % of your best minute; the result is saved with the ride in History, and
+one click on the summary or in History makes it your FTP).
+
+Pick one, then a route. In **ERG mode** (default, `E` toggles in the ride) the trainer holds each
+target power; all-out sprints and ERG off ride the road's gradient. During a training, `-` / `+`
+make every target 5 % easier / harder and `N` skips to the next step (in the ramp test: ends the
+test). The summary and History show each effort's target against what you rode.
+
+## Pace partner
+
+Free rides only (not trainings). It starts on **None** for every route; pick one before you start.
+You race one partner at a time.
+
+- **Past ride**: a see-through **ghost** of one of your past rides on the same route (each ride
+  keeps its distance every 5 s of moving time).
+- **Friends**: the route's leaderboard on your friends server, fastest lap per rider. The fastest
+  rider is selected; click another row to race that rider's ghost instead. Needs joining a
+  friends server first (below).
+- **Target time** for one lap. The plan solves the speed model for a power that rises on the
+  steep parts and eases on flats and descents (±3 % per 1 % of gradient, 60–120 % of the base),
+  shows the target power at each point on the HUD, and a ghost rides the plan.
+
+The HUD shows the partner's name and how far ahead or behind you are.
+
+## The ride
+
+The clock starts with your first pedal stroke and pauses itself when you stop. Move the mouse for
+on-screen controls, or use `Space` pause · `Esc` end · `F` fullscreen · `D` debug overlay (raw
+readings, physics, commanded grade, fps).
+
+The HUD shows W/kg, your power zone (from FTP), the ride's average power, calories (estimated
+from your work, ~1 kcal per kJ), the share of the route's distance and climbing done and, with a
+max heart rate set in Settings, your heart-rate zone. In a training, a 5 s countdown runs into
+and out of every effort, and each finished effort's average power is shown (as bars once there
+are several; the summary and History chart them too). The Mac's display stays awake during a ride.
+
+## Summary and history
+
+Totals, NP, power curve and time in heart-rate zones. Upload to Strava (title and description
+editable) or save the FIT file; nothing uploads to Strava on its own. Real rides are saved to
+**History**. **Create video** renders a 30 s portrait (1080×1920) flyover of the ride with your
+numbers as an MP4, on demand, in about half a minute. Strava's API only takes activity files, so
+add the video to the activity yourself in the Strava app.
+
+## Friends leaderboard
+
+Race your friends' fastest laps, still solo: nobody rides live with you. One friend runs the
+server ([server/README.md](../server/README.md)) and hands out its address and invite code.
+
+- **Join** under Settings → Friends leaderboard: the server address (`https://…`), the name to
+  show on the leaderboard, and the invite code. Joining needs the desktop app; the browser demo
+  can't join. **Leave** deletes your name and ghosts from the server.
+- **What's shared**: for each route, your fastest lap's time, date and distance over time. No
+  power, heart rate or location.
+- **When**: after each real ride (trainer or power meter, not demo mode) that covers a full lap of
+  the route; the summary shows your rank, e.g. "2nd of 4". Opening a route's Friends leaderboard
+  also shares your fastest earlier lap there, so rides from before you joined count.
+- **Routes** are matched by start, finish and length, not name: a renamed route keeps its board,
+  and friends who import the same GPX share one.
+
+## Live time and weather
+
+Settings, on by default. Sky and light follow the real sun at the route's location (dusk and a
+moonlit night included), and the current weather there from Open-Meteo (route start rounded to
+~1 km; no key) brings clouds, rain, snow, fog and wind. The wind along the road (half the 10 m
+forecast speed, at rider height) changes your speed and is added to the trainer's gradient as the
+equivalent drag. Offline or off: a clear morning, no wind.
+
+## The world around the road
+
+Roadside detail is derived from the route itself: guard rails on the outside of hairpins and
+tight bends, low stone walls where the ground drops away, kilometre posts (on climbs, cyclist
+signs with the distance to the summit and the next kilometre's gradient), numbered hairpin signs
+("Virage 21" … "1" on Alpe d'Huez, "Tornante 48" on the Stelvio; French or Italian from the
+location), a summit sign, town signs from the route's subtitle, painted cheers on the steep
+parts, and grass, flowers and boulders within 20 m of the road.
+
+Beyond the streamed terrain (700 m), a **skyline** of real terrain reaches 35 km past the route
+(AWS Open Data terrain tiles, 400 m grid), drawn in its own pass behind the near world and hazed
+with distance. Presets ship with it baked ([scripts/README.md](../scripts/README.md)); imported
+routes download it once and keep it in the cache, or ride without it offline.
+
+## Calibration
+
+Devices → Smart trainer → **Calibrate (spin-down)** runs an FTMS spin-down (op `0x13`, progress
+from Fitness Machine Status `0x2ADA`). Offered when the trainer's feature flags allow it; mainly
+useful for wheel-on trainers.
+
+## Support
+
+Settings → **Copy diagnostics** copies a plain-text report (versions, settings, device states,
+the last 300 events: connections, warnings, errors, messages) for bug reports. Settings →
+**About, privacy and licences** lists supported devices, what goes over the network, a health
+notice and third-party licences.
