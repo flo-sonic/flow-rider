@@ -10,6 +10,8 @@ import { estimateRideTimeS, typicalPowerW } from '../route/estimate'
 import { PRESETS } from '../route/presets'
 import { HistoryStore } from '../ride/HistoryStore'
 import { PacerStore, type Pacer } from '../ride/PacerStore'
+import { clearRideSnapshot, loadRideSnapshot, restoreRide, type RideSnapshot } from '../ride/recovery'
+import { summarize } from '../ride/summary'
 import { ghostLapTimeS, sameRoute } from '../ride/ghost'
 import { buildPacingPlan, parseDuration, roundTargetW } from '../ride/pacing'
 import { SegmentTimer } from '../ride/segmentTimer'
@@ -66,6 +68,7 @@ export default function HomeScreen() {
       <AppHeader />
       <main className="home-main">
         {!bridge && <WebDemoNotice />}
+        <RecoverRide />
         <WeeklyGoalCard />
         <section className="home-section" aria-labelledby="free-ride-title">
           <div className="route-heading">
@@ -137,6 +140,44 @@ function WebDemoNotice() {
       Your settings stay in this browser. Strava upload, saved files and the race radio&rsquo;s voices are in the{' '}
       <a href="https://github.com/flo-sonic/flow-rider" target="_blank" rel="noreferrer">macOS app</a>.
     </p>
+  )
+}
+
+/** An unfinished ride from a crash or a closed window: finish it (summary + history) or let it go. */
+function RecoverRide() {
+  const navigate = useNavigate()
+  const units = SettingsStore((s) => s.units)
+  const [snap, setSnap] = useState<RideSnapshot | null>(null)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  useEffect(() => {
+    void loadRideSnapshot().then(setSnap)
+  }, [])
+  if (!snap) return null
+  const s = summarize(snap.samples)
+  const when = new Date(snap.samples[0].timestampS * 1000).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+  const recover = () => {
+    restoreRide(snap)
+    navigate('/summary') // saves it to the history, then clears the snapshot
+  }
+  const discard = () => {
+    if (!confirmDiscard) return setConfirmDiscard(true)
+    void clearRideSnapshot()
+    setSnap(null)
+  }
+  return (
+    <section className="summary-card recover-ride" aria-live="polite">
+      <div>
+        <h3>Unfinished ride</h3>
+        <p className="muted">
+          {snap.workout ? `${snap.workout.name} on ${snap.routeName}` : snap.routeName} · {when} · {fmtDuration(s.movingTimeS)} ·{' '}
+          {fmtDistance(s.distanceM, units).toFixed(1)} {distanceUnit(units)}. Spinroad closed before the ride ended.
+        </p>
+      </div>
+      <div className="summary-card-actions">
+        <button className="ghost-button" onClick={discard}>{confirmDiscard ? 'Discard for good' : 'Discard'}</button>
+        <button className="primary-button" onClick={recover}>Recover ride</button>
+      </div>
+    </section>
   )
 }
 

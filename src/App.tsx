@@ -7,6 +7,7 @@ import RideScreen from './ui/RideScreen'
 import SettingsScreen from './ui/SettingsScreen'
 import SummaryScreen from './ui/SummaryScreen'
 import Toasts from './ui/Toasts'
+import ErrorBoundary, { AppCrashed } from './ui/ErrorBoundary'
 import WelcomeScreen from './ui/WelcomeScreen'
 import { SettingsStore } from './settings/SettingsStore'
 
@@ -16,20 +17,22 @@ export default function App() {
   const loaded = SettingsStore((s) => s.loaded)
   if (!loaded) return null
   return (
-    <HashRouter>
-      <Routes>
-        <Route path="/" element={<HomeScreen />} />
-        <Route path="/welcome" element={<WelcomeScreen />} />
-        <Route path="/ride" element={<RideScreen />} />
-        <Route path="/summary" element={<SummaryScreen />} />
-        <Route path="/history" element={<HistoryScreen />} />
-        <Route path="/settings" element={<SettingsScreen />} />
-        <Route path="/about" element={<AboutScreen />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-      <DeviceDrawer />
-      <DevicePicker />
-      <Toasts />
-    </HashRouter>
+    <ErrorBoundary fallback={<AppCrashed />}>
+      <HashRouter>
+        <Routes>
+          <Route path="/" element={<HomeScreen />} />
+          <Route path="/welcome" element={<WelcomeScreen />} />
+          <Route path="/ride" element={<RideScreen />} />
+          <Route path="/summary" element={<SummaryScreen />} />
+          <Route path="/history" element={<HistoryScreen />} />
+          <Route path="/settings" element={<SettingsScreen />} />
+          <Route path="/about" element={<AboutScreen />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        <DeviceDrawer />
+        <DevicePicker />
+        <Toasts />
+      </HashRouter>
+    </ErrorBoundary>
   )
 }
