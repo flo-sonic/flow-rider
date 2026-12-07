@@ -24,6 +24,7 @@ import { sunPosition } from '../world/sun'
 import { WorldScene } from '../world/WorldScene'
 import { PacerStore } from '../ride/PacerStore'
 import { SNAPSHOT_INTERVAL_MS, saveRideSnapshot } from '../ride/recovery'
+import { ScreenshotStore, nextAutoShotS } from '../ride/screenshots'
 import ErrorBoundary from './ErrorBoundary'
 import HUD from './HUD'
 
@@ -52,6 +53,9 @@ function Ride() {
   const intensity = WorkoutStore((s) => s.intensity)
   const ergMode = SettingsStore((s) => s.ergMode)
   const radioOn = RadioStore((s) => s.on)
+  // Automatic screenshots wait while the end-ride prompt or the controls panel covers the ride.
+  const covered = useRef(false)
+  covered.current = confirmEnd || panelOpen
 
   // Engine starts on mount and stops on unmount.
   useEffect(() => {
@@ -62,6 +66,7 @@ function Ride() {
     const route = RouteStore.getState()
     route.load(route.points, route.name, route.meta) // restart from the beginning
     SegmentTimer.getState().reset()
+    ScreenshotStore.getState().clear()
     const world = new WorldScene(canvasRef.current!)
     world.setRoute(route.points, { name: route.name, ...route.meta })
     const engine = new RideEngine(world, src)
@@ -76,7 +81,9 @@ function Ride() {
     void bridge?.keepAwake(true)
     // A crash or a closed window mid-ride must not lose the ride: Home can recover it from this.
     const snapshots = setInterval(() => void saveRideSnapshot(), SNAPSHOT_INTERVAL_MS)
+    const stopAutoShots = startAutoScreenshots(() => covered.current)
     return () => {
+      stopAutoShots()
       clearInterval(snapshots)
       void bridge?.keepAwake(false)
       alive = false
@@ -110,11 +117,16 @@ function Ride() {
     setRadioOn(on)
     toast(on ? 'Race radio on' : 'Race radio muted for this ride')
   }
+  // From the panel: close it first, so the screenshot shows the ride and not the controls.
+  const screenshot = (fromPanel: boolean) => {
+    if (fromPanel) setPanelOpen(false)
+    setTimeout(() => void takeScreenshot(false).then((ok) => ok && toast('Screenshot taken')), fromPanel ? PANEL_CLOSE_MS : 0)
+  }
   // Ramp test: "next" ends the test (straight to the cool-down) instead of skipping one step.
   const nextStep = () => (WorkoutStore.getState().workout?.test ? endRampTest() : skipStep())
   // Keyboard handlers read the latest closures through a ref.
-  const actions = useRef({ togglePause, endRide, toggleFullscreen, toggleErg, nextStep, toggleRadio })
-  actions.current = { togglePause, endRide, toggleFullscreen, toggleErg, nextStep, toggleRadio }
+  const actions = useRef({ togglePause, endRide, toggleFullscreen, toggleErg, nextStep, toggleRadio, screenshot })
+  actions.current = { togglePause, endRide, toggleFullscreen, toggleErg, nextStep, toggleRadio, screenshot }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -144,6 +156,8 @@ function Ride() {
         actions.current.nextStep()
       } else if (e.key === 'r' || e.key === 'R') {
         actions.current.toggleRadio()
+      } else if ((e.key === 's' || e.key === 'S') && bridge) {
+        actions.current.screenshot(false)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -201,6 +215,7 @@ function Ride() {
           </>
         )}
         <button className="ride-control" onClick={toggleRadio} aria-pressed={radioOn}>Radio {radioOn ? 'on' : 'off'} <kbd>R</kbd></button>
+        {bridge && <button className="ride-control" onClick={() => screenshot(true)}>Screenshot <kbd>S</kbd></button>}
         <button className="ride-control" onClick={toggleFullscreen}>Fullscreen <kbd>F</kbd></button>
       </aside>
       {debug && <DebugOverlay engine={engineRef} world={worldRef} />}
@@ -232,6 +247,37 @@ function Ride() {
       )}
     </div>
   )
+}
+
+const PANEL_CLOSE_MS = 400 // the panel's fade-out (--duration-slow) plus a frame or two
+
+/** Captures the window into the ride's screenshots; false if it failed or the desktop app isn't there. */
+async function takeScreenshot(auto: boolean): Promise<boolean> {
+  if (!bridge) return false
+  const atS = RideStore.getState().elapsedS
+  try {
+    ScreenshotStore.getState().add(await bridge.captureScreen(), atS, auto)
+    return true
+  } catch (e) {
+    console.warn('Screenshot failed', e)
+    return false
+  }
+}
+
+/**
+ * Takes the automatic screenshots (see screenshots.ts) on moving time, only while riding (not
+ * paused or auto-paused) and while nothing covers the ride; a covered one waits until it's clear.
+ */
+function startAutoScreenshots(covered: () => boolean): () => void {
+  let taken = 0
+  let busy = false
+  return RideStore.subscribe((s) => {
+    const due = nextAutoShotS(taken)
+    if (busy || due === null || s.status !== 'riding' || s.elapsedS < due || covered()) return
+    busy = true
+    taken++
+    void takeScreenshot(true).finally(() => { busy = false })
+  })
 }
 
 const LIGHTING_UPDATE_MS = 30_000

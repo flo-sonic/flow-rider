@@ -9,6 +9,7 @@ import { metricsBuffer } from '../ride/MetricsBuffer'
 import { buildGhostTrace, ghostLapTimeS, routeKey } from '../ride/ghost'
 import { MIN_HISTORY_DISTANCE_M, isHistoryRide, rideId, toRecord } from '../ride/history'
 import { clearRideSnapshot } from '../ride/recovery'
+import { ScreenshotStore } from '../ride/screenshots'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { summarize } from '../ride/summary'
 import { RouteStore } from '../route/RouteStore'
@@ -169,6 +170,7 @@ export default function SummaryScreen() {
           />
         )}
         {hasData && canRenderFlyover() && <FlyoverCard routeName={routeName} activityId={activityId} />}
+        {hasData && <ScreenshotsCard routeName={routeName} activityId={activityId} />}
 
         <div className="summary-actions">
           <button className="primary-button big" onClick={() => navigate('/')}>Done</button>
@@ -340,6 +342,48 @@ function FlyoverCard({ routeName, activityId }: { routeName: string; activityId:
             {activityId && bridge && <button className="primary-button" onClick={() => void bridge!.openStravaActivity(activityId)}>Open on Strava ↗</button>}
           </>
         )}
+      </div>
+    </section>
+  )
+}
+
+/**
+ * The screenshots taken during the ride (see screenshots.ts). Strava's API takes no photos, so
+ * the athlete saves them and adds them to the activity in Strava.
+ */
+function ScreenshotsCard({ routeName, activityId }: { routeName: string; activityId: string | null }) {
+  const shots = ScreenshotStore((st) => st.shots)
+  const [savedPath, setSavedPath] = useState<string | null>(null)
+  if (!shots.length || !bridge) return null
+
+  const save = async () => {
+    const stamp = new Date(metricsBuffer.samples[0].timestampS * 1000).toISOString().slice(0, 10)
+    const base = `spinroad-${routeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${stamp}`
+    try {
+      const first = await bridge!.saveScreenshots(shots.map((s) => s.jpeg), base)
+      if (first) setSavedPath(first)
+    } catch (e) {
+      toast(`Could not save the screenshots: ${bridgeError(e)}`, 'error')
+    }
+  }
+
+  return (
+    <section className="summary-card">
+      <div className="flyover-text">
+        <h3>Screenshots</h3>
+        <div className="screenshot-strip">
+          {shots.map((s) => <img key={s.id} src={s.url} alt={`Ride at ${fmtDuration(s.atS)}`} />)}
+        </div>
+        <p className="muted">
+          {savedPath ? `Saved to ${savedPath.replace(/[/\\][^/\\]*$/, '')}. ` : `${shots.length} from your ride. `}
+          Strava doesn't take photos through its API, so add them yourself: open the activity on Strava, edit it and add the photos.
+        </p>
+      </div>
+      <div className="summary-card-actions">
+        {savedPath
+          ? <button className="ghost-button" onClick={() => void bridge!.revealFile(savedPath)}>Show in Finder</button>
+          : <button className={activityId ? 'secondary-button' : 'primary-button'} onClick={() => void save()}>Save screenshots</button>}
+        {activityId && <button className="primary-button" onClick={() => void bridge!.openStravaActivity(activityId)}>Open on Strava ↗</button>}
       </div>
     </section>
   )
