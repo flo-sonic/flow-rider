@@ -25,6 +25,7 @@ import {
 } from '../settings/SettingsStore'
 import { WorkoutStore, currentTargetW } from '../workout/WorkoutStore'
 import { WORKOUTS, averageFraction, powerZone, totalDurationS, watts, type Workout } from '../workout/workouts'
+import { bridge } from '../bridge'
 import AppHeader from './AppHeader'
 import { DEVICE_LABEL, openDevices, statusText } from './DeviceDrawer'
 import ElevationProfile from './ElevationProfile'
@@ -66,6 +67,7 @@ export default function HomeScreen() {
     <div className="screen home">
       <AppHeader />
       <main className="home-main">
+        {!bridge && <WebDemoNotice />}
         <RecoverRide />
         <WeeklyGoalCard />
         <section className="home-section" aria-labelledby="free-ride-title">
@@ -127,6 +129,17 @@ export default function HomeScreen() {
         />
       )}
     </div>
+  )
+}
+
+/** The browser build (the web demo): what it is, and what only the Mac app does. */
+function WebDemoNotice() {
+  return (
+    <p className="notice web-demo-notice">
+      <strong>Browser demo.</strong> No trainer needed: pick a route and press <em>Start demo ride</em> (or try a training).
+      Your settings stay in this browser. Strava upload, saved files and the race radio&rsquo;s voices are in the{' '}
+      <a href="https://github.com/flo-sonic/flow-rider" target="_blank" rel="noreferrer">macOS app</a>.
+    </p>
   )
 }
 
