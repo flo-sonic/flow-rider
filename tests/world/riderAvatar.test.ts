@@ -14,7 +14,8 @@ describe('rider avatar pedalling', () => {
     expect(turns(rpm, fps, 10)).toBeCloseTo((rpm / 60) * 10, 6)
   })
 
-  it('stops the cranks without cadence', () => {
-    expect(turns(0, 60, 5)).toBe(0)
+  it('parks the cranks level when freewheeling', () => {
+    const level = (turns(0, 60, 5) * 2 * Math.PI) % Math.PI
+    expect(level).toBeCloseTo(Math.PI / 2, 2)
   })
 })

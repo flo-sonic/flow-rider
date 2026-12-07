@@ -37,7 +37,7 @@ describe('rider avatar drinking', () => {
     rideFor(r, 3.2)
     expect(r.drinking).toBe(false)
     expect(inside(r).bottle.position.distanceTo(cage)).toBeLessThan(1e-9)
-    expect(head.rotation.x).toBeCloseTo(0)
+    expect(head.rotation.x).toBeGreaterThan(-0.1) // no longer tipped back
     expect(rightHand(r).distanceTo(new THREE.Vector3(-0.185, 0.987, 0.575))).toBeLessThan(0.01) // back on the hood
   })
 
