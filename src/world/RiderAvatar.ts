@@ -11,11 +11,12 @@ const BB = new THREE.Vector3(0, 0.3, 0)
 const HIP = new THREE.Vector3(0, 1.0, -0.19)
 const SHOULDER = new THREE.Vector3(0, 1.36, 0.21)
 const HEAD = new THREE.Vector3(0, 1.48, 0.32)
+const TORSO = HIP.distanceTo(SHOULDER) // the torso mesh is built this long; poses keep it
 const THIGH = 0.45
 const SHIN = 0.45
 const UPPER_ARM = 0.29
 const FOREARM = 0.27
-const SHOULDER_HALF_WIDTH = 0.17
+const SHOULDER_HALF_WIDTH = 0.155
 const HOOD_X = 0.185 // narrow, modern bar width at the hoods
 // Foot on the pedal, in a frame that turns with the foot (toe down = +angle about x): the ball
 // of the foot over the axle, the ankle above and behind it.
@@ -137,7 +138,10 @@ function solveJoint(root: THREE.Vector3, end: THREE.Vector3, l1: number, l2: num
 interface TubeSpec {
   /** Bone lengths; in the bind pose the chain runs straight up +y from the origin. */
   lengths: number[]
-  /** [distance along the chain (m), half-width along bone x, half-depth along bone z]; ends at 0. */
+  /**
+   * [distance along the chain (m), half-width along bone x, half-depth along bone z]; ends at 0.
+   * It may start before 0: that part reaches back past the root joint, into the body it hangs from.
+   */
   profile: [number, number, number][]
   /** Colour at distance s for the surface direction (cx, cz) around the bone axis. */
   color: (s: number, cx: number, cz: number) => THREE.Color
@@ -151,7 +155,7 @@ function skinnedTube(spec: TubeSpec, material: THREE.Material): { mesh: THREE.Sk
   const { lengths, profile, color, breaks = [] } = spec
   const end = profile[profile.length - 1][0]
   const ringSet = new Set<number>(profile.map((p) => p[0]))
-  for (let s = 0; s < end; s += 0.015) ringSet.add(s)
+  for (let s = profile[0][0]; s < end; s += 0.015) ringSet.add(s)
   for (const b of breaks) ringSet.add(b - 0.002).add(b + 0.002)
   const rings = [...ringSet].sort((a, b) => a - b)
 
@@ -447,7 +451,7 @@ export class RiderAvatar {
     const lowerBack = mid.distanceTo(HIP)
     const L = lowerBack + SHOULDER.distanceTo(mid)
     const torsoProfile: [number, number, number][] = (
-      [[0, 0, 0], [0.012, 0.09, 0.07], [0.045, 0.14, 0.11], [0.14, 0.165, 0.125], [0.32, 0.15, 0.11], [0.55, 0.14, 0.1],
+      [[0, 0, 0], [0.025, 0.1, 0.075], [0.08, 0.15, 0.115], [0.14, 0.165, 0.125], [0.32, 0.15, 0.11], [0.55, 0.14, 0.1],
         [0.78, 0.17, 0.11], [0.94, 0.19, 0.11], [1.02, 0.17, 0.1], [1.1, 0.1, 0.07], [1.14, 0, 0]] as const
     ).map(([f, x, z]) => [f * L, x, z])
     const waist = 0.3 * L
@@ -482,7 +486,8 @@ export class RiderAvatar {
     for (const side of [-1, 1]) {
       const arm = skinnedTube({
         lengths: [UPPER_ARM, FOREARM + 0.05],
-        profile: [[0, 0, 0], [0.015, 0.05, 0.05], [0.06, 0.057, 0.055], [0.2, 0.047, 0.046], [UPPER_ARM, 0.039, 0.037],
+        // Starts inside the torso: the top of the sleeve is a rounded shoulder, not a cap at the joint.
+        profile: [[-0.05, 0, 0], [-0.04, 0.038, 0.042], [-0.015, 0.054, 0.056], [0.06, 0.055, 0.053], [0.2, 0.047, 0.046], [UPPER_ARM, 0.039, 0.037],
           [0.36, 0.042, 0.04], [wrist, 0.026, 0.021], [wrist + 0.04, 0.034, 0.02], [wrist + 0.08, 0.028, 0.017], [wrist + 0.1, 0, 0]],
         breaks: [cuff, sleeveEnd, wrist],
         color: (s) => (s < cuff ? KIT.jersey : s < sleeveEnd ? KIT.panel : s < wrist ? KIT.skin : KIT.glove),
@@ -499,7 +504,8 @@ export class RiderAvatar {
     for (const side of [-1, 1]) {
       const leg = skinnedTube({
         lengths: [THIGH, SHIN + 0.03],
-        profile: [[0, 0, 0], [0.02, 0.075, 0.075], [0.06, 0.088, 0.09], [0.2, 0.084, 0.087], [0.36, 0.066, 0.068], [THIGH, 0.05, 0.054],
+        // Starts inside the pelvis: the top of the thigh rounds into the seat of the bibs.
+        profile: [[-0.065, 0, 0], [-0.05, 0.06, 0.065], [-0.015, 0.084, 0.087], [0.06, 0.088, 0.09], [0.2, 0.084, 0.087], [0.36, 0.066, 0.068], [THIGH, 0.05, 0.054],
           [0.53, 0.054, 0.058], [0.62, 0.056, 0.062], [0.74, 0.044, 0.046], [0.86, 0.033, 0.034], [0.91, 0.032, 0.033], [0.93, 0, 0]],
         breaks: [gripper, bibsEnd, sockStart, ...sockBand],
         color: (s) => s < gripper ? KIT.bibs : s < bibsEnd ? KIT.gripper : s < sockStart ? KIT.skin
@@ -892,6 +898,8 @@ export class RiderAvatar {
     const breath = (0.0025 + 0.004 * Math.min(1.3, this.effort)) * Math.sin(this.breathPhase)
     const rock = new THREE.Vector3(-(0.004 + 0.012 * torque) * push * seated, 0.4 * bob, 0)
     shoulder.add(rock)
+    // The back does not shorten: wherever the hips go, the shoulders stay as far from them.
+    shoulder.sub(hip).setLength(TORSO).add(hip)
     shoulder.y += breath
     const hoodRest = (side: number) => this.handSpot(this.arms.find((x) => x.side === side)!).applyQuaternion(this.sway)
     const drink = this.drinkS >= 0 ? this.drinkPose(shoulder.clone().add(HEAD).sub(SHOULDER), hoodRest(-1)) : null
@@ -915,7 +923,7 @@ export class RiderAvatar {
     // Arms: from the shoulders to the hands on the bars (the right one may be drinking).
     for (const arm of this.arms) {
       const { side, bones } = arm
-      const s = shoulder.clone().addScaledVector(roll, SHOULDER_HALF_WIDTH * side).add(new THREE.Vector3(0, -0.03, -0.01))
+      const s = shoulder.clone().addScaledVector(roll, SHOULDER_HALF_WIDTH * side).add(new THREE.Vector3(0, -0.055, -0.01))
       const hand = side < 0 && drink ? drink.hand.clone() : hoodRest(side)
       // Out of reach: the hand stops at the end of the straight arm (the bottle goes with it).
       const reach = UPPER_ARM + FOREARM - 1e-3
