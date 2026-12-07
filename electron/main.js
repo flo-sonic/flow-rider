@@ -7,6 +7,8 @@ const http = require('node:http')
 const crypto = require('node:crypto')
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL
+// End-to-end tests run against a throwaway profile (settings, history, cache).
+if (process.env.SPINROAD_USER_DATA) app.setPath('userData', process.env.SPINROAD_USER_DATA)
 let mainWindow = null
 
 // Electron has no built-in Bluetooth chooser. When the renderer calls
