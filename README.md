@@ -1,12 +1,29 @@
-# Spinroad
+<h1 align="center">Spinroad</h1>
 
-**Indoor cycling on real mountain roads.** Pair a smart trainer, ride the Stelvio or Alpe d'Huez
-rebuilt in 3D from OpenStreetMap and terrain data, follow structured trainings in ERG mode, and
-export the ride to Strava. A desktop app for macOS, with a browser demo that needs no hardware.
+<p align="center">
+  <b>Indoor cycling on real mountain roads.</b><br>
+  Pair a smart trainer and climb the Stelvio, Alpe d'Huez or Sa Calobra, rebuilt in 3D from<br>
+  OpenStreetMap and terrain data. A desktop app for macOS, with a browser demo that needs no hardware.
+</p>
 
-**[Try it in your browser](https://flo-sonic.github.io/flow-rider/)** · **[Watch the 60 s demo](docs/media/spinroad-demo.mp4)** · [Architecture](ARCHITECTURE.md)
+<p align="center">
+  <a href="https://flo-sonic.github.io/flow-rider/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">
+      <img src="docs/media/hero-light.gif" width="880" alt="Spinroad: riding Sa Calobra, racing a ghost, an ERG training and a snowy dusk on Mont Ventoux">
+    </picture>
+  </a>
+</p>
 
-![Riding the Passo dello Stelvio in Spinroad](docs/media/hero.gif)
+<p align="center">
+  <a href="https://flo-sonic.github.io/flow-rider/"><b>Try it in your browser</b></a>
+  &nbsp;·&nbsp;
+  <a href="docs/media/spinroad-demo.mp4"><b>Watch the 60 s demo</b></a>
+  &nbsp;·&nbsp;
+  <a href="ARCHITECTURE.md">Architecture</a>
+  <br><br>
+  <a href="https://github.com/flo-sonic/flow-rider/actions/workflows/ci.yml"><img src="https://github.com/flo-sonic/flow-rider/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
 
 ## What it does
 
