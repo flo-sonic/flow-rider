@@ -11,6 +11,7 @@ export interface Settings {
   bikeMassKg: number
   cdaPreset: CdaPreset
   units: 'metric' | 'imperial'
+  theme: 'dark' | 'light'
   ftpW: number // functional threshold power; training targets are % of it
   ergMode: boolean // trainings: the trainer holds the target power instead of simulating the road
   maxHrBpm: number // for heart-rate zones; 0 = not set
@@ -22,7 +23,7 @@ export interface Settings {
 }
 
 const DEFAULTS: Settings = {
-  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false, raceRadio: true, radioVoice: '', weeklyGoal: null,
+  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', theme: 'dark', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false, raceRadio: true, radioVoice: '', weeklyGoal: null,
 }
 const LOCAL_KEY = 'spinroad.settings'
 
