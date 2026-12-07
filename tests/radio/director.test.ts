@@ -88,7 +88,7 @@ describe('Director', () => {
     const hilly = route(100_000, climbAt(9000, 6000, 5))
     const late = ride({ points: hilly }, { seconds: 2200, speedMs: 8 }).find((s) => s.line.key.startsWith('fuel'))!
     expect(late.atM).toBeGreaterThanOrEqual(15_000)
-  })
+  }, 15_000) // ~1.5 s alone (two long simulated rides); past the 5 s default when every core is busy
 
   it('keeps quiet between lines unless it matters', () => {
     const points = route(30_000, climbAt(12_000, 7200, 7))
