@@ -7,6 +7,8 @@ const http = require('node:http')
 const crypto = require('node:crypto')
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL
+// End-to-end tests run against a throwaway profile (settings, history, cache).
+if (process.env.SPINROAD_USER_DATA) app.setPath('userData', process.env.SPINROAD_USER_DATA)
 let mainWindow = null
 
 // Electron has no built-in Bluetooth chooser. When the renderer calls
@@ -41,6 +43,15 @@ function createWindow() {
       'ble:devices',
       devices.map((d) => ({ id: d.deviceId, name: d.deviceName || 'Unknown device' })),
     )
+  })
+
+  // If the page crashes (e.g. the GPU process dies mid-ride), load it again instead of leaving a
+  // blank window: Home then offers to recover the ride. At most once a minute, so it can't loop.
+  let lastReloadMs = 0
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    if (details.reason === 'clean-exit' || Date.now() - lastReloadMs < 60_000) return
+    lastReloadMs = Date.now()
+    mainWindow.reload()
   })
 
   if (DEV_URL) loadDevServer(DEV_URL, 0)
@@ -127,9 +138,12 @@ ipcMain.handle('cache:read', async (_e, key) => {
   }
 })
 
+// Temp file + rename: a crash mid-write (e.g. the ride-recovery snapshot) can't leave half a file.
 ipcMain.handle('cache:write', async (_e, key, text) => {
-  await fs.mkdir(path.dirname(cachePath(key)), { recursive: true })
-  await fs.writeFile(cachePath(key), text)
+  const file = cachePath(key)
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(`${file}.tmp`, text)
+  await fs.rename(`${file}.tmp`, file)
 })
 
 // Race radio voice: macOS renders speech to a WAV with `say`, so the renderer can play it

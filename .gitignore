@@ -4,5 +4,7 @@ release/
 *.fit
 .DS_Store
 scripts/.cache/
+test-results/
+playwright-report/
 spinroad.db*
 .vercel

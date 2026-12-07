@@ -1,11 +1,84 @@
-# Spinroad
+<h1 align="center">Spinroad</h1>
 
-Solo indoor cycling for macOS: pair a smart trainer (or ride in demo mode), climb real roads
-rebuilt in 3D from OpenStreetMap and terrain data, and export the ride as a FIT file.
+<p align="center">
+  <b>Indoor cycling on real mountain roads.</b><br>
+  Pair a smart trainer and climb the Stelvio, Alpe d'Huez or Sa Calobra, rebuilt in 3D from<br>
+  OpenStreetMap and terrain data. A desktop app for macOS, with a browser demo that needs no hardware.
+</p>
 
-Electron + React + Three.js + Web Bluetooth. Scope: solo free rides with gradient simulation
-and structured trainings with ERG mode; no multiplayer. The one social feature is asynchronous:
-friends race each other's ghosts on a per-route leaderboard (see [Friends server](#friends-server)).
+<p align="center">
+  <a href="https://flo-sonic.github.io/flow-rider/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">
+      <img src="docs/media/hero-light.gif" width="880" alt="Spinroad: riding Sa Calobra, racing a ghost, an ERG training and a snowy dusk on Mont Ventoux">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://flo-sonic.github.io/flow-rider/"><b>Try it in your browser</b></a>
+  &nbsp;·&nbsp;
+  <a href="docs/media/spinroad-demo.mp4"><b>Watch the 60 s demo</b></a>
+  &nbsp;·&nbsp;
+  <a href="ARCHITECTURE.md">Architecture</a>
+  <br><br>
+  <a href="https://github.com/flo-sonic/flow-rider/actions/workflows/ci.yml"><img src="https://github.com/flo-sonic/flow-rider/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
+## What it does
+
+**Riding**
+- **Real climbs in 3D**: ten preset routes (Alpe d'Huez, Mont Ventoux, Stelvio, Tourmalet, Zoncolan,
+  Sa Calobra, the Flemish bergs, Richmond Park and more), or import any GPX file or OSM relation.
+- **Smart-trainer control** over Bluetooth (FTMS): resistance follows the gradient 5 s ahead,
+  plus power meters, cadence sensors and heart-rate straps that reconnect on their own.
+- **A speed model**: your watts, weight, position, the slope and the live wind decide your speed,
+  with momentum when you stop pedalling.
+- **Structured trainings**: ten interval sessions and a ramp FTP test, with ERG mode, live targets,
+  5 s countdowns into every effort, and an easier/harder nudge mid-session.
+- **Pace partner**: race a see-through ghost of your own past ride, or a plan for a target time.
+- **Friends leaderboard**: race your friends' fastest laps on each route. Still solo, nothing is
+  live: a tiny server shares ghosts and ranks them ([Friends server](#friends-server)).
+
+**The world**
+- **Live sun and weather** at the route's real location: dusk, night, rain, snow, fog and wind.
+- **Roadside detail generated from the route**: guard rails on hairpins, numbered hairpin signs,
+  kilometre posts, town signs, a 35 km skyline of real terrain.
+- **Race radio**: a team director calls out climbs, gaps, wind and when to eat.
+
+**After the ride**
+- **Summary** with normalized power, power curve, heart-rate zones and per-effort results.
+- **FIT export and Strava upload** (OAuth; secrets kept in the macOS Keychain).
+- **A 30 s portrait flyover video** of the ride, rendered on demand.
+- **History, weekly goals** by distance, climbing or time, and **crash recovery**: an unfinished
+  ride is saved every 30 s and offered back on the next launch.
+
+## How it's built
+
+Electron + React + Three.js + Web Bluetooth, in strict TypeScript. Riding runs locally and every
+network call is optional; the one backend is the opt-in friends server (a Vercel function on Turso).
+
+- **Every input goes through one `SensorSource` interface**: the physics, HUD and FIT export never
+  know whether a trainer or the demo is riding. That's why the browser demo and the end-to-end
+  test need no hardware.
+- **A 60 fps ride loop** with a once-a-second control path to the trainer (a slew-limited grade
+  command, since trainers don't report the grade they applied).
+- **A world that streams**: the rider stays at the origin to keep float precision, terrain builds
+  within a 4 ms per-frame budget, and the far skyline is drawn in its own depth pass.
+- **A hand-written FIT encoder**, checked against an independent decoder.
+- **Tests**: 270+ unit tests on the pure modules (BLE parsers, physics, routes, FIT, training,
+  radio), a Playwright end-to-end test of a demo ride in the real Electron app, and CI on macOS
+  for every pull request.
+
+[ARCHITECTURE.md](ARCHITECTURE.md) has the data-flow diagram and the design decisions behind it.
+
+## Browser demo
+
+`npx vite build` produces a static site (`dist/`) that runs the same renderer without Electron.
+GitHub Pages publishes it from `main` (`.github/workflows/pages.yml`). Demo rides, trainings,
+the 3D world and the summary all work; settings and history stay in the browser's storage. In
+Chrome you can also try pairing a trainer over Web Bluetooth. Strava upload, saving files, and
+the race radio's macOS voices need the desktop app.
 
 ## Run
 
@@ -14,6 +87,8 @@ npm install
 npm run dev        # Vite + Electron window
 npm test           # vitest: parsers, physics, routes, FIT, summary
 npm run typecheck
+npm run e2e        # Playwright drives the Electron app through a demo ride
+npx vite build     # the web demo alone (dist/, any static host)
 npm run build      # vite build + electron-builder (.dmg in release/)
 ```
 
@@ -122,14 +197,15 @@ friend enters the address, a name and the invite code under Settings → Friends
 
 **Deploy (Vercel + Turso, both free at this scale)**
 
-1. Turso CLI: `brew install tursodatabase/tap/turso`, then `turso auth signup` (or `login`).
-2. `turso db create spinroad-friends` (empty; the server creates its tables on the first request).
-3. `turso db show spinroad-friends --url` gives `TURSO_DATABASE_URL` (`libsql://…`);
-   `turso db tokens create spinroad-friends` gives `TURSO_AUTH_TOKEN`.
-4. On vercel.com: **Add New → Project**, import this repository, set **Root Directory** to `server`
+1. Sign up at [app.turso.tech](https://app.turso.tech) and create a database `spinroad-friends`
+   (empty; the server creates its tables on the first request).
+2. On its page, copy the URL (`libsql://…`) as `TURSO_DATABASE_URL` and create a read-write token
+   as `TURSO_AUTH_TOKEN`. (Or with the CLI: `curl -sSfL https://get.tur.so/install.sh | bash`, then
+   `turso db create`, `turso db show --url`, `turso db tokens create`.)
+3. On vercel.com: **Add New → Project**, import this repository, set **Root Directory** to `server`
    (Framework Preset: Other, no build command). Add the environment variables `TURSO_DATABASE_URL`,
    `TURSO_AUTH_TOKEN` and `SPINROAD_INVITE` (any code you hand to your friends), then Deploy.
-5. Check `https://<project>.vercel.app/health` answers `{"ok":true}` and give friends that address.
+4. Check `https://<project>.vercel.app/health` answers `{"ok":true}` and give friends that address.
 
 Changing the invite code later only affects new riders. Rotating the Turso token: create a new one,
 update it in Vercel, redeploy, then `turso db tokens invalidate spinroad-friends`.
@@ -151,21 +227,6 @@ update it in Vercel, redeploy, then `turso db tokens invalidate spinroad-friends
 | `PUT /v1/routes/:key/ghost` `{routeName, startedAt, trace}` | offer a lap; `{kept, lapS, bestS, rank, of}` |
 | `GET /v1/routes/:key/leaderboard` | top 50, fastest first |
 | `GET /v1/routes/:key/ghosts/:riderId` | a rider's ghost trace to race |
-
-## Architecture
-
-| Layer | Files | Notes |
-|---|---|---|
-| Sensors | `src/sensors/` | `SensorSource` interface; `BLESensorSource` + `MockSensorSource` push into `DeviceStore`. Nothing downstream knows which is active. |
-| BLE | `src/ble/`, `electron/main.js` | Electron has no device chooser: main handles `select-bluetooth-device` and streams devices to our React picker over IPC. Parsers are pure functions. FTMS sends *Request Control* before op `0x11`, falls back to `0x04`. |
-| Physics | `src/physics/` | Steady-state power→speed (Newton, warm-started), gradient, PID slew filter for grade commands. |
-| Route | `src/route/` | Presets in `src/route/presets/*.json`; custom routes via Overpass (+ mirror, cached in `userData`) and optional live elevation. |
-| World | `src/world/` | Rider stays at the origin, the world translates. Road ribbon in 500 m chunks, terrain tiles streamed within a 4 ms/frame budget, instanced trees/rocks. |
-| Ride | `src/ride/` | rAF loop, 1 Hz trainer commands + 1 Hz `MetricsBuffer` samples. BLE data older than 5 s counts as 0 W. |
-| UI | `src/flux.css`, `src/styles.css`, `src/ui/` | Flux design system: tokens copied from the Flux artifact into `flux.css` (fonts bundled via `@fontsource`, no network), app styles in `styles.css` are built on them and follow its component specs. |
-| Strava | `electron/strava.mjs`, `electron/main.js`, `src/strava/`, `src/ui/Strava*.tsx` | OAuth (browser + one-shot `127.0.0.1` callback), token refresh, upload + processing poll. Renderer only sees status. |
-| Friends | `server/`, `electron/friends.mjs`, `src/friends/`, `src/ui/Friends*.tsx` | Ghost/leaderboard server (Vercel function + Turso; `server/node.mjs` runs it locally); main process holds the token and makes the calls. `tests/friends/` runs the client against a real in-memory server. |
-| FIT | `src/fit/` | Hand-rolled encoder: file_id, user_profile, event, record, lap, session (virtual ride), activity. |
 
 ## Preset routes
 

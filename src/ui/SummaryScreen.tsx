@@ -8,6 +8,7 @@ import { saveFitFile } from '../ride/export'
 import { metricsBuffer } from '../ride/MetricsBuffer'
 import { buildGhostTrace, ghostLapTimeS, routeKey } from '../ride/ghost'
 import { MIN_HISTORY_DISTANCE_M, isHistoryRide, rideId, toRecord } from '../ride/history'
+import { clearRideSnapshot } from '../ride/recovery'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { summarize } from '../ride/summary'
 import { RouteStore } from '../route/RouteStore'
@@ -62,9 +63,13 @@ export default function SummaryScreen() {
     const lapM = route.points.length ? route.points[route.points.length - 1].distanceFromStartM : 0
     const ghost = buildGhostTrace(metricsBuffer.samples, lapM)
     const record = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost, SettingsStore.getState().ftpW)
+    // The ride is safe in the history now (or too short to keep): drop its crash-recovery copy.
     if (record) {
-      HistoryStore.getState().save(record).catch((e) => toast(`Could not save the ride to your history: ${bridgeError(e)}`, 'error'))
-    }
+      HistoryStore.getState().save(record).then(
+        () => clearRideSnapshot(),
+        (e) => toast(`Could not save the ride to your history: ${bridgeError(e)}`, 'error'),
+      )
+    } else void clearRideSnapshot()
     // On a friends server, a full lap goes to the route's leaderboard (kept if it is your fastest).
     if (record?.ghost && ghostLapTimeS(record.ghost) !== null && bridge) {
       const trace = record.ghost
