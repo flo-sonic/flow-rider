@@ -1,14 +1,16 @@
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import * as api from '../../electron/friends.mjs'
-import { createApp, lapTimeS } from '../../server/app.mjs'
+import { createClient } from '@libsql/client'
+import { createHandler, lapTimeS } from '../../server/app.mjs'
+import { createNodeServer } from '../../server/node.mjs'
 import { ghostLapTimeS, routeKey, type GhostTrace } from '../../src/ride/ghost'
 import { buildRoute } from '../../src/route/RouteBuilder'
 
 const INVITE = 'tour-de-sofa'
 const ROUTE = 'r139-0a1b2c3d'
 let base = ''
-const server = createApp({ dbPath: ':memory:', inviteCode: INVITE })
+const server = createNodeServer({ dbUrl: ':memory:', inviteCode: INVITE })
 
 beforeAll(() => new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -89,6 +91,19 @@ describe('friends server and client', () => {
 
   it('reports an unreachable server plainly', async () => {
     await expect(api.me(fetch, 'http://127.0.0.1:1', 'x'.repeat(40))).rejects.toThrow('Could not reach the friends server')
+  })
+})
+
+describe('on Vercel', () => {
+  it('routes by the original path that vercel.json passes in ?path=', async () => {
+    const handle = createHandler({ db: createClient({ url: ':memory:' }), inviteCode: INVITE })
+    const res = await handle(new Request('https://friends.example.com/api?path=/v1/riders', {
+      method: 'POST', body: JSON.stringify({ name: 'Vera', invite: INVITE }),
+    }))
+    expect(res.status).toBe(201)
+    const { token } = await res.json()
+    const me = await handle(new Request('https://friends.example.com/api?path=/v1/me', { headers: { Authorization: `Bearer ${token}` } }))
+    expect(await me.json()).toMatchObject({ name: 'Vera' })
   })
 })
 

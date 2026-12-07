@@ -1,5 +1,4 @@
-// Types for app.mjs (used by the tests; the server itself is plain JavaScript).
-import type { Server } from 'node:http'
+// Types for the server modules (used by the tests; the server itself is plain JavaScript).
 
-export function createApp(opts: { dbPath: string; inviteCode: string }): Server
+export function createHandler(opts: { db: unknown; inviteCode: string }): (request: Request) => Promise<Response>
 export function lapTimeS(trace: unknown): number | null

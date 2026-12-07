@@ -23,6 +23,7 @@
     "zustand": "4.5.2"
   },
   "devDependencies": {
+    "@libsql/client": "0.17.4",
     "@types/react": "18.2.73",
     "@types/react-dom": "18.2.23",
     "@types/three": "0.163.0",

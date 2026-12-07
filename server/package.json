@@ -1,0 +1,9 @@
+{
+  "name": "spinroad-friends-server",
+  "private": true,
+  "type": "module",
+  "description": "Shared ghosts and per-route leaderboards for Spinroad. Deployed on Vercel with this folder as the project's root directory.",
+  "engines": { "node": "22.x" },
+  "scripts": { "start": "node index.mjs" },
+  "dependencies": { "@libsql/client": "0.17.4" }
+}

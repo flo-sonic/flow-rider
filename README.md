@@ -108,15 +108,31 @@ rate, cadence, speed, elevation, lap and session totals), flagged as a trainer r
 
 ## Friends server
 
-A tiny self-hosted backend (`server/`, plain Node: `node:http` + `node:sqlite`, no dependencies)
-for a group of friends: shared ghosts and a leaderboard per route. Still solo riding: nothing is live.
+A tiny backend for a group of friends: shared ghosts and a leaderboard per route. Still solo
+riding: nothing is live. `server/app.mjs` is one Web-standard handler (`Request` → `Response`) on
+libSQL: deployed as a **Vercel** function on a **Turso** database, or run locally on a SQLite file.
 
 ```bash
-SPINROAD_INVITE=<code> node server/index.mjs   # Node 22.13+; PORT (8787), SPINROAD_DB (./spinroad.db)
+cd server && npm install
+SPINROAD_INVITE=<code> npm start   # http://localhost:8787, database ./spinroad.db (PORT, SPINROAD_DB)
 ```
 
-Run it behind HTTPS (the app accepts plain `http` only for `localhost`). Each friend enters the
-address, a name and the invite code under Settings → Friends leaderboard.
+The app accepts plain `http` only for `localhost`; anywhere else the server must be `https`. Each
+friend enters the address, a name and the invite code under Settings → Friends leaderboard.
+
+**Deploy (Vercel + Turso, both free at this scale)**
+
+1. Turso CLI: `brew install tursodatabase/tap/turso`, then `turso auth signup` (or `login`).
+2. `turso db create spinroad-friends` (empty; the server creates its tables on the first request).
+3. `turso db show spinroad-friends --url` gives `TURSO_DATABASE_URL` (`libsql://…`);
+   `turso db tokens create spinroad-friends` gives `TURSO_AUTH_TOKEN`.
+4. On vercel.com: **Add New → Project**, import this repository, set **Root Directory** to `server`
+   (Framework Preset: Other, no build command). Add the environment variables `TURSO_DATABASE_URL`,
+   `TURSO_AUTH_TOKEN` and `SPINROAD_INVITE` (any code you hand to your friends), then Deploy.
+5. Check `https://<project>.vercel.app/health` answers `{"ok":true}` and give friends that address.
+
+Changing the invite code later only affects new riders. Rotating the Turso token: create a new one,
+update it in Vercel, redeploy, then `turso db tokens invalidate spinroad-friends`.
 
 - **Auth**: joining needs the invite code and returns a random 256-bit bearer token. The server
   stores only its SHA-256; the app keeps it in the main process, encrypted with the Keychain
@@ -148,7 +164,7 @@ address, a name and the invite code under Settings → Friends leaderboard.
 | Ride | `src/ride/` | rAF loop, 1 Hz trainer commands + 1 Hz `MetricsBuffer` samples. BLE data older than 5 s counts as 0 W. |
 | UI | `src/flux.css`, `src/styles.css`, `src/ui/` | Flux design system: tokens copied from the Flux artifact into `flux.css` (fonts bundled via `@fontsource`, no network), app styles in `styles.css` are built on them and follow its component specs. |
 | Strava | `electron/strava.mjs`, `electron/main.js`, `src/strava/`, `src/ui/Strava*.tsx` | OAuth (browser + one-shot `127.0.0.1` callback), token refresh, upload + processing poll. Renderer only sees status. |
-| Friends | `server/`, `electron/friends.mjs`, `src/friends/`, `src/ui/Friends*.tsx` | Self-hosted ghost/leaderboard server; main process holds the token and makes the calls. `tests/friends/` runs the client against a real in-memory server. |
+| Friends | `server/`, `electron/friends.mjs`, `src/friends/`, `src/ui/Friends*.tsx` | Ghost/leaderboard server (Vercel function + Turso; `server/node.mjs` runs it locally); main process holds the token and makes the calls. `tests/friends/` runs the client against a real in-memory server. |
 | FIT | `src/fit/` | Hand-rolled encoder: file_id, user_profile, event, record, lap, session (virtual ride), activity. |
 
 ## Preset routes
