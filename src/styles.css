@@ -77,17 +77,17 @@ a { color: inherit; text-decoration: none; }
 /* Route select */
 .route-heading { display: flex; align-items: baseline; justify-content: space-between; }
 .route-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: var(--space-3); }
-.route-card { padding: 0 0 var(--space-4); text-align: left; overflow: hidden; }
+.route-card { display: flex; flex-direction: column; padding: 0 0 var(--space-4); text-align: left; overflow: hidden; }
 .route-card:hover { background: var(--bg-overlay); border-color: var(--border-strong); transform: scale(1.02); }
-.route-thumb { display: block; width: 100%; height: 110px; background: var(--bg-base); border-bottom: 1px solid var(--border-subtle); }
+.route-thumb { display: block; flex-shrink: 0; width: 100%; height: 110px; background: var(--bg-base); border-bottom: 1px solid var(--border-subtle); }
 .route-name { font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); padding: var(--space-3) var(--space-4) 2px; }
-.route-sub { color: var(--fg-2); font-size: var(--text-sm); padding: 0 var(--space-4); }
+.route-sub { flex-grow: 1; color: var(--fg-2); font-size: var(--text-sm); padding: 0 var(--space-4); }
 .route-stats { display: flex; gap: var(--space-4); margin: var(--space-3) var(--space-4) 0; padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); color: var(--fg-3); font-size: var(--text-xs); }
 .route-stats b { font-family: var(--font-mono); font-weight: var(--weight-medium); color: var(--fg-1); font-size: var(--text-sm); }
 .attribution { color: var(--fg-3); font-size: var(--text-xs); margin-top: var(--space-6); }
 
 .profile-area { fill: rgba(0, 102, 255, 0.16); }
-.profile-line { fill: none; stroke: var(--accent-400); stroke-width: 1.5; }
+.profile-line { fill: none; stroke: var(--accent-400); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .profile-marker { fill: var(--fg-1); stroke: var(--accent-500); stroke-width: 2.5; }
 .profile-marker-line { stroke: rgba(255, 255, 255, 0.3); stroke-width: 1; stroke-dasharray: 3 3; }
 

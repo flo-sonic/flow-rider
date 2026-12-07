@@ -11,10 +11,12 @@ interface Props {
   width: number
   height: number
   className?: string
+  /** Stretch the drawing to the element's box instead of letterboxing it. */
+  stretch?: boolean
 }
 
 /** Filled elevation profile (SVG) for a distance window, with optional shaded stretches and a position marker. */
-export default function ElevationProfile({ points, fromM = 0, toM, markerM, segments, width, height, className }: Props) {
+export default function ElevationProfile({ points, fromM = 0, toM, markerM, segments, width, height, className, stretch }: Props) {
   const end = points[points.length - 1].distanceFromStartM
   const to = Math.min(toM ?? end, end)
   const { path, area, yOf } = useMemo(() => {
@@ -40,7 +42,7 @@ export default function ElevationProfile({ points, fromM = 0, toM, markerM, segm
     : []
 
   return (
-    <svg className={className} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden>
+    <svg className={className} width={width} height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio={stretch ? 'none' : undefined} aria-hidden>
       {bands.map((b, i) => <rect key={i} x={b.x} y={0} width={Math.max(1, b.x2 - b.x)} height={height} className="profile-segment" />)}
       <path d={area} className="profile-area" />
       <path d={path} className="profile-line" />
