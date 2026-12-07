@@ -5,7 +5,7 @@ import { sampleRoute } from '../route/RouteBuilder'
 import { RouteStore } from '../route/RouteStore'
 import { DeviceStore } from '../sensors/DeviceStore'
 import type { SensorSource } from '../sensors/SensorSource'
-import { physicsConfig } from '../settings/SettingsStore'
+import { physicsConfig, SettingsStore } from '../settings/SettingsStore'
 import { WeatherStore } from '../weather/WeatherStore'
 import type { WorldScene } from '../world/WorldScene'
 import { WorkoutStore, ergTargetW } from '../workout/WorkoutStore'
@@ -185,7 +185,8 @@ export class RideEngine {
       })
     }
 
-    this.world.tick(dtMs, { distanceM: routeM, speedMs, cadence, ghostDistanceM: this.ghostRouteM(), standing })
+    const effort = power / Math.max(1, SettingsStore.getState().ftpW)
+    this.world.tick(dtMs, { distanceM: routeM, speedMs, cadence, ghostDistanceM: this.ghostRouteM(), standing, effort })
   }
 
   /** The pace partner's position on the route (within its lap), or null without one. */

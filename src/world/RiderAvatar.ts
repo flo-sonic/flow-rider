@@ -17,10 +17,29 @@ const UPPER_ARM = 0.29
 const FOREARM = 0.27
 const SHOULDER_HALF_WIDTH = 0.17
 const HOOD_X = 0.185 // narrow, modern bar width at the hoods
-const ANKLE_OFFSET = new THREE.Vector3(0, 0.075, -0.055) // ankle relative to the pedal axle
-// Out of the saddle: hips forward and up, shoulders over the bars.
-const STAND_HIP = new THREE.Vector3(0, 0.1, 0.2)
+// Foot on the pedal, in a frame that turns with the foot (toe down = +angle about x): the ball
+// of the foot over the axle, the ankle above and behind it.
+const ANKLE_OFFSET = new THREE.Vector3(0, 0.085, -0.075)
+const SHOE_OFFSET = new THREE.Vector3(0, 0.035, -0.01)
+const LEG_REACH = THIGH + SHIN - 0.015 // hip to ankle with the knee all but straight
+// Out of the saddle: hips up and forward over the bottom bracket, shoulders over the bars.
+const STAND_HIP = new THREE.Vector3(0, 0.13, 0.19)
 const STAND_SHOULDER = new THREE.Vector3(0, 0.05, 0.1)
+const STAND_BOB = 0.026 // m: the hips drop onto each downstroke
+const STAND_SWAY = [0.06, 0.06] // rad: bike rocks under the rider, easy .. hard (low cadence, high power)
+// Hand positions on the bars (bike frame), and how the shoulders follow them.
+const GRIPS = {
+  hoods: { x: HOOD_X, y: 0.987, z: 0.575, shoulder: new THREE.Vector3(0, 0, 0) },
+  tops: { x: 0.1, y: 0.968, z: 0.55, shoulder: new THREE.Vector3(0, 0.03, -0.01) },
+  drops: { x: HOOD_X + 0.02, y: 0.858, z: 0.57, shoulder: new THREE.Vector3(0, -0.08, 0.03) },
+}
+type Grip = keyof typeof GRIPS
+const GRIP_MOVE_S = 0.4 // one hand to the new position
+const GRIP_HOLD_S = 6 // stays in a position at least this long
+const TUCK_SHOULDER = new THREE.Vector3(0, -0.05, 0.04) // lower still, freewheeling fast downhill
+// Head: gaze a little down the road, quick glances now and then (bike computer, verges, behind).
+const GAZE_PITCH = 0.04 // rad, + is down
+const GLANCE_EVERY_S: [number, number] = [6, 20]
 const BLEND = 0.05 // half-width (m) of the skin weight blend around a joint
 // Drinking: the right hand reaches down for the bottle, brings it up, drinks with the head
 // tipped back, puts it back and returns to the hood. Times in seconds from the start.
@@ -34,6 +53,7 @@ const SIP_DIR = new THREE.Vector3(0, -0.45, -1).normalize() // bottle cap toward
 
 const Y = new THREE.Vector3(0, 1, 0)
 const X = new THREE.Vector3(1, 0, 0)
+const Z = new THREE.Vector3(0, 0, 1)
 const tmp = new THREE.Vector3()
 const bx = new THREE.Vector3()
 const by = new THREE.Vector3()
@@ -43,6 +63,35 @@ const basis = new THREE.Matrix4()
 const smoothstep = (a: number, b: number, v: number) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)))
   return t * t * (3 - 2 * t)
+}
+
+/** Critically damped spring: eases to its target without overshoot, carrying its speed along. */
+class Spring {
+  v = 0
+  constructor(public x = 0) {}
+  step(target: number, dtS: number, omega: number): number {
+    for (let left = dtS; left > 1e-9; left -= 1 / 120) {
+      const h = Math.min(1 / 120, left)
+      this.v += (omega * omega * (target - this.x) - 2 * omega * this.v) * h
+      this.x += this.v * h
+    }
+    return this.x
+  }
+}
+
+/** Slow, irregular drift in -1..1 (a few incommensurate sines): keeps the head from looking frozen. */
+const drift = (t: number, k: number) =>
+  0.55 * Math.sin(0.53 * t + k) + 0.3 * Math.sin(1.37 * t + 2.1 * k) + 0.15 * Math.sin(2.9 * t + 3.3 * k)
+
+const rand = (a: number, b: number) => a + Math.random() * (b - a)
+
+/**
+ * Foot angle (rad, toe down) through the stroke at crank angle `pa` (0 top, π/2 forward):
+ * flattest pushing over the top, toe furthest down pulling through the bottom. Out of the
+ * saddle the heel drops more as the rider's weight lands on the pedal.
+ */
+export function footAngle(pa: number, standing: number): number {
+  return 0.3 - 0.18 * standing - (0.15 + 0.06 * standing) * Math.cos(pa - 1.25)
 }
 
 /** Stretches a unit-height mesh (built along +y) between a and b; sx/sz scale its cross-section. */
@@ -319,13 +368,21 @@ interface Leg {
   pedal: THREE.Mesh
 }
 
-interface Arm { side: number; bones: THREE.Bone[] }
+/** One hand on the bars: moving from one grip to another (t 0..1; 1 = settled). */
+interface Arm { side: number; bones: THREE.Bone[]; from: Grip; to: Grip; t: number }
+
+interface Glance { yaw: number; pitch: number; leftS: number }
+
+const gripSpot = (g: Grip, side: number) => new THREE.Vector3(GRIPS[g].x * side, GRIPS[g].y, GRIPS[g].z)
 
 export class RiderAvatar {
   /** Placed and turned along the road by the scene. */
   readonly group = new THREE.Group()
-  /** Bike and rider; rolls side to side when the rider stands on the pedals. */
+  /** Bike and rider; leans into corners. */
   private body = new THREE.Group()
+  /** The bike alone: rocks under the rider out of the saddle. */
+  private bike = new THREE.Group()
+  private sway = new THREE.Quaternion() // the bike's rock, bike frame → body frame
   private wheels: THREE.Object3D[] = []
   private crank = new THREE.Group()
   private legs: Leg[] = []
@@ -333,10 +390,24 @@ export class RiderAvatar {
   private torsoBones: THREE.Bone[] = []
   private neck: THREE.Mesh
   private head = new THREE.Group()
-  private crankAngle = 0
+  private crankAngle = 0 // crank of the +x leg; 0 = top, π/2 = forward
+  private crank0 = new Spring() // parks the cranks level when freewheeling
   private wheelAngle = 0
-  private standing = 0 // 0 seated .. 1 out of the saddle
+  private stand = new Spring() // 0 seated .. 1 out of the saddle
+  private standTarget = false
   private lean = 0
+  private timeS = Math.random() * 100
+  private effort = 0 // smoothed power / FTP
+  private torque = 0 // 0 spinning easily .. 1 grinding (high effort at low cadence)
+  private breathPhase = 0
+  private tuck = new Spring()
+  private grip: Grip = 'hoods'
+  private gripHeldS = 0
+  private headYaw = new Spring()
+  private headPitch = new Spring(GAZE_PITCH)
+  private headRoll = new Spring()
+  private glance: Glance | null = null
+  private nextGlanceS = rand(...GLANCE_EVERY_S)
   private skeletons: THREE.Skeleton[] = []
   private bottle!: THREE.Mesh
   private cagePos = new THREE.Vector3()
@@ -347,6 +418,7 @@ export class RiderAvatar {
 
   constructor() {
     this.group.add(this.body)
+    this.body.add(this.bike)
     const mat = {
       frame: new THREE.MeshStandardMaterial({ color: 0x24272c, roughness: 0.55, metalness: 0.35 }), // satin carbon
       gold: new THREE.MeshStandardMaterial({ color: 0xd4ab55, roughness: 0.35, metalness: 0.35 }),
@@ -415,7 +487,7 @@ export class RiderAvatar {
         breaks: [cuff, sleeveEnd, wrist],
         color: (s) => (s < cuff ? KIT.jersey : s < sleeveEnd ? KIT.panel : s < wrist ? KIT.skin : KIT.glove),
       }, mat.body)
-      this.arms.push({ side, bones: arm.bones })
+      this.arms.push({ side, bones: arm.bones, from: 'hoods', to: 'hoods', t: 1 })
       this.addSkinned(arm)
     }
 
@@ -433,12 +505,12 @@ export class RiderAvatar {
         color: (s) => s < gripper ? KIT.bibs : s < bibsEnd ? KIT.gripper : s < sockStart ? KIT.skin
           : s > sockBand[0] && s < sockBand[1] ? KIT.sockBand : KIT.sock,
       }, mat.body)
-      // Shoe: rounded, longer than wide, toe slightly down; positioned on the pedal every frame.
-      const shoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.17, 6, 12).rotateX(Math.PI / 2 - 0.12).scale(0.85, 0.75, 1), mat.shoe)
+      // Shoe: rounded, longer than wide; turned with the foot on the pedal every frame.
+      const shoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.17, 6, 12).rotateX(Math.PI / 2).scale(0.85, 0.75, 1), mat.shoe)
       const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.015, 0.06), mat.dark)
       this.legs.push({ side, bones: leg.bones, shoe, pedal })
       this.addSkinned(leg)
-      this.body.add(shoe, pedal)
+      this.bike.add(shoe, pedal) // clipped in: they rock with the bike
     }
     this.pose()
   }
@@ -492,7 +564,7 @@ export class RiderAvatar {
       }
       wheel.add(spin)
       this.wheels.push(wheel)
-      this.body.add(wheel)
+      this.bike.add(wheel)
     }
 
     const seatTop = v(0, 0.84, -0.14)
@@ -500,7 +572,7 @@ export class RiderAvatar {
     const headBottom = v(0, 0.73, 0.475)
     const saddleTop = v(0, 0.975, -0.195)
     const stays = BB.clone().lerp(seatTop, 0.75) // dropped seatstays meet the seat tube low
-    this.body.add(
+    this.bike.add(
       aeroTube(BB, seatTop, 0.036, 0.06, mat.frame), // seat tube
       aeroTube(seatTop.clone().add(v(0, 0, 0.01)), headTop, 0.032, 0.042, mat.frame), // sloping top tube
       aeroTube(BB, headBottom, 0.05, 0.075, mat.frame), // sculpted down tube
@@ -510,24 +582,24 @@ export class RiderAvatar {
     )
     // Gold accent bands on the seat cluster and top of the head tube.
     for (const [p, w, d] of [[seatTop, 0.04, 0.064], [headTop, 0.046, 0.089]] as const) {
-      this.body.add(aeroTube(p.clone().add(v(0, -0.012, 0)), p.clone().add(v(0, -0.002, 0)), w, d, mat.gold))
+      this.bike.add(aeroTube(p.clone().add(v(0, -0.012, 0)), p.clone().add(v(0, -0.002, 0)), w, d, mat.gold))
     }
     for (const side of [-1, 1]) {
       const rearAxle = v(0.06 * side, WHEEL_R, -0.5)
-      this.body.add(
+      this.bike.add(
         aeroTube(rearAxle, BB.clone().setX(0.035 * side), 0.016, 0.03, mat.frame), // chainstay
         aeroTube(rearAxle, stays.clone().setX(0.014 * side), 0.012, 0.02, mat.frame), // dropped seatstay
         aeroTube(v(0.05 * side, WHEEL_R, 0.5), headBottom.clone().add(v(0.03 * side, 0.01, 0)), 0.016, 0.042, mat.frame), // fork blade
       )
     }
-    this.body.add(aeroTube(headBottom.clone().add(v(0, -0.02, 0)), headBottom.clone().add(v(0, 0.02, 0)), 0.09, 0.07, mat.frame)) // fork crown
+    this.bike.add(aeroTube(headBottom.clone().add(v(0, -0.02, 0)), headBottom.clone().add(v(0, 0.02, 0)), 0.09, 0.07, mat.frame)) // fork crown
 
     // Bottle on the down tube.
     const downTube = headBottom.clone().sub(BB).normalize()
     const bottle = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, 0.13, 4, 12), mat.bottle)
     bottle.quaternion.setFromUnitVectors(Y, downTube)
     bottle.position.copy(BB).lerp(headBottom, 0.45).add(new THREE.Vector3(0, downTube.z, -downTube.y).multiplyScalar(0.06))
-    this.body.add(bottle)
+    this.bike.add(bottle)
     this.bottle = bottle
     this.cagePos.copy(bottle.position)
     this.cageQuat.copy(bottle.quaternion)
@@ -536,14 +608,14 @@ export class RiderAvatar {
     const saddle = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 10), mat.dark)
     saddle.scale.set(0.07, 0.02, 0.125)
     saddle.position.set(0, 0.985, -0.18)
-    this.body.add(saddle)
+    this.bike.add(saddle)
 
     // One-piece cockpit: aero stem, flat wing-shaped tops, compact drops and hoods.
     const barCentre = v(0, 0.955, 0.53)
-    this.body.add(aeroTube(headTop.clone().add(v(0, 0.015, 0)), barCentre, 0.032, 0.03, mat.frame))
+    this.bike.add(aeroTube(headTop.clone().add(v(0, 0.015, 0)), barCentre, 0.032, 0.03, mat.frame))
     const tops = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, HOOD_X * 1.8, 4, 12).rotateZ(Math.PI / 2).scale(1, 0.5, 2.1), mat.frame)
     tops.position.copy(barCentre).add(v(0, 0, 0.02))
-    this.body.add(tops)
+    this.bike.add(tops)
     for (const side of [-1, 1]) {
       const x = HOOD_X * side
       const flare = 0.02 * side
@@ -551,10 +623,10 @@ export class RiderAvatar {
         v(x * 0.85, 0.955, 0.55), v(x, 0.955, 0.565), v(x, 0.955, 0.59),
         v(x + flare * 0.5, 0.9, 0.63), v(x + flare, 0.845, 0.605), v(x + flare, 0.845, 0.535),
       ])
-      this.body.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.012, 8), mat.frame))
+      this.bike.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.012, 8), mat.frame))
       const hood = new THREE.Mesh(new THREE.CapsuleGeometry(0.017, 0.055, 4, 8).rotateX(Math.PI / 2), mat.dark)
       hood.position.set(x, 0.972, 0.58)
-      this.body.add(hood)
+      this.bike.add(hood)
     }
 
     // Crankset: two chainrings with a power-meter spider, dark crank arms.
@@ -573,7 +645,7 @@ export class RiderAvatar {
       if (side < 0) arm.rotation.x = Math.PI // left arm opposite the right one
       this.crank.add(arm)
     }
-    this.body.add(this.crank)
+    this.bike.add(this.crank)
 
     // Chain (big ring to cassette) and rear derailleur on the drive side.
     const chainX = -0.07
@@ -581,18 +653,23 @@ export class RiderAvatar {
       v(chainX, BB.y + 0.105, BB.z), v(chainX, WHEEL_R + 0.05, -0.5),
       v(chainX, BB.y - 0.105, BB.z), v(chainX, WHEEL_R - 0.09, -0.49),
     ].flatMap((p) => [p.x, p.y, p.z])
-    this.body.add(new THREE.LineSegments(
+    this.bike.add(new THREE.LineSegments(
       new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(chainPts, 3)), mat.chain,
     ))
     const derailleur = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.09, 0.04), mat.dark)
     derailleur.position.set(chainX, WHEEL_R - 0.05, -0.49)
     derailleur.rotation.x = -0.3
-    this.body.add(derailleur)
+    this.bike.add(derailleur)
   }
 
   /** Mounts an object on the bike (it leans and rocks with it), e.g. the lights. */
   attach(object: THREE.Object3D) {
-    this.body.add(object)
+    this.bike.add(object)
+  }
+
+  /** 0 seated .. 1 out of the saddle. */
+  private get standing(): number {
+    return Math.max(0, Math.min(1, this.stand.x))
   }
 
   /** Takes a drink from the bottle now (unless already drinking). */
@@ -607,20 +684,34 @@ export class RiderAvatar {
   /**
    * `leanRad` > 0 leans bike and rider to the left (into a left-hand corner). `standing`: out of
    * the saddle or not, when the caller knows (the rider's own power and cadence); without it the
-   * avatar stands on steep, slow pitches.
+   * avatar stands on steep, slow pitches. `effort`: power / FTP, when known; it sets how much
+   * the upper body works and how fast the rider breathes.
    */
-  update(dtS: number, speedMs: number, cadenceRpm: number, gradientPercent = 0, leanRad = 0, standing?: boolean) {
+  update(dtS: number, speedMs: number, cadenceRpm: number, gradientPercent = 0, leanRad = 0, standing?: boolean, effort?: number) {
     this.lean = leanRad
+    this.timeS += dtS
     this.wheelAngle += (speedMs / WHEEL_R) * dtS
     for (const w of this.wheels) w.rotation.x = this.wheelAngle
-    this.crankAngle += ((cadenceRpm / 60) * Math.PI * 2) * dtS
-    this.crank.rotation.x = this.crankAngle
-    // Stand on steep, slow pitches; sit back down once it eases (hysteresis avoids flicker).
-    const pedalling = cadenceRpm > 20 && speedMs > 0.5
-    const stand = standing ?? (pedalling && (gradientPercent >= 10 ? cadenceRpm < 75 : this.standing > 0.5 && gradientPercent >= 8 && cadenceRpm < 80))
-    this.standing += ((stand ? 1 : 0) - this.standing) * Math.min(1, dtS * 2.5)
+    this.turnCranks(dtS, speedMs, cadenceRpm, leanRad)
 
-    // Drink every few minutes of riding, when seated and not cornering.
+    const pedalling = cadenceRpm > 20 && speedMs > 0.5
+    const want = standing ?? (pedalling && (gradientPercent >= 10 ? cadenceRpm < 75 : this.standing > 0.5 && gradientPercent >= 8 && cadenceRpm < 80))
+    // A rider gets up as a pedal comes over the top, to stand on its downstroke.
+    const pastTop = ((this.crankAngle % Math.PI) + Math.PI) % Math.PI
+    if (!want) this.standTarget = false
+    else if (!this.standTarget && (cadenceRpm < 30 || (pastTop > 0.15 && pastTop < 0.9))) this.standTarget = true
+    this.stand.step(this.standTarget ? 1 : 0, dtS, this.standTarget ? 7 : 6)
+
+    const effortNow = cadenceRpm < 1 ? 0 : effort ?? Math.max(0.3, Math.min(1.2, 0.55 + 0.05 * gradientPercent))
+    const k = 1 - Math.exp(-dtS / 1.5)
+    this.effort += (effortNow - this.effort) * k
+    const torqueNow = cadenceRpm < 1 ? 0 : smoothstep(0.6, 1.4, (effortNow * 85) / Math.max(40, cadenceRpm))
+    this.torque += (torqueNow - this.torque) * k
+    this.breathPhase += dtS * 2 * Math.PI * ((16 + 22 * Math.min(1.3, this.effort) / 1.3) / 60)
+    const tuck = cadenceRpm < 1 && speedMs > 13 && gradientPercent < -3 && this.grip === 'drops'
+    this.tuck.step(tuck ? 1 : 0, dtS, 3)
+
+    // Drink every few minutes of riding, when seated on the hoods and not cornering.
     if (this.drinkS >= 0) {
       this.drinkS += dtS
       if (this.drinkS >= DRINK.done) {
@@ -629,20 +720,116 @@ export class RiderAvatar {
       }
     } else if (speedMs > 2) {
       this.nextDrinkS -= dtS
-      if (this.nextDrinkS <= 0 && this.standing < 0.05 && Math.abs(leanRad) < 0.1) this.drink()
+      const onHoods = this.arms.every((a) => a.t >= 1 && a.to === 'hoods')
+      if (this.nextDrinkS <= 0 && this.standing < 0.05 && !this.standTarget && onHoods && Math.abs(leanRad) < 0.1) this.drink()
     }
+    this.moveHands(dtS, speedMs, gradientPercent, cadenceRpm < 1)
+    this.moveHead(dtS, speedMs)
     this.pose()
   }
 
+  /** Cranks turn at the ridden cadence; freewheeling, the rider parks them level (outside pedal down in a corner). */
+  private turnCranks(dtS: number, speedMs: number, cadenceRpm: number, leanRad: number) {
+    const spin = (cadenceRpm / 60) * Math.PI * 2
+    if (cadenceRpm >= 1 || speedMs < 0.5) {
+      this.crankAngle += spin * dtS
+      this.crank0.x = this.crankAngle
+      this.crank0.v = spin
+    } else {
+      // Level: the +x crank forward or back. Cornering: the outside crank down (+x crank at the
+      // top in a left-hand corner).
+      const a = this.crankAngle
+      const base = Math.abs(leanRad) > 0.15 ? (leanRad > 0 ? 0 : Math.PI) : Math.PI / 2
+      const period = Math.abs(leanRad) > 0.15 ? 2 * Math.PI : Math.PI
+      const target = base + period * Math.round((a - base) / period)
+      this.crankAngle = this.crank0.step(target, dtS, 5)
+    }
+    this.crank.rotation.x = this.crankAngle
+  }
+
+  /** Where the hands go: drops when fast or descending, tops on slow seated climbs, hoods otherwise. */
+  private chooseGrip(speedMs: number, gradientPercent: number, coasting: boolean): Grip {
+    if (this.standTarget || this.standing > 0.1) return 'hoods'
+    const inDrops = this.grip === 'drops'
+    if (speedMs > (inDrops ? 10.5 : 12.5) || (gradientPercent < (inDrops ? -2 : -3.5) && speedMs > 9)) return 'drops'
+    const onTops = this.grip === 'tops'
+    if (!coasting && gradientPercent > (onTops ? 3.5 : 5) && speedMs < (onTops ? 7 : 5.5)) return 'tops'
+    return 'hoods'
+  }
+
+  /** Changes grip one hand at a time: the +x hand first, the other once it has nearly arrived. */
+  private moveHands(dtS: number, speedMs: number, gradientPercent: number, coasting: boolean) {
+    this.gripHeldS += dtS
+    const settled = this.arms.every((a) => a.t >= 1)
+    const want = this.chooseGrip(speedMs, gradientPercent, coasting)
+    const urgent = want === 'hoods' && this.standTarget
+    if (settled && this.drinkS < 0 && want !== this.grip && (this.gripHeldS >= GRIP_HOLD_S || urgent)) {
+      this.grip = want
+      this.gripHeldS = 0
+      for (const a of this.arms) a.to = want
+      this.arms.find((a) => a.side > 0)!.t = 0
+    }
+    const [first, second] = [...this.arms].sort((a, b) => b.side - a.side)
+    const speed = dtS / (GRIP_MOVE_S * (urgent ? 0.6 : 1))
+    if (first.t < 1) first.t = Math.min(1, first.t + speed)
+    if (second.to !== second.from && second.t >= 1 && first.t > 0.7) second.t = 0
+    else if (second.t < 1) second.t = Math.min(1, second.t + speed)
+    for (const a of this.arms) if (a.t >= 1) a.from = a.to
+  }
+
+  /** Hand position on the bars (bike frame), lifted a little in an arc while it moves. */
+  private handSpot(arm: Arm): THREE.Vector3 {
+    const e = smoothstep(0, 1, arm.t)
+    return gripSpot(arm.from, arm.side).lerp(gripSpot(arm.to, arm.side), e).add(new THREE.Vector3(0, 0.05 * Math.sin(Math.PI * arm.t), -0.02 * Math.sin(Math.PI * arm.t)))
+  }
+
+  /** Share of the hands on `g` (0..1), easing as they move. */
+  private gripShare(g: Grip): number {
+    let w = 0
+    for (const a of this.arms) {
+      const e = smoothstep(0, 1, a.t)
+      w += (a.from === g ? 1 - e : 0) + (a.to === g ? e : 0)
+    }
+    return w / this.arms.length
+  }
+
   /**
-   * Right hand target while drinking (bike frame), how far the shoulders dip towards the bottle
+   * The head keeps its gaze down the road, looks into corners and, riding along calmly, now and
+   * then glances at the bike computer, to the side or back over a shoulder.
+   */
+  private moveHead(dtS: number, speedMs: number) {
+    const calm = this.drinkS < 0 && this.standing < 0.3 && Math.abs(this.lean) < 0.08 && speedMs > 1
+    if (this.glance) {
+      this.glance.leftS -= dtS
+      if (this.glance.leftS <= 0 || !calm) this.glance = null
+    } else if ((this.nextGlanceS -= dtS) <= 0) {
+      this.nextGlanceS = rand(...GLANCE_EVERY_S)
+      const side = Math.random() < 0.5 ? -1 : 1
+      const r = Math.random()
+      if (calm) {
+        this.glance = r < 0.5 ? { yaw: rand(-0.04, 0.04), pitch: rand(0.4, 0.5), leftS: rand(0.6, 1.2) } // bike computer
+          : r < 0.88 ? { yaw: side * rand(0.3, 0.6), pitch: rand(-0.06, 0.06), leftS: rand(0.9, 2.2) } // the verge
+          : { yaw: side * rand(0.9, 1.05), pitch: -0.05, leftS: rand(0.5, 0.8) } // over the shoulder
+      }
+    }
+    const t = this.timeS
+    const g = this.glance
+    const quiet = 1 - 0.6 * this.standing // out of the saddle the head is held steadier
+    this.headYaw.step((g?.yaw ?? 0) + this.lean * 0.8 + 0.035 * quiet * drift(t, 0.3), dtS, g ? 11 : 8)
+    this.headPitch.step(GAZE_PITCH + (g?.pitch ?? 0) - 0.04 * this.standing + 0.12 * this.tuck.x + 0.025 * quiet * drift(t, 1.7), dtS, g ? 12 : 8)
+    // The head stays nearer upright than the leaning bike.
+    this.headRoll.step(this.lean * 0.5 + 0.02 * quiet * drift(t, 4.1), dtS, 6)
+  }
+
+  /**
+   * Right hand target while drinking (body frame), how far the shoulders dip towards the bottle
    * (0..1), how far the head is tipped back (0..1) and the bottle in hand (null: in its cage).
    */
   private drinkPose(head: THREE.Vector3, hood: THREE.Vector3): { hand: THREE.Vector3; dip: number; tilt: number; bottle: THREE.Quaternion | null } {
     const t = this.drinkS
     const { reach, lift, drink, lower, done } = DRINK
     const cageAxis = Y.clone().applyQuaternion(this.cageQuat)
-    const grab = this.cagePos.clone().addScaledVector(cageAxis, BOTTLE_GRIP)
+    const grab = this.cagePos.clone().addScaledVector(cageAxis, BOTTLE_GRIP).applyQuaternion(this.sway)
     const sip = head.clone().add(MOUTH).addScaledVector(SIP_DIR, -(0.1 - BOTTLE_GRIP))
     const hand = t < reach ? hood.clone().lerp(grab, smoothstep(0, reach, t))
       : t < lift ? grab.clone().lerp(sip, smoothstep(reach, lift, t))
@@ -658,42 +845,78 @@ export class RiderAvatar {
   }
 
   private pose() {
-    const a = this.crankAngle // right crank angle; 0 = top, π/2 = forward
+    const a = this.crankAngle
     const st = this.standing
-    const effort = Math.sin(a) // > 0 while the right leg pushes down
-    // Out of the saddle the bike rocks away from the pushing leg.
-    // Rolling about the tyre contact line (y = 0); +x is the rider's left, so a left lean is -z.
-    this.body.rotation.z = -this.lean - 0.1 * st * effort
+    const seated = 1 - st
+    const push = Math.sin(a) // > 0 while the +x leg pushes down, < 0 for the other one
+    const torque = this.torque
 
-    // Torso: hips rock a little with each stroke, shoulders roll against them.
+    // Out of the saddle the bike rocks under the rider, away from the pushing leg, furthest just
+    // past the middle of the downstroke; seated it barely moves. The rider's body does not rock
+    // with it: only the hands and feet, which hold the bike, follow.
+    const swayAngle = st * (STAND_SWAY[0] + STAND_SWAY[1] * torque) * Math.sin(a - 0.25) + seated * 0.012 * torque * push
+    this.bike.rotation.z = swayAngle
+    this.sway.setFromAxisAngle(Z, swayAngle)
+    // Rolling about the tyre contact line (y = 0); +x is the rider's left, so a left lean is -z.
+    this.body.rotation.z = -this.lean
+
+    // Hips: still on the saddle, rocking a touch with hard strokes; standing, they move over the
+    // pushing pedal and drop onto each downstroke. Seated and pushing hard, on the nose of the saddle.
+    const bob = st * STAND_BOB * Math.cos(2 * (a - 0.3))
     const hip = HIP.clone().addScaledVector(STAND_HIP, st)
-    hip.x = 0.006 * effort * (1 - st)
-    const shoulder = SHOULDER.clone().addScaledVector(STAND_SHOULDER, st)
-    shoulder.x = -0.01 * effort
-    const hood = (side: number) => new THREE.Vector3(HOOD_X * side, 0.987, 0.575)
-    const drink = this.drinkS >= 0
-      ? this.drinkPose(shoulder.clone().add(HEAD).sub(SHOULDER), hood(-1))
-      : null
+    hip.x = (0.003 + 0.005 * torque) * push * seated + 0.02 * push * st
+    hip.y += bob
+    hip.z += 0.025 * smoothstep(0.9, 1.25, this.effort) * seated - 0.01 * this.tuck.x
+
+    // Feet: the cleat on the pedal axle, the foot turning through the stroke (bike frame).
+    const feet = this.legs.map(({ side }) => {
+      const pa = a + (side > 0 ? 0 : Math.PI)
+      const axle = new THREE.Vector3(0.125 * side, BB.y + CRANK_R * Math.cos(pa), BB.z + CRANK_R * Math.sin(pa))
+      const turn = new THREE.Quaternion().setFromAxisAngle(X, footAngle(pa, st))
+      return { axle, turn, ankle: ANKLE_OFFSET.clone().applyQuaternion(turn).add(axle).setX(0.115 * side).applyQuaternion(this.sway) }
+    })
+    // Never further from a pedal than the leg reaches: the hips settle onto the straight leg.
+    this.legs.forEach(({ side }, i) => {
+      const ankle = feet[i].ankle
+      const flat = Math.hypot(hip.x + 0.095 * side - ankle.x, hip.z - ankle.z)
+      if (flat < LEG_REACH) hip.y = Math.min(hip.y, ankle.y + Math.sqrt(LEG_REACH ** 2 - flat ** 2))
+    })
+
+    // Shoulders: where the hands are on the bars, a little breathing, and a counter-rock against
+    // the hips that grows with the effort (seated) or follows the rocking bars (standing).
+    const posture = new THREE.Vector3()
+      .addScaledVector(GRIPS.tops.shoulder, this.gripShare('tops'))
+      .addScaledVector(GRIPS.drops.shoulder, this.gripShare('drops'))
+      .addScaledVector(TUCK_SHOULDER, this.tuck.x)
+    const shoulder = SHOULDER.clone().addScaledVector(STAND_SHOULDER, st).add(posture)
+    const breath = (0.0025 + 0.004 * Math.min(1.3, this.effort)) * Math.sin(this.breathPhase)
+    const rock = new THREE.Vector3(-(0.004 + 0.012 * torque) * push * seated, 0.4 * bob, 0)
+    shoulder.add(rock)
+    shoulder.y += breath
+    const hoodRest = (side: number) => this.handSpot(this.arms.find((x) => x.side === side)!).applyQuaternion(this.sway)
+    const drink = this.drinkS >= 0 ? this.drinkPose(shoulder.clone().add(HEAD).sub(SHOULDER), hoodRest(-1)) : null
     // Reaching for the bottle: shoulders down, the right one lowest.
     const dip = drink?.dip ?? 0
     shoulder.y -= DRINK_DIP * dip
-    const roll = new THREE.Vector3(1, (0.03 + 0.04 * st) * effort + 0.6 * dip, 0).normalize() // shoulder line
+    const rollAngle = -(0.015 + 0.045 * torque) * push * seated + 0.5 * swayAngle * st + 0.6 * dip
+    const roll = new THREE.Vector3(1, rollAngle, 0).normalize() // shoulder line
     const mid = this.torsoMid(hip, shoulder)
     const [lower, upper] = this.torsoBones
     orient(lower, hip, mid)
     orient(upper, mid, shoulder, roll)
 
-    // Neck and head, with a small bob on each pedal stroke.
-    const headPos = shoulder.clone().add(HEAD).sub(SHOULDER)
-    headPos.y += 0.005 * Math.cos(2 * a)
+    // Head: carried by the shoulders but held steadier than them, turned by the gaze.
+    const headPos = shoulder.clone().add(HEAD).sub(SHOULDER).addScaledVector(rock, -0.6)
+    headPos.y -= 0.03 * this.tuck.x
     this.head.position.copy(headPos)
-    this.head.rotation.x = -DRINK_HEAD_TILT * (drink?.tilt ?? 0)
+    this.head.rotation.set(this.headPitch.x - DRINK_HEAD_TILT * (drink?.tilt ?? 0), this.headYaw.x, this.headRoll.x, 'YXZ')
     placeTube(this.neck, shoulder.clone().add(new THREE.Vector3(0, 0.02, 0.02)), headPos)
 
-    // Arms: shoulders follow the torso, hands stay on the hoods (the right one may be drinking).
-    for (const { side, bones } of this.arms) {
+    // Arms: from the shoulders to the hands on the bars (the right one may be drinking).
+    for (const arm of this.arms) {
+      const { side, bones } = arm
       const s = shoulder.clone().addScaledVector(roll, SHOULDER_HALF_WIDTH * side).add(new THREE.Vector3(0, -0.03, -0.01))
-      const hand = side < 0 && drink ? drink.hand.clone() : hood(side)
+      const hand = side < 0 && drink ? drink.hand.clone() : hoodRest(side)
       // Out of reach: the hand stops at the end of the straight arm (the bottle goes with it).
       const reach = UPPER_ARM + FOREARM - 1e-3
       if (s.distanceTo(hand) > reach) hand.sub(s).setLength(reach).add(s)
@@ -703,32 +926,30 @@ export class RiderAvatar {
       if (side < 0) this.poseBottle(hand, drink?.bottle ?? null)
     }
 
-    for (const { side, bones, shoe, pedal } of this.legs) {
-      // Right crank (side +1) is at crankAngle, the left one half a turn behind.
-      const pa = a + (side > 0 ? 0 : Math.PI)
-      const pedalPos = new THREE.Vector3(0.125 * side, BB.y + CRANK_R * Math.cos(pa), BB.z + CRANK_R * Math.sin(pa))
-      pedal.position.copy(pedalPos)
-      // Heel drops a little on the downstroke, as in a real pedal stroke.
-      const footPos = pedalPos.clone().setX(0.115 * side)
-      shoe.position.copy(footPos).add(new THREE.Vector3(0, 0.035, 0.015))
-      shoe.rotation.x = 0.12 * Math.sin(pa)
-      const ankle = footPos.clone().add(ANKLE_OFFSET)
+    this.legs.forEach(({ side, bones, shoe, pedal }, i) => {
+      const { axle, turn, ankle } = feet[i]
+      pedal.position.copy(axle)
+      pedal.quaternion.copy(turn)
+      shoe.position.copy(SHOE_OFFSET).applyQuaternion(turn).add(axle).setX(0.115 * side)
+      shoe.quaternion.copy(turn)
       const legHip = hip.clone().setX(hip.x + 0.095 * side)
-      const knee = solveJoint(legHip, ankle, THIGH, SHIN, new THREE.Vector3(0.12 * side, 0, 1))
+      const knee = solveJoint(legHip, ankle, THIGH, SHIN, new THREE.Vector3(0.05 * side, 0, 1))
       orient(bones[0], legHip, knee)
       orient(bones[1], knee, ankle)
-    }
+    })
   }
 
-  /** The bottle in the right hand (held a little below its cap) or back in its cage. */
+  /** The bottle in the right hand (held a little below its cap; body frame) or back in its cage. */
   private poseBottle(hand: THREE.Vector3, held: THREE.Quaternion | null) {
     if (!held) {
       this.bottle.position.copy(this.cagePos)
       this.bottle.quaternion.copy(this.cageQuat)
       return
     }
-    this.bottle.quaternion.copy(held)
-    this.bottle.position.copy(hand).addScaledVector(Y.clone().applyQuaternion(held), -BOTTLE_GRIP)
+    // The bottle hangs on the rocking bike: back into the bike's frame.
+    const unsway = this.sway.clone().invert()
+    this.bottle.quaternion.copy(unsway).multiply(held)
+    this.bottle.position.copy(hand).addScaledVector(Y.clone().applyQuaternion(held), -BOTTLE_GRIP).applyQuaternion(unsway)
   }
 
   dispose() {

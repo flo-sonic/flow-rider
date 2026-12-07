@@ -68,6 +68,7 @@ export interface WorldFrame {
   cadence: number
   ghostDistanceM?: number | null // position on the route (within the lap); null/undefined: no ghost
   standing?: boolean // the rider is out of the saddle (from their power and cadence)
+  effort?: number // power / FTP: how hard the rider is working
 }
 
 /** `size`: render at this fixed size (the flyover video) instead of filling the canvas's parent. */
@@ -235,7 +236,7 @@ export class WorldScene {
     this.lean += (targetLean - this.lean) * (1 - Math.exp(-dt / LEAN_TAU_S))
     // The unclamped step (the engine caps it at 250 ms): clamping would turn the cranks slower than
     // the ridden cadence whenever the frame rate drops below 10 fps.
-    this.rider.update(dtMs / 1000, frame.speedMs, frame.cadence, sampleRoute(this.points, d).gradientPercent, this.lean, frame.standing)
+    this.rider.update(dtMs / 1000, frame.speedMs, frame.cadence, sampleRoute(this.points, d).gradientPercent, this.lean, frame.standing, frame.effort)
 
     if (mode === 'flyover') {
       this.droneCamera(d, riderPos, dt)
