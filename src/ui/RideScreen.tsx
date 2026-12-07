@@ -23,6 +23,8 @@ import { loadSkyline } from '../world/skyline'
 import { sunPosition } from '../world/sun'
 import { WorldScene } from '../world/WorldScene'
 import { PacerStore } from '../ride/PacerStore'
+import { SNAPSHOT_INTERVAL_MS, saveRideSnapshot } from '../ride/recovery'
+import ErrorBoundary from './ErrorBoundary'
 import HUD from './HUD'
 
 export default function RideScreen() {
@@ -72,7 +74,10 @@ function Ride() {
     engine.start()
     const stopRadio = startRaceRadio(() => engine.debug.speedMs)
     void bridge?.keepAwake(true)
+    // A crash or a closed window mid-ride must not lose the ride: Home can recover it from this.
+    const snapshots = setInterval(() => void saveRideSnapshot(), SNAPSHOT_INTERVAL_MS)
     return () => {
+      clearInterval(snapshots)
       void bridge?.keepAwake(false)
       alive = false
       stopRadio()
@@ -151,7 +156,9 @@ function Ride() {
   return (
     <div className={`ride-screen ${showControls ? '' : 'hide-cursor'}`}>
       <canvas ref={canvasRef} className="world-canvas" />
-      <HUD />
+      <ErrorBoundary fallback={<div className="ride-warnings"><span className="ride-warning">The ride display hit an error. Your ride is still recording; end it with Esc.</span></div>}>
+        <HUD />
+      </ErrorBoundary>
       <DeviceWarnings />
       {status === 'waiting' && !confirmEnd && (
         <div className="ride-banner">
