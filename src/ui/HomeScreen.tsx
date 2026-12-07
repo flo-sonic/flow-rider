@@ -139,7 +139,7 @@ function RouteGrid({ routes, selectedId, onSelect, units }: {
           aria-pressed={r.id === selectedId}
           onClick={() => onSelect(r.id)}
         >
-          <ElevationProfile points={r.points} width={360} height={110} className="route-thumb" />
+          <ElevationProfile points={r.points} width={360} height={110} className="route-thumb" stretch />
           <div className="route-name">{r.name}</div>
           <div className="route-sub">{r.subtitle}</div>
           <div className="route-stats">
