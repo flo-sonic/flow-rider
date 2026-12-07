@@ -95,6 +95,17 @@ export default function SettingsScreen() {
             <button className={s.units === 'imperial' ? 'active' : ''} onClick={() => s.update({ units: 'imperial' })}>mph · mi · ft</button>
           </div>
         </div>
+        <section className="settings-section">
+          <h2>Appearance</h2>
+          <div className="field">
+            <span>Theme</span>
+            <div className="segmented">
+              <button className={s.theme === 'dark' ? 'active' : ''} onClick={() => s.update({ theme: 'dark' })}>Dark</button>
+              <button className={s.theme === 'light' ? 'active' : ''} onClick={() => s.update({ theme: 'light' })}>Light</button>
+            </div>
+            <small className="muted">Rides always use the dark theme, so the dashboard stays readable over the road.</small>
+          </div>
+        </section>
         <RaceRadioSettings />
         <section className="settings-section">
           <h2>Strava</h2>
