@@ -117,6 +117,24 @@ export const WORKOUTS: Workout[] = [
     steps: [warmup(), ...microSets(2, 10, 30, 1.2, 30, min(5)), cooldown()],
   },
   {
+    id: 'vo2-30-15',
+    name: '30/15s VO2max',
+    summary: '3 sets of 13 × 30 s hard / 15 s easy',
+    focus: ['VO2max', 'Repeatability'],
+    improves:
+      'The Rønnestad session: short recoveries keep oxygen uptake near its maximum for most of each set, so you pile up more time at VO2max than with longer intervals. One of the best-researched ways to raise VO2max.',
+    steps: [warmup(), ...microSets(3, 13, 30, 1.2, 15, min(3)), cooldown()],
+  },
+  {
+    id: 'vo2-40-20',
+    name: '40/20s VO2max',
+    summary: '3 sets of 10 × 40 s hard / 20 s easy',
+    focus: ['VO2max', 'Race surges'],
+    improves:
+      'Longer surges with short breathers: harder to recover between than 30/30s, closer to the repeated attacks of a race. Builds VO2max and the ability to keep responding when the pace never settles.',
+    steps: [warmup(), ...microSets(3, 10, 40, 1.2, 20, min(5)), cooldown()],
+  },
+  {
     id: 'micro-20x15',
     name: '20 × 15 s Micro-bursts',
     summary: '2 sets of 10 × 15 s on / 15 s off',
@@ -171,6 +189,28 @@ export const WORKOUTS: Workout[] = [
       warmup(),
       ...repeats(6, (i) => [work(15, 2.0, `Sprint ${i} of 6 · all out`)], rest(min(4.75), 'Recovery', 0.45)),
       cooldown(),
+    ],
+  },
+  {
+    id: 'endurance-65',
+    name: 'Endurance Ride',
+    summary: 'A long, steady ride in zone 2',
+    focus: ['Aerobic endurance', 'Base'],
+    improves:
+      'An hour at 65–70 % FTP, easy enough to chat. The backbone of every training plan: builds the aerobic engine, burns more fat for fuel and adds volume without the fatigue of hard sessions.',
+    steps: [warmup(), work(min(65), 0.68, 'Endurance'), cooldown()],
+  },
+  {
+    id: 'recovery-30',
+    name: 'Recovery Spin',
+    summary: 'Half an hour of very easy pedalling',
+    focus: ['Recovery'],
+    improves:
+      'Keeps the legs moving at about 50 % FTP the day after a hard session. Gets blood flowing and helps you recover without adding training stress. Keep it easy even if you feel good.',
+    steps: [
+      { kind: 'warmup', label: 'Warm-up', durationS: min(5), from: 0.4, to: 0.5 },
+      work(min(30), 0.5, 'Easy spin'),
+      { kind: 'cooldown', label: 'Cool-down', durationS: min(5), from: 0.5, to: 0.4 },
     ],
   },
 ]
