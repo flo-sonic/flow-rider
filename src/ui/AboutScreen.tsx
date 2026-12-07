@@ -35,7 +35,7 @@ export default function AboutScreen() {
         <section className="settings-section" id="privacy">
           <h2>Privacy</h2>
           <p>
-            Spinroad has no account, no analytics and no tracking. Your settings, paired devices and ride history are stored
+            Spinroad needs no account and has no analytics or tracking. Your settings, paired devices and ride history are stored
             only on this computer.
           </p>
           <p>The app connects to the internet only in these cases:</p>
@@ -46,6 +46,11 @@ export default function AboutScreen() {
               <b>Strava</b>, only after you connect your account: rides you choose to upload (power, heart rate, cadence,
               speed and the virtual route's GPS track) are sent to Strava. Strava's tokens are encrypted with the macOS
               Keychain. Disconnecting revokes Spinroad's access.
+            </li>
+            <li>
+              <b>Friends leaderboard</b>, only after you join a friends server: your name and, for each route, your fastest
+              lap's time, date and distance over time are sent to that server and shown to everyone on it. No power, heart
+              rate or location. Leaving deletes them from the server.
             </li>
           </ul>
           <p>

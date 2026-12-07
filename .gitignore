@@ -4,3 +4,4 @@ release/
 *.fit
 .DS_Store
 scripts/.cache/
+spinroad.db*

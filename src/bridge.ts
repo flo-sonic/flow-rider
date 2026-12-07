@@ -1,6 +1,7 @@
 // Typed access to the Electron preload bridge. `bridge` is undefined when the renderer
 // runs in a plain browser (e.g. `vite` alone), so every caller has a browser fallback.
 
+import type { GhostTrace } from './ride/ghost'
 import type { SegmentCandidate } from './route/segments'
 
 export interface BleDeviceInfo { id: string; name: string }
@@ -9,6 +10,13 @@ export interface BleDeviceInfo { id: string; name: string }
 export interface StravaStatus { configured: boolean; clientId: string; connected: boolean; athlete: string | null; segments: boolean }
 export interface StravaSegmentRecords { id: number; kom: string | null; qom: string | null; prS: number | null }
 export interface StravaUploadMeta { name: string; description: string; externalId: string }
+
+/** The friends server (shared ghosts, leaderboards). `server` stays set after leaving, to rejoin. */
+export interface FriendsStatus { joined: boolean; server: string; name: string | null }
+export interface LeaderboardEntry { riderId: string; name: string; lapS: number; startedAt: number; me: boolean }
+export interface SharedGhost { name: string; lapS: number; startedAt: number; trace: GhostTrace }
+/** `kept`: this lap is now the rider's ghost on the route; rank and count are for their best lap. */
+export interface SubmitResult { kept: boolean; lapS: number; bestS: number; rank: number; of: number }
 
 export interface Bridge {
   onBleDevices(cb: (devices: BleDeviceInfo[]) => void): () => void
@@ -37,6 +45,13 @@ export interface Bridge {
   stravaKnownSegments(bounds: [number, number, number, number], ids: number[]): Promise<{ candidates: SegmentCandidate[]; records: StravaSegmentRecords[] }>
   stravaSegmentRecords(ids: number[]): Promise<StravaSegmentRecords[]>
   openStravaActivity(activityId: string): Promise<void>
+  friendsStatus(): Promise<FriendsStatus>
+  friendsJoin(server: string, name: string, invite: string): Promise<FriendsStatus>
+  /** Deletes the rider and their ghosts from the server. */
+  friendsLeave(): Promise<FriendsStatus>
+  friendsSubmit(routeKey: string, ride: { routeName: string; startedAt: number; trace: GhostTrace }): Promise<SubmitResult>
+  friendsLeaderboard(routeKey: string): Promise<LeaderboardEntry[]>
+  friendsGhost(routeKey: string, riderId: string): Promise<SharedGhost>
   /** Installed speech voices (macOS); empty where speech can't be rendered to audio. */
   ttsVoices(): Promise<{ name: string; lang: string }[]>
   /** `text` spoken by `voice` (empty: the system voice) at `rate` words per minute, as WAV bytes; null where unsupported. */

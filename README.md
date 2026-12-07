@@ -4,7 +4,8 @@ Solo indoor cycling for macOS: pair a smart trainer (or ride in demo mode), clim
 rebuilt in 3D from OpenStreetMap and terrain data, and export the ride as a FIT file.
 
 Electron + React + Three.js + Web Bluetooth. Scope: solo free rides with gradient simulation
-and structured trainings with ERG mode; no multiplayer.
+and structured trainings with ERG mode; no multiplayer. The one social feature is asynchronous:
+friends race each other's ghosts on a per-route leaderboard (see [Friends server](#friends-server)).
 
 ## Run
 
@@ -50,6 +51,8 @@ If `npm run dev` reports that Electron failed to install, run `node node_modules
    or set a **target time** for one lap. The plan solves the speed model for a power that rises on
    the steep parts and eases on flats and descents (±3 % per 1 % of gradient, 60–120 % of the
    base), shows the target power at each point on the HUD, and a ghost rides the plan.
+   **Friends** (after joining a friends server in Settings): the route's leaderboard, fastest lap
+   per rider; pick a row to race that rider's ghost.
 3. **Ride**: the clock starts with your first pedal stroke and pauses itself when you stop.
    Move the mouse for on-screen controls, or use `Space` pause · `Esc` end · `F` fullscreen ·
    `D` debug overlay (raw readings, physics, commanded grade, fps). The HUD shows W/kg, your
@@ -103,6 +106,36 @@ Each upload is what Zwift sends: the ride's FIT file (virtual ride, GPS track, p
 rate, cadence, speed, elevation, lap and session totals), flagged as a trainer ride and titled
 "Spinroad - <route>", with an `external_id` so the same ride cannot be uploaded twice.
 
+## Friends server
+
+A tiny self-hosted backend (`server/`, plain Node: `node:http` + `node:sqlite`, no dependencies)
+for a group of friends: shared ghosts and a leaderboard per route. Still solo riding: nothing is live.
+
+```bash
+SPINROAD_INVITE=<code> node server/index.mjs   # Node 22.13+; PORT (8787), SPINROAD_DB (./spinroad.db)
+```
+
+Run it behind HTTPS (the app accepts plain `http` only for `localhost`). Each friend enters the
+address, a name and the invite code under Settings → Friends leaderboard.
+
+- **Auth**: joining needs the invite code and returns a random 256-bit bearer token. The server
+  stores only its SHA-256; the app keeps it in the main process, encrypted with the Keychain
+  (`safeStorage`), like the Strava tokens. Leaving deletes the rider and all their ghosts.
+- **Sync**: after each real ride with a full lap, the app offers the ride's ghost trace (distance
+  every 5 s of moving time; no power, heart rate or GPS). Opening a route's leaderboard also offers
+  your fastest local lap, so rides from before joining count. The server computes the lap time
+  itself, rejects implausible traces (backwards, over 30 m/s), and keeps only each rider's fastest lap.
+- **Routes** are keyed by their start, finish and length (`routeKey` in `src/ride/ghost.ts`), not
+  their name: renames keep the leaderboard, and friends importing the same GPX share one.
+
+| Endpoint | |
+|---|---|
+| `POST /v1/riders` `{name, invite}` | join; returns `{id, name, token}` |
+| `GET` / `DELETE /v1/me` | who am I / leave (deletes your ghosts) |
+| `PUT /v1/routes/:key/ghost` `{routeName, startedAt, trace}` | offer a lap; `{kept, lapS, bestS, rank, of}` |
+| `GET /v1/routes/:key/leaderboard` | top 50, fastest first |
+| `GET /v1/routes/:key/ghosts/:riderId` | a rider's ghost trace to race |
+
 ## Architecture
 
 | Layer | Files | Notes |
@@ -115,6 +148,7 @@ rate, cadence, speed, elevation, lap and session totals), flagged as a trainer r
 | Ride | `src/ride/` | rAF loop, 1 Hz trainer commands + 1 Hz `MetricsBuffer` samples. BLE data older than 5 s counts as 0 W. |
 | UI | `src/flux.css`, `src/styles.css`, `src/ui/` | Flux design system: tokens copied from the Flux artifact into `flux.css` (fonts bundled via `@fontsource`, no network), app styles in `styles.css` are built on them and follow its component specs. |
 | Strava | `electron/strava.mjs`, `electron/main.js`, `src/strava/`, `src/ui/Strava*.tsx` | OAuth (browser + one-shot `127.0.0.1` callback), token refresh, upload + processing poll. Renderer only sees status. |
+| Friends | `server/`, `electron/friends.mjs`, `src/friends/`, `src/ui/Friends*.tsx` | Self-hosted ghost/leaderboard server; main process holds the token and makes the calls. `tests/friends/` runs the client against a real in-memory server. |
 | FIT | `src/fit/` | Hand-rolled encoder: file_id, user_profile, event, record, lap, session (virtual ride), activity. |
 
 ## Preset routes
