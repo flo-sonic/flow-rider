@@ -4,9 +4,9 @@ import { WORKOUTS, averageFraction, positionAt, powerZone, rampTestFtp, totalDur
 const byId = (id: string) => WORKOUTS.find((w) => w.id === id)!
 
 describe('workouts', () => {
-  it('ships ten trainings and a ramp test, each warm-up → efforts → cool-down', () => {
-    expect(WORKOUTS).toHaveLength(11)
-    expect(new Set(WORKOUTS.map((w) => w.id)).size).toBe(11)
+  it('ships fourteen trainings and a ramp test, each warm-up → efforts → cool-down', () => {
+    expect(WORKOUTS).toHaveLength(15)
+    expect(new Set(WORKOUTS.map((w) => w.id)).size).toBe(15)
     for (const w of WORKOUTS) {
       expect(w.steps[0].kind).toBe('warmup')
       expect(w.steps.at(-1)!.kind).toBe('cooldown')
@@ -30,6 +30,27 @@ describe('workouts', () => {
     const work = byId('micro-20x15').steps.filter((s) => s.kind === 'work')
     expect(work).toHaveLength(20)
     expect(work.every((s) => s.durationS === 15)).toBe(true)
+  })
+
+  it('builds 30/15s as 3 sets of 13 with 15 s floats and 3 min between sets', () => {
+    const steps = byId('vo2-30-15').steps
+    const work = steps.filter((s) => s.kind === 'work')
+    expect(work).toHaveLength(39)
+    expect(work.every((s) => s.durationS === 30)).toBe(true)
+    expect(steps.filter((s) => s.label === 'Float').every((s) => s.durationS === 15)).toBe(true)
+    expect(steps.filter((s) => s.label === 'Between sets').map((s) => s.durationS)).toEqual([180, 180])
+  })
+
+  it('builds 40/20s as 3 sets of 10', () => {
+    const work = byId('vo2-40-20').steps.filter((s) => s.kind === 'work')
+    expect(work).toHaveLength(30)
+    expect(work.every((s) => s.durationS === 40)).toBe(true)
+  })
+
+  it('keeps the endurance ride in zone 2 and the recovery spin in zone 1', () => {
+    const zones = (id: string) => byId(id).steps.flatMap((s) => [powerZone(s.from), powerZone(s.to)])
+    expect(byId('endurance-65').steps.filter((s) => s.kind === 'work').map((s) => powerZone(s.from))).toEqual([2])
+    expect(Math.max(...zones('recovery-30'))).toBe(1)
   })
 
   it('finds the step, countdown and ramped target at a moment in the ride', () => {
