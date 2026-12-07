@@ -100,6 +100,28 @@ ipcMain.handle('video:save', async (_e, bytes, defaultName) => {
   return filePath
 })
 
+// Ride screenshots: the window as shown (3D world and HUD), at most 1920 px wide, as JPEG.
+const SCREENSHOT_MAX_WIDTH = 1920
+ipcMain.handle('screen:capture', async () => {
+  let image = await mainWindow.webContents.capturePage()
+  if (image.getSize().width > SCREENSHOT_MAX_WIDTH) image = image.resize({ width: SCREENSHOT_MAX_WIDTH, quality: 'best' })
+  return new Uint8Array(image.toJPEG(90))
+})
+
+// Saves the screenshots as <baseName>-1.jpg, -2.jpg ... in a folder the athlete picks; returns the first file.
+ipcMain.handle('screenshots:save', async (_e, jpegs, baseName) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+    title: 'Save screenshots to folder',
+    buttonLabel: 'Save here',
+    defaultPath: app.getPath('pictures'),
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  if (canceled || !filePaths[0]) return null
+  const files = jpegs.map((_, i) => path.join(filePaths[0], `${baseName}-${i + 1}.jpg`))
+  await Promise.all(jpegs.map((jpeg, i) => fs.writeFile(files[i], Buffer.from(jpeg))))
+  return files[0]
+})
+
 // During a ride: no display sleep or screen saver (the rider isn't touching the Mac).
 let keepAwakeId = null
 ipcMain.handle('power:keep-awake', (_e, on) => {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { bridge, bridgeError } from '../bridge'
 import { encodeRide, saveFitFile } from '../ride/export'
 import { metricsBuffer } from '../ride/MetricsBuffer'
+import { ScreenshotStore } from '../ride/screenshots'
 import { SettingsStore } from '../settings/SettingsStore'
 import { StravaStore } from '../strava/StravaStore'
 import StravaConnect from './StravaConnect'
@@ -27,6 +28,7 @@ export default function StravaUploadDialog({ routeName, onClose, onUploaded }: {
   const [name, setName] = useState(`Spinroad - ${routeName}`)
   const [description, setDescription] = useState('')
   const [step, setStep] = useState<Step>({ kind: 'confirm' })
+  const shots = ScreenshotStore((s) => s.shots.length)
 
   useEffect(() => {
     void StravaStore.getState().load()
@@ -65,6 +67,7 @@ export default function StravaUploadDialog({ routeName, onClose, onUploaded }: {
           <>
             <h2 id="strava-title">{step.duplicate ? 'Already on Strava' : 'Uploaded to Strava'}</h2>
             <p>{step.duplicate ? 'This ride was uploaded before.' : `"${name}" is on your Strava feed.`}</p>
+            {shots > 0 && <p className="muted">To add your {shots === 1 ? 'screenshot' : `${shots} screenshots`}, save {shots === 1 ? 'it' : 'them'} from the summary, then edit the activity on Strava.</p>}
             <div className="modal-actions">
               <button className="ghost-button" onClick={onClose}>Done</button>
               <button className="primary-button" onClick={() => void bridge?.openStravaActivity(step.activityId)}>View on Strava ↗</button>

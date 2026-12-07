@@ -25,6 +25,10 @@ export interface Bridge {
   bleUserGesture(): Promise<void>
   saveFit(bytes: Uint8Array, defaultName: string): Promise<string | null>
   saveVideo(bytes: Uint8Array, defaultName: string): Promise<string | null>
+  /** The window as shown, as JPEG bytes. */
+  captureScreen(): Promise<Uint8Array>
+  /** Writes `<baseName>-1.jpg`, `-2.jpg` ... to a folder the athlete picks; the first file's path, or null if cancelled. */
+  saveScreenshots(jpegs: Uint8Array[], baseName: string): Promise<string | null>
   revealFile(filePath: string): Promise<void>
   /** While on: the display doesn't sleep and the screen saver doesn't start. */
   keepAwake(on: boolean): Promise<void>

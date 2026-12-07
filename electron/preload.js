@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('bridge', {
   bleUserGesture: () => ipcRenderer.invoke('ble:user-gesture'),
   saveFit: (bytes, defaultName) => ipcRenderer.invoke('fit:save', bytes, defaultName),
   saveVideo: (bytes, defaultName) => ipcRenderer.invoke('video:save', bytes, defaultName),
+  captureScreen: () => ipcRenderer.invoke('screen:capture'),
+  saveScreenshots: (jpegs, baseName) => ipcRenderer.invoke('screenshots:save', jpegs, baseName),
   revealFile: (filePath) => ipcRenderer.invoke('file:reveal', filePath),
   keepAwake: (on) => ipcRenderer.invoke('power:keep-awake', on),
   loadSettings: () => ipcRenderer.invoke('settings:load'),

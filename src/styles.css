@@ -329,6 +329,8 @@ code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg
 .recover-ride { margin-top: 0; border-color: var(--border-accent); }
 .flyover-text { flex: 1; }
 .flyover-progress { margin-top: var(--space-2); }
+.screenshot-strip { display: flex; gap: var(--space-2); margin: var(--space-2) 0; overflow-x: auto; }
+.screenshot-strip img { height: 72px; border-radius: var(--radius-md); border: 1px solid var(--border-default); }
 .flyover-progress span { animation: none; transition: width 0.2s linear; }
 
 /* Ride: banner, on-screen controls, device warnings */

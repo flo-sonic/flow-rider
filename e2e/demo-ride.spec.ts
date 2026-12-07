@@ -45,6 +45,10 @@ test('first launch, a demo ride and its summary', async () => {
   }))
   expect(fps, 'frames rendered in one second').toBeGreaterThan(10)
 
+  // A screenshot for Strava with the S key.
+  await page.keyboard.press('s')
+  await expect(page.getByText('Screenshot taken')).toBeVisible()
+
   // End it: Esc asks, Enter confirms.
   await page.keyboard.press('Escape')
   await expect(page.getByRole('heading', { name: 'End ride?' })).toBeVisible()
@@ -57,6 +61,11 @@ test('first launch, a demo ride and its summary', async () => {
   await expect(stat('Moving time')).not.toContainText('00:00')
   expect(Number(await stat('Avg power').locator('.stat-value').textContent().then((t) => t?.match(/\d+/)?.[0]))).toBeGreaterThan(50)
   await expect(page.getByText('Demo ride, not saved to your history')).toBeVisible()
+
+  // The screenshot waits on the summary, to be saved and added to the activity in Strava.
+  const shots = page.locator('.summary-card', { has: page.getByRole('heading', { name: 'Screenshots' }) }).locator('img')
+  await expect(shots).toHaveCount(1)
+  expect(await shots.evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth))).toBeGreaterThan(500)
 
   // Demo rides stay out of the history file.
   const rides = await readFile(path.join(userData, 'rides.json'), 'utf8').catch(() => '[]')
