@@ -37,6 +37,8 @@
 - **Structured trainings**: ten interval sessions and a ramp FTP test, with ERG mode, live targets,
   5 s countdowns into every effort, and an easier/harder nudge mid-session.
 - **Pace partner**: race a see-through ghost of your own past ride, or a plan for a target time.
+- **Friends leaderboard**: race your friends' fastest laps on each route. Still solo, nothing is
+  live: a tiny server shares ghosts and ranks them ([Friends server](#friends-server)).
 
 **The world**
 - **Live sun and weather** at the route's real location: dusk, night, rain, snow, fog and wind.
@@ -53,8 +55,8 @@
 
 ## How it's built
 
-Electron + React + Three.js + Web Bluetooth, in strict TypeScript. Everything runs locally:
-no backend, and the only network calls are optional.
+Electron + React + Three.js + Web Bluetooth, in strict TypeScript. Riding runs locally and every
+network call is optional; the one backend is the opt-in friends server (a Vercel function on Turso).
 
 - **Every input goes through one `SensorSource` interface**: the physics, HUD and FIT export never
   know whether a trainer or the demo is riding. That's why the browser demo and the end-to-end
@@ -124,6 +126,8 @@ If `npm run dev` reports that Electron failed to install, run `node node_modules
    or set a **target time** for one lap. The plan solves the speed model for a power that rises on
    the steep parts and eases on flats and descents (±3 % per 1 % of gradient, 60–120 % of the
    base), shows the target power at each point on the HUD, and a ghost rides the plan.
+   **Friends** (after joining a friends server in Settings): the route's leaderboard, fastest lap
+   per rider; pick a row to race that rider's ghost.
 3. **Ride**: the clock starts with your first pedal stroke and pauses itself when you stop.
    Move the mouse for on-screen controls, or use `Space` pause · `Esc` end · `F` fullscreen ·
    `D` debug overlay (raw readings, physics, commanded grade, fps). The HUD shows W/kg, your
@@ -176,6 +180,53 @@ The secret and tokens are kept in the main process, encrypted with the macOS Key
 Each upload is what Zwift sends: the ride's FIT file (virtual ride, GPS track, power, heart
 rate, cadence, speed, elevation, lap and session totals), flagged as a trainer ride and titled
 "Spinroad - <route>", with an `external_id` so the same ride cannot be uploaded twice.
+
+## Friends server
+
+A tiny backend for a group of friends: shared ghosts and a leaderboard per route. Still solo
+riding: nothing is live. `server/app.mjs` is one Web-standard handler (`Request` → `Response`) on
+libSQL: deployed as a **Vercel** function on a **Turso** database, or run locally on a SQLite file.
+
+```bash
+cd server && npm install
+SPINROAD_INVITE=<code> npm start   # http://localhost:8787, database ./spinroad.db (PORT, SPINROAD_DB)
+```
+
+The app accepts plain `http` only for `localhost`; anywhere else the server must be `https`. Each
+friend enters the address, a name and the invite code under Settings → Friends leaderboard.
+
+**Deploy (Vercel + Turso, both free at this scale)**
+
+1. Sign up at [app.turso.tech](https://app.turso.tech) and create a database `spinroad-friends`
+   (empty; the server creates its tables on the first request).
+2. On its page, copy the URL (`libsql://…`) as `TURSO_DATABASE_URL` and create a read-write token
+   as `TURSO_AUTH_TOKEN`. (Or with the CLI: `curl -sSfL https://get.tur.so/install.sh | bash`, then
+   `turso db create`, `turso db show --url`, `turso db tokens create`.)
+3. On vercel.com: **Add New → Project**, import this repository, set **Root Directory** to `server`
+   (Framework Preset: Other, no build command). Add the environment variables `TURSO_DATABASE_URL`,
+   `TURSO_AUTH_TOKEN` and `SPINROAD_INVITE` (any code you hand to your friends), then Deploy.
+4. Check `https://<project>.vercel.app/health` answers `{"ok":true}` and give friends that address.
+
+Changing the invite code later only affects new riders. Rotating the Turso token: create a new one,
+update it in Vercel, redeploy, then `turso db tokens invalidate spinroad-friends`.
+
+- **Auth**: joining needs the invite code and returns a random 256-bit bearer token. The server
+  stores only its SHA-256; the app keeps it in the main process, encrypted with the Keychain
+  (`safeStorage`), like the Strava tokens. Leaving deletes the rider and all their ghosts.
+- **Sync**: after each real ride with a full lap, the app offers the ride's ghost trace (distance
+  every 5 s of moving time; no power, heart rate or GPS). Opening a route's leaderboard also offers
+  your fastest local lap, so rides from before joining count. The server computes the lap time
+  itself, rejects implausible traces (backwards, over 30 m/s), and keeps only each rider's fastest lap.
+- **Routes** are keyed by their start, finish and length (`routeKey` in `src/ride/ghost.ts`), not
+  their name: renames keep the leaderboard, and friends importing the same GPX share one.
+
+| Endpoint | |
+|---|---|
+| `POST /v1/riders` `{name, invite}` | join; returns `{id, name, token}` |
+| `GET` / `DELETE /v1/me` | who am I / leave (deletes your ghosts) |
+| `PUT /v1/routes/:key/ghost` `{routeName, startedAt, trace}` | offer a lap; `{kept, lapS, bestS, rank, of}` |
+| `GET /v1/routes/:key/leaderboard` | top 50, fastest first |
+| `GET /v1/routes/:key/ghosts/:riderId` | a rider's ghost trace to race |
 
 ## Preset routes
 

@@ -364,6 +364,62 @@ ipcMain.handle('strava:open-activity', async (_e, activityId) => {
   if (/^\d+$/.test(String(activityId))) await shell.openExternal(`https://www.strava.com/activities/${activityId}`)
 })
 
+// ── Friends server ────────────────────────────────────────────────────────────────────
+// Shared ghosts and per-route leaderboards on a small self-hosted server (server/). The
+// server address and the rider's token live here, encrypted with the macOS Keychain; the
+// renderer only sees the address and rider name.
+const friendsApi = import('./friends.mjs')
+const friendsPath = () => path.join(app.getPath('userData'), 'friends.bin')
+async function loadFriends() {
+  try {
+    return JSON.parse(safeStorage.decryptString(await fs.readFile(friendsPath())))
+  } catch {
+    return {}
+  }
+}
+async function saveFriends(data) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure storage (Keychain) is not available')
+  await fs.writeFile(friendsPath(), safeStorage.encryptString(JSON.stringify(data)))
+}
+const friendsStatus = (d) => ({ joined: Boolean(d.token), server: d.server ?? '', name: d.rider?.name ?? null })
+async function friendsSession() {
+  const d = await loadFriends()
+  if (!d.token) throw new Error('Join a friends server in Settings first')
+  return { api: await friendsApi, base: d.server, token: d.token }
+}
+
+ipcMain.handle('friends:status', async () => friendsStatus(await loadFriends()))
+ipcMain.handle('friends:join', async (_e, server, name, invite) => {
+  const api = await friendsApi
+  const base = api.serverUrl(server)
+  const rider = await api.join(fetch, base, String(name ?? ''), String(invite ?? ''))
+  const data = { server: base, token: rider.token, rider: { id: rider.id, name: rider.name } }
+  await saveFriends(data)
+  return friendsStatus(data)
+})
+ipcMain.handle('friends:leave', async () => {
+  const { api, base, token } = await friendsSession()
+  // Deletes the rider and their ghosts on the server; a server that no longer knows the token is fine.
+  await api.leave(fetch, base, token).catch((e) => { if (e.status !== 401) throw e })
+  const data = { server: base }
+  await saveFriends(data)
+  return friendsStatus(data)
+})
+ipcMain.handle('friends:submit', async (_e, routeKey, ride) => {
+  const { api, base, token } = await friendsSession()
+  return api.submitGhost(fetch, base, token, String(routeKey), {
+    routeName: String(ride?.routeName ?? ''), startedAt: ride?.startedAt, trace: ride?.trace,
+  })
+})
+ipcMain.handle('friends:leaderboard', async (_e, routeKey) => {
+  const { api, base, token } = await friendsSession()
+  return api.leaderboard(fetch, base, token, String(routeKey))
+})
+ipcMain.handle('friends:ghost', async (_e, routeKey, riderId) => {
+  const { api, base, token } = await friendsSession()
+  return api.ghost(fetch, base, token, String(routeKey), String(riderId))
+})
+
 app.whenReady().then(() => {
   if (app.isPackaged) {
     // Strict CSP for the shipped app (the Vite dev server needs inline scripts, so dev is exempt).

@@ -29,6 +29,7 @@ import { bridge } from '../bridge'
 import AppHeader from './AppHeader'
 import { DEVICE_LABEL, openDevices, statusText } from './DeviceDrawer'
 import ElevationProfile from './ElevationProfile'
+import { useFriendsLeaderboard } from './FriendsLeaderboard'
 import RouteSegments from './RouteSegments'
 import WeeklyGoalCard from './WeeklyGoal'
 import WorkoutChart from './WorkoutChart'
@@ -334,11 +335,11 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   )
 }
 
-type PaceMode = 'none' | 'ghost' | 'plan'
+type PaceMode = 'none' | 'ghost' | 'friends' | 'plan'
 
 /**
- * Free rides: race a ghost of a past ride on this route, or follow a pacing plan for a target
- * time. Returns the chosen pace partner (null for none) and the controls to pick it.
+ * Free rides: race a ghost of a past ride on this route or of a friend's fastest lap, or follow a
+ * pacing plan for a target time. Returns the chosen pace partner (null for none) and the controls to pick it.
  */
 function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean): { pacer: Pacer | null; picker: JSX.Element | null } {
   const settings = SettingsStore()
@@ -362,6 +363,8 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean): { pa
     .map((r) => ({ ride: r, lapS: ghostLapTimeS(r.ghost!) }))
     .sort((a, b) => (a.lapS ?? Infinity) - (b.lapS ?? Infinity) || b.ride.startedAt - a.ride.startedAt), [rides, route])
   const ghost = ghosts.find((g) => g.ride.id === ghostId) ?? ghosts[0]
+  const myBest = ghosts[0]?.lapS != null ? ghosts[0].ride : null
+  const friends = useFriendsLeaderboard(route, myBest, enabled && mode === 'friends')
 
   const defaultTarget = fmtDuration(Math.round(etaS / 60) * 60)
   const targetS = parseDuration(targetText || defaultTarget)
@@ -380,6 +383,7 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean): { pa
 
   let pacer: Pacer | null = null
   if (mode === 'ghost' && ghost) pacer = { kind: 'ghost', label: date(ghost.ride.startedAt), trace: ghost.ride.ghost! }
+  if (mode === 'friends') pacer = friends.pacer
   if (mode === 'plan' && plan?.feasible) pacer = { kind: 'plan', plan, points: route.points }
 
   const powers = plan ? plan.powerW : []
@@ -387,7 +391,7 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean): { pa
     <div className="pace-picker">
       <div className="preview-kicker">Pace partner</div>
       <div className="segmented" role="radiogroup" aria-label="Pace partner">
-        {([['none', 'None'], ['ghost', 'Past ride'], ['plan', 'Target time']] as const).map(([m, label]) => (
+        {([['none', 'None'], ['ghost', 'Past ride'], ['friends', 'Friends'], ['plan', 'Target time']] as const).map(([m, label]) => (
           <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'active' : ''} onClick={() => setMode(m)}>{label}</button>
         ))}
       </div>
@@ -401,6 +405,7 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean): { pa
       ) : (
         <p className="preview-note">No ghosts yet. Finish a ride on {route.name} and it appears here to race.</p>
       ))}
+      {mode === 'friends' && friends.element}
       {mode === 'plan' && (
         <>
           <label className="pace-target">

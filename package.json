@@ -24,6 +24,7 @@
     "zustand": "4.5.2"
   },
   "devDependencies": {
+    "@libsql/client": "0.17.4",
     "@playwright/test": "1.58.0",
     "@types/react": "18.2.73",
     "@types/react-dom": "18.2.23",

@@ -6,3 +6,5 @@ release/
 scripts/.cache/
 test-results/
 playwright-report/
+spinroad.db*
+.vercel

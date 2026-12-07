@@ -1,8 +1,9 @@
 # Architecture
 
 Spinroad is a desktop app (Electron) whose renderer is a React + Three.js web app. Everything
-runs locally: there is no backend, and the only network calls are optional (terrain tiles,
-OpenStreetMap for imported routes, Open-Meteo weather, Strava).
+runs locally, and every network call is optional (terrain tiles, OpenStreetMap for imported
+routes, Open-Meteo weather, Strava). The one backend is opt-in: a small friends server (`server/`)
+that shares ghosts and ranks laps per route.
 
 ```mermaid
 flowchart LR
@@ -27,6 +28,7 @@ flowchart LR
   subgraph Main["Electron main"]
     IPC[IPC bridge] --> FS[(userData:<br/>settings, rides,<br/>cache)]
     IPC --> STRAVA[Strava OAuth<br/>+ upload]
+    IPC --> FRIENDS[Friends client<br/>token in Keychain]
     IPC --> BT[Bluetooth<br/>device chooser]
   end
 
@@ -34,6 +36,7 @@ flowchart LR
   S -->|Web Bluetooth| SRC
   SUM -->|bridge.ts| IPC
   BT -.->|device list| SRC
+  FRIENDS <-->|HTTPS| SRV[(Friends server<br/>Vercel + Turso)]
 ```
 
 ## The ride loop
@@ -64,7 +67,8 @@ no frame has run; the rider keeps pedalling with the window covered.
 | Training | `src/workout/` | Interval definitions, ERG targets, intensity nudges, results per effort, ramp FTP test. |
 | World | `src/world/` | Three.js scene: road ribbon, streamed terrain, skyline, roadside objects, rider avatar, sky, weather. |
 | Output | `src/fit/`, `src/flyover/` | FIT encoder; 30 s portrait MP4 of the ride (WebCodecs + `mp4-muxer`). |
-| Main process | `electron/` | Window, Bluetooth chooser, file I/O, Strava OAuth and upload, text-to-speech. |
+| Main process | `electron/` | Window, Bluetooth chooser, file I/O, Strava OAuth and upload, friends server client, text-to-speech. |
+| Friends server | `server/` | One Web-standard handler on libSQL: a Vercel function on Turso, or a local Node server on SQLite. Invite-code sign-up, hashed bearer tokens, best lap per rider and route. |
 
 State lives in small `zustand` stores. Modules that hold logic are pure functions over plain
 data, so they're unit-tested without a browser: 40+ test files cover the parsers, physics,
@@ -115,7 +119,8 @@ snapshot is saved every 30 s, so a crash costs at most 30 s of riding (`src/ride
 ### 8. Secrets stay in the main process
 Strava's client secret and tokens are encrypted with the macOS Keychain (`safeStorage`) and
 never reach the renderer, which only sees connection status. OAuth uses a one-shot
-`127.0.0.1` callback server.
+`127.0.0.1` callback server. The friends server token is kept the same way; the server itself
+stores only its SHA-256.
 
 ### 9. Preset routes are baked offline
 `scripts/gen-elevation.py` and `gen-skyline.py` turn OSM ways and terrain tiles into

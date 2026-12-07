@@ -1,5 +1,6 @@
 // A ride's progress over time, compact enough to keep with every ride in the history, so a
 // later ride on the same route can race it. Distances are over all laps (the route repeats).
+import type { RoutePoint } from '../route/RouteBuilder'
 import type { RideSample } from './MetricsBuffer'
 
 export interface GhostTrace {
@@ -54,3 +55,17 @@ export function ghostTimeAt(trace: GhostTrace, distanceM: number): number | null
 
 /** Moving time of the ghost's first full lap, or null if it never finished one. */
 export const ghostLapTimeS = (trace: GhostTrace) => ghostTimeAt(trace, trace.routeLengthM)
+
+/**
+ * A route's identity on the friends server, from its ends and its length (to 100 m), not its
+ * name: renaming a route keeps its leaderboard, and friends who import the same GPX share one.
+ */
+export function routeKey(points: RoutePoint[]): string {
+  const a = points[0]
+  const b = points[points.length - 1]
+  const lengthHm = Math.round(b.distanceFromStartM / 100)
+  const text = [a.lat, a.lon, b.lat, b.lon].map((x) => x.toFixed(3)).join(',') + `|${lengthHm}`
+  let h = 0x811c9dc5 // FNV-1a
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
+  return `r${lengthHm}-${(h >>> 0).toString(16).padStart(8, '0')}`
+}

@@ -5,6 +5,7 @@ import type { Voice } from '../radio/voices'
 import { CDA_PRESETS, SettingsStore, type CdaPreset } from '../settings/SettingsStore'
 import { diagnosticsReport } from '../support/diagnostics'
 import AppHeader from './AppHeader'
+import FriendsConnect from './FriendsConnect'
 import StravaConnect from './StravaConnect'
 import { toast } from './toast'
 
@@ -99,6 +100,11 @@ export default function SettingsScreen() {
           <h2>Strava</h2>
           <p className="muted">After each ride, Spinroad offers to upload it to your Strava account.</p>
           <StravaConnect />
+        </section>
+        <section className="settings-section">
+          <h2>Friends leaderboard</h2>
+          <p className="muted">Race your friends' ghosts and see who is fastest on each route. Still solo: nobody rides live with you.</p>
+          <FriendsConnect />
         </section>
         <section className="settings-section">
           <h2>Help and legal</h2>

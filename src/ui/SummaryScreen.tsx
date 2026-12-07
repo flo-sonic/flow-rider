@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { bridge, bridgeError } from '../bridge'
+import { bridge, bridgeError, type SubmitResult } from '../bridge'
+import { FriendsStore } from '../friends/FriendsStore'
 import { canRenderFlyover, renderFlyover } from '../flyover/render'
 import { HistoryStore } from '../ride/HistoryStore'
 import { saveFitFile } from '../ride/export'
 import { metricsBuffer } from '../ride/MetricsBuffer'
-import { buildGhostTrace } from '../ride/ghost'
+import { buildGhostTrace, ghostLapTimeS, routeKey } from '../ride/ghost'
 import { MIN_HISTORY_DISTANCE_M, isHistoryRide, rideId, toRecord } from '../ride/history'
 import { clearRideSnapshot } from '../ride/recovery'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
@@ -49,6 +50,7 @@ export default function SummaryScreen() {
   const [askStrava, setAskStrava] = useState(false)
   const [activityId, setActivityId] = useState<string | null>(null)
   const isDemo = DeviceStore((st) => st.sourceMode) === 'mock'
+  const [shared, setShared] = useState<SubmitResult | null>(null)
 
   const hasData = metricsBuffer.length > 0
   const kept = !isDemo && isHistoryRide(metricsBuffer.samples) // saved to the history
@@ -68,6 +70,15 @@ export default function SummaryScreen() {
         (e) => toast(`Could not save the ride to your history: ${bridgeError(e)}`, 'error'),
       )
     } else void clearRideSnapshot()
+    // On a friends server, a full lap goes to the route's leaderboard (kept if it is your fastest).
+    if (record?.ghost && ghostLapTimeS(record.ghost) !== null && bridge) {
+      const trace = record.ghost
+      void FriendsStore.getState().load()
+        .then(() => FriendsStore.getState().status?.joined
+          ? bridge!.friendsSubmit(routeKey(route.points), { routeName: route.name, startedAt: record.startedAt, trace }).then(setShared)
+          : undefined)
+        .catch((e) => toast(`Could not share the lap with your friends: ${bridgeError(e)}`, 'error'))
+    }
   }, [])
 
   const onUploaded = (id: string) => {
@@ -99,6 +110,19 @@ export default function SummaryScreen() {
           <Stat label="Cadence" value={s.avgCadence ? String(s.avgCadence) : '--'} unit="rpm" sub={s.maxCadence ? `max ${s.maxCadence}` : undefined} />
           <Stat label="Calories" value={String(s.calories ?? 0)} unit="kcal" sub="estimated from your power" />
         </div>
+
+        {shared && (
+          <section className="summary-card">
+            <div>
+              <h3>Friends leaderboard: {ordinal(shared.rank)} of {shared.of}</h3>
+              <p className="muted">
+                {shared.kept
+                  ? `Your lap of ${fmtDuration(shared.lapS)} is now your ghost on ${routeName} for your friends to race.`
+                  : `Lap ${fmtDuration(shared.lapS)}. Your best on ${routeName} stays ${fmtDuration(shared.bestS)}.`}
+              </p>
+            </div>
+          </section>
+        )}
 
         {rampTest && <FtpResult bestMinuteW={rampTest.bestMinuteW} ftpW={rampTest.ftpW} isDemo={isDemo} />}
         {rampTest === null && hasData && (
@@ -368,3 +392,5 @@ export function Stat({ label, value, unit, sub }: { label: string; value: string
     </div>
   )
 }
+
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`

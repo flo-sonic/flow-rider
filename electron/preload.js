@@ -27,6 +27,12 @@ contextBridge.exposeInMainWorld('bridge', {
   stravaKnownSegments: (bounds, ids) => ipcRenderer.invoke('strava:known-segments', bounds, ids),
   stravaSegmentRecords: (ids) => ipcRenderer.invoke('strava:segment-records', ids),
   openStravaActivity: (activityId) => ipcRenderer.invoke('strava:open-activity', activityId),
+  friendsStatus: () => ipcRenderer.invoke('friends:status'),
+  friendsJoin: (server, name, invite) => ipcRenderer.invoke('friends:join', server, name, invite),
+  friendsLeave: () => ipcRenderer.invoke('friends:leave'),
+  friendsSubmit: (routeKey, ride) => ipcRenderer.invoke('friends:submit', routeKey, ride),
+  friendsLeaderboard: (routeKey) => ipcRenderer.invoke('friends:leaderboard', routeKey),
+  friendsGhost: (routeKey, riderId) => ipcRenderer.invoke('friends:ghost', routeKey, riderId),
   ttsVoices: () => ipcRenderer.invoke('tts:voices'),
   ttsRender: (text, voice, rate) => ipcRenderer.invoke('tts:render', text, voice, rate),
 })

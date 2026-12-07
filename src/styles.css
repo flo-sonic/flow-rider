@@ -422,6 +422,15 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .hud-pacer { width: 380px; }
 .pace-picker { display: flex; flex-direction: column; gap: var(--space-2); }
 .pace-picker select { width: 100%; }
+.leaderboard { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; }
+.leaderboard button { width: 100%; display: grid; grid-template-columns: 22px 1fr auto auto; gap: var(--space-2); align-items: baseline; text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 5px 8px; color: var(--fg-2); font-size: var(--text-sm); }
+.leaderboard button:hover { background: var(--bg-hover); color: var(--fg-1); }
+.leaderboard button.active { background: var(--bg-elevated); border-color: var(--border-strong); color: var(--fg-1); }
+.leaderboard button.me .lb-name { font-weight: var(--weight-semibold); }
+.leaderboard .lb-rank { font-family: var(--font-mono); color: var(--fg-3); }
+.leaderboard .lb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leaderboard .lb-date { font-size: var(--text-xs); color: var(--fg-3); }
+.leaderboard .lb-time { font-family: var(--font-mono); color: var(--fg-1); }
 .pace-target { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--fg-2); }
 .pace-target input { width: 110px; font-family: var(--font-mono); }
 .pacer-gap { font-family: var(--font-mono); font-size: var(--text-md); color: var(--fg-1); }
