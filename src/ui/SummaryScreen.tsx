@@ -259,7 +259,7 @@ type FlyoverState =
   | { step: 'failed'; message: string }
 
 /**
- * The 30 s portrait flyover video, made only when asked (it takes a minute of GPU time).
+ * The 15 s portrait flyover video, made only when asked (it takes a minute of GPU time).
  * Strava's API takes activity files only, so the athlete adds the video to the activity in Strava.
  */
 function FlyoverCard({ routeName, activityId }: { routeName: string; activityId: string | null }) {
@@ -315,7 +315,7 @@ function FlyoverCard({ routeName, activityId }: { routeName: string; activityId:
     <section className="summary-card">
       <div className="flyover-text">
         <h3>Flyover video</h3>
-        {state.step === 'idle' && <p className="muted">A 30 second portrait video flying along your ride, with your numbers. Made on this computer in about a minute.</p>}
+        {state.step === 'idle' && <p className="muted">A 15 second portrait video flying along your ride, with your numbers. Made on this computer in under a minute.</p>}
         {state.step === 'rendering' && (
           <>
             <p className="muted">Rendering frame by frame… {Math.round(state.done * 100)} %</p>

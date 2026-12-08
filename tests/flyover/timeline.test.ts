@@ -10,7 +10,7 @@ function ride(seconds: number, speedMs = 5): RideSample[] {
 }
 
 describe('flyoverTimeline', () => {
-  it('is exactly 30 s of frames, the ride over the first 26 s, then a hold at the finish', () => {
+  it('is exactly 15 s of frames, the ride over the first 12 s, then a hold at the finish', () => {
     const samples = ride(3600)
     const frames = flyoverTimeline(samples, 100_000)
     expect(frames).toHaveLength(DURATION_S * FPS)
@@ -33,7 +33,7 @@ describe('flyoverTimeline', () => {
 
   it('averages power over the ride time a frame stands for', () => {
     const frames = flyoverTimeline(ride(3600), 100_000)
-    // 1 h in 26 s: each frame stands for about 4.6 s of alternating 100 / 300 W.
+    // 1 h in 12 s: each frame stands for about 10 s of alternating 100 / 300 W.
     for (const f of frames.slice(1, 50)) {
       expect(f.power).toBeGreaterThanOrEqual(150)
       expect(f.power).toBeLessThanOrEqual(250)
