@@ -18,7 +18,7 @@ import { zoneSplit } from '../ride/weeklyGoal'
 import { hrZone } from '../ride/zones'
 import { WorkoutStore } from '../workout/WorkoutStore'
 import { effortFit, effortKey, trainingResult } from '../workout/result'
-import { POWER_ZONE_NAMES, positionAt, powerZone, totalDurationS, watts, type Step, type Workout } from '../workout/workouts'
+import { POWER_ZONE_NAMES, positionAt, powerZone, stepStartS, totalDurationS, watts, type Step, type Workout } from '../workout/workouts'
 import ElevationProfile from './ElevationProfile'
 import { EffortBars } from './TrainingResultTable'
 import WorkoutChart from './WorkoutChart'
@@ -337,11 +337,13 @@ function WorkoutPanel() {
   const pos = positionAt(workout, elapsed)
   if (!pos) {
     return (
-      <div className="hud-workout done">
-        <span className="hud-label">{workout.name}</span>
-        <strong>Training complete</strong>
-        <span className="wk-next">Ride on freely, or end the ride.</span>
-        <IntervalResults workout={workout} current={null} />
+      <div className="wk-stack">
+        <div className="hud-workout done">
+          <span className="hud-label">{workout.name}</span>
+          <strong>Training complete</strong>
+          <span className="wk-next">Ride on freely, or end the ride.</span>
+          <IntervalResults workout={workout} current={null} />
+        </div>
       </div>
     )
   }
@@ -352,14 +354,13 @@ function WorkoutPanel() {
   const intoWork = pos.next?.kind === 'work'
   const countdown = pos.remainingS <= COUNTDOWN_S && (pos.step.kind === 'work' || intoWork) ? Math.ceil(pos.remainingS) : null
   const countdownLabel = intoWork ? `${pos.next!.label}${pos.step.kind === 'work' ? '' : ' starts'} in` : `${pos.step.label} ends in`
+  // The interval stats show for a while after each effort, then the panel shrinks back.
+  let lastWork = pos.index - 1
+  while (lastWork >= 0 && workout.steps[lastWork].kind !== 'work') lastWork--
+  const showResults = pos.step.kind !== 'work' && lastWork >= 0 && elapsed - stepStartS(workout, lastWork + 1) < RESULTS_S
   return (
-    <>
-      {countdown !== null && (
-        <div className="wk-countdown" key={countdown}>
-          <span className="hud-label">{countdownLabel}</span>
-          <b>{countdown}</b>
-        </div>
-      )}
+    // Stacked so the countdown sits below the panel, however tall the panel is.
+    <div className="wk-stack">
       <div className={`hud-workout ${pos.remainingS <= 5 ? 'ending' : ''}`}>
         <div className="wk-head">
           <span className="hud-label">{pos.step.label}</span>
@@ -381,13 +382,20 @@ function WorkoutPanel() {
           </span>
           <span className="wk-next">{fmtDuration(Math.max(0, totalDurationS(workout) - elapsed))} left</span>
         </div>
-        <IntervalResults workout={workout} current={pos.step} />
+        {showResults && <IntervalResults workout={workout} current={pos.step} />}
       </div>
-    </>
+      {countdown !== null && (
+        <div className="wk-countdown" key={countdown}>
+          <span className="hud-label">{countdownLabel}</span>
+          <b>{countdown}</b>
+        </div>
+      )}
+    </div>
   )
 }
 
 const COUNTDOWN_S = 5
+const RESULTS_S = 30
 
 /**
  * The efforts ridden so far: the last one's average power while recovering from it, and a bar
