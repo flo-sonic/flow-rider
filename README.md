@@ -10,15 +10,13 @@
   <a href="https://flo-sonic.github.io/flow-rider/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">
-      <img src="docs/media/hero-light.gif" width="880" alt="Switchback: riding Sa Calobra, racing a ghost, an ERG training and a snowy dusk on Mont Ventoux">
+      <img src="docs/media/hero-light.gif" width="880" alt="Switchback: a hairpin on the Stelvio, the Paterberg cobbles, racing a ghost on Alpe d'Huez, an ERG training on Sa Calobra and snow at nightfall on Mont Ventoux">
     </picture>
   </a>
 </p>
 
 <p align="center">
   <a href="https://flo-sonic.github.io/flow-rider/"><b>Try it in your browser</b></a>
-  &nbsp;·&nbsp;
-  <a href="docs/media/spinroad-demo.mp4"><b>Watch the 60 s demo</b></a>
   &nbsp;·&nbsp;
   <a href="ARCHITECTURE.md">Architecture</a>
   <br><br>
@@ -34,24 +32,36 @@
   plus power meters, cadence sensors and heart-rate straps that reconnect on their own.
 - **A speed model**: your watts, weight, position, the slope and the live wind decide your speed,
   with momentum when you stop pedalling.
-- **Structured trainings**: ten interval sessions and a ramp FTP test, with ERG mode, live targets,
-  5 s countdowns into every effort, and an easier/harder nudge mid-session.
-- **Pace partner**: race a see-through ghost of your own past ride, or a plan for a target time.
+- **Structured trainings**: fourteen sessions, from a recovery spin to 30/15s and over-unders,
+  plus a ramp FTP test, with ERG mode, live targets, 5 s countdowns into every effort, and an
+  easier/harder nudge mid-session.
+- **Pace partner**: race a see-through ghost of your own past ride or a plan for a target time.
+  On a loop, from lap 2 on, a ghost of your last lap rides with you.
 - **Friends leaderboard**: race your friends' fastest laps on each route. Still solo, nothing is
   live: a tiny server shares ghosts and ranks them ([Friends server](#friends-server)).
+- **Strava segments** timed on the route: built-in segments on the big climbs and your starred
+  segments, with your PR and the KOM / QOM to beat.
 
 **The world**
 - **Live sun and weather** at the route's real location: dusk, night, rain, snow, fog and wind.
+- **Real road surfaces** from OpenStreetMap: the cobbles of the Oude Kwaremont, Paterberg and
+  Koppenberg, and concrete slabs where the road has them.
 - **Roadside detail generated from the route**: guard rails on hairpins, numbered hairpin signs,
   kilometre posts, town signs, a 35 km skyline of real terrain.
+- **A rider that moves like one**: leans and eases through bends, gets out of the saddle on hard
+  surges, and the bike pitches with the slope. Ghosts corner the same way.
 - **Race radio**: a team director calls out climbs, gaps, wind and when to eat.
 
 **After the ride**
 - **Summary** with normalized power, power curve, heart-rate zones and per-effort results.
 - **FIT export and Strava upload** (OAuth; secrets kept in the macOS Keychain).
-- **A 30 s portrait flyover video** of the ride, rendered on demand.
-- **History, weekly goals** by distance, climbing or time, and **crash recovery**: an unfinished
-  ride is saved every 30 s and offered back on the next launch.
+- **Ride screenshots and a 15 s portrait flyover video** for the Strava activity: six screenshots
+  are taken as you ride (S takes more), the video is rendered on demand.
+- **History by week**: a 12-week chart in time, distance or climbing, and each week's totals with
+  the change from the week before.
+- **Weekly goals** by distance, climbing or time, with the progress coloured by power zone.
+- **Crash recovery**: an unfinished ride is saved every 30 s and offered back on the next launch.
+- **Dark and light themes**; rides stay dark, since the HUD is glass over the 3D world.
 
 ## How it's built
 
@@ -66,7 +76,7 @@ network call is optional; the one backend is the opt-in friends server (a Vercel
 - **A world that streams**: the rider stays at the origin to keep float precision, terrain builds
   within a 4 ms per-frame budget, and the far skyline is drawn in its own depth pass.
 - **A hand-written FIT encoder**, checked against an independent decoder.
-- **Tests**: 270+ unit tests on the pure modules (BLE parsers, physics, routes, FIT, training,
+- **Tests**: 300+ unit tests on the pure modules (BLE parsers, physics, routes, FIT, training,
   radio), a Playwright end-to-end test of a demo ride in the real Electron app, and CI on macOS
   for every pull request.
 

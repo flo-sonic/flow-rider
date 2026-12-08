@@ -22,10 +22,11 @@ Past the top of a route you start again at the bottom; the ride ends when you en
 
 ## Trainings
 
-**Training** offers ten interval trainings (2 × 20 threshold, 4 × 5 VO2max, over-unders,
-sprints, …) with targets at your FTP (Settings), plus a **Ramp FTP Test** (1-minute steps, +6 %
-FTP each; your FTP is 75 % of your best minute; the result is saved with the ride in History, and
-one click on the summary or in History makes it your FTP).
+**Training** offers fourteen trainings (2 × 20 threshold, 4 × 5 VO2max, 30/15s, over-unders,
+sprints, an endurance ride, a recovery spin, …) with targets at your FTP (Settings), plus a
+**Ramp FTP Test** (1-minute steps, +6 % FTP each; your FTP is 75 % of your best minute; the
+result is saved with the ride in History, and one click on the summary or in History makes it
+your FTP).
 
 Pick one, then a route. In **ERG mode** (default, `E` toggles in the ride) the trainer holds each
 target power; all-out sprints and ERG off ride the road's gradient. During a training, `-` / `+`
@@ -67,7 +68,7 @@ are several; the summary and History chart them too). The Mac's display stays aw
 
 Totals, NP, power curve and time in heart-rate zones. Upload to Strava (title and description
 editable) or save the FIT file; nothing uploads to Strava on its own. Real rides are saved to
-**History**. **Create video** renders a 30 s portrait (1080×1920) flyover of the ride with your
+**History**. **Create video** renders a 15 s portrait (1080×1920) flyover of the ride with your
 numbers as an MP4, on demand, in about half a minute. Strava's API only takes activity files, so
 add the video to the activity yourself in the Strava app.
 
