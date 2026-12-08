@@ -118,6 +118,7 @@ export class WorldScene {
   private haze = hazeUniforms()
   private ghost: RiderAvatar | null = null
   private ghostLastM: number | null = null
+  private ghostCornering: Cornering | null = null
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly options: WorldSceneOptions = {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -165,6 +166,7 @@ export class WorldScene {
     this.lastDistanceM = 0
     this.cornering = new Cornering(this.path)
     this.cornering.reset(0)
+    this.ghostCornering = null
     // Terrain follows the smooth path itself (not the 10 m chords), so it stays under the road.
     const field = new TerrainField(this.path.densify(TERRAIN_STEP_M, ROAD_EXTEND_M))
     this.terrain = new TerrainMesh(field)
@@ -376,12 +378,17 @@ export class WorldScene {
     ghost.group.visible = d !== null
     if (d === null) return
     const speed = this.ghostLastM !== null && dt > 0 && d >= this.ghostLastM ? (d - this.ghostLastM) / dt : 0
+    // Turns, leans and pitches like the rider; put straight on the road when it appears or starts a new lap.
+    if (!this.ghostCornering || this.ghostLastM === null || Math.abs(d - this.ghostLastM) > 100) {
+      this.ghostCornering = new Cornering(this.path!)
+      this.ghostCornering.reset(d)
+    }
     this.ghostLastM = d
+    const cornering = this.ghostCornering
+    cornering.step(dt, d, speed)
     ghost.group.position.copy(this.lanePoint(d, 0, GHOST_LANE_OFFSET)).sub(riderPos)
-    // Faces along the road, slope included, so it pitches on climbs like the rider's bike.
-    this.path!.sample(d, this.pos, this.tan)
-    ghost.group.lookAt(this.tan.normalize().add(ghost.group.position))
-    ghost.update(dt, speed, speed > 0.5 ? GHOST_CADENCE : 0, sampleRoute(this.points, d).gradientPercent)
+    ghost.group.rotation.set(-cornering.pitchAt(d), cornering.heading, 0, 'YXZ')
+    ghost.update(dt, speed, speed > 0.5 ? GHOST_CADENCE : 0, sampleRoute(this.points, d).gradientPercent, cornering.lean)
   }
 
   /** Sky, sun and fog for the time of day and weather; eased in over a few seconds. */
