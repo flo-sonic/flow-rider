@@ -1,6 +1,9 @@
 import { buildRoute, routeStats, type RoutePoint, type Waypoint } from './RouteBuilder'
+import type { Surface, SurfaceRun } from './RouteStore'
 
-interface PresetFile { id: string; name: string; subtitle: string; source: string; hairpins?: number; points: Waypoint[] }
+interface PresetFile { id: string; name: string; subtitle: string; source: string; hairpins?: number; points: Waypoint[]
+  surfaces?: [from: number, to: number, surface: Surface][] // point indices, from scripts/gen-surface.py
+}
 
 export interface Preset {
   id: string
@@ -8,6 +11,7 @@ export interface Preset {
   subtitle: string
   source: string
   hairpins?: number // the climb's official count of numbered hairpins
+  surfaces: SurfaceRun[] // cobbled and concrete stretches; the rest is asphalt
   points: RoutePoint[]
   distanceM: number
   elevationGainM: number
@@ -19,6 +23,9 @@ const files = import.meta.glob<PresetFile>('./presets/*.json', { eager: true, im
 export const PRESETS: Preset[] = Object.values(files)
   .map((f) => {
     const points = buildRoute(f.points)
-    return { id: f.id, name: f.name, subtitle: f.subtitle, source: f.source, hairpins: f.hairpins, points, ...routeStats(points) }
+    const surfaces = (f.surfaces ?? []).map(([from, to, surface]) => ({
+      fromM: points[from].distanceFromStartM, toM: points[to].distanceFromStartM, surface,
+    }))
+    return { id: f.id, name: f.name, subtitle: f.subtitle, source: f.source, hairpins: f.hairpins, surfaces, points, ...routeStats(points) }
   })
   .sort((a, b) => a.distanceM - b.distanceM)

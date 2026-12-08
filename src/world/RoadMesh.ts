@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { RoutePoint } from '../route/RouteBuilder'
+import type { Surface, SurfaceRun } from '../route/RouteStore'
 
 export const ROAD_HALF_WIDTH = 3.5 // 7 m road
 const VERGE_WIDTH = 1
@@ -22,11 +23,92 @@ function tarmacTexture(): THREE.CanvasTexture {
   g.fillRect(8, 0, 6, 512) // edge lines
   g.fillRect(242, 0, 6, 512)
   g.fillRect(125, 0, 6, 256) // dash: half of the 8 m cycle
+  return roadTexture(c)
+}
+
+function roadTexture(c: HTMLCanvasElement, color = true): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c)
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  tex.colorSpace = THREE.SRGBColorSpace
+  if (color) tex.colorSpace = THREE.SRGBColorSpace
   tex.anisotropy = 8
   return tex
+}
+
+/**
+ * Flemish cobbles (setts): rows of grey-brown stones across the road, joints full of dirt,
+ * no road markings. Returns the colour map and a matching bump map (stones domed, joints low).
+ * One tile is the road's 7 m width by TEXTURE_LENGTH_M, with 50 rows of ~16 cm setts.
+ */
+function cobbleTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const W = 512
+  const H = 1024
+  const ROWS = 50
+  const pxPerM = W / (2 * ROAD_HALF_WIDTH)
+  const rowH = H / ROWS
+  const c = document.createElement('canvas')
+  const b = document.createElement('canvas')
+  c.width = b.width = W
+  c.height = b.height = H
+  const g = c.getContext('2d')!
+  const h = b.getContext('2d')!
+  g.fillStyle = '#3b3630' // joints
+  g.fillRect(0, 0, W, H)
+  h.fillStyle = '#000'
+  h.fillRect(0, 0, W, H)
+  for (let row = 0; row < ROWS; row++) {
+    const y = row * rowH
+    let x = -Math.random() * 0.2 * pxPerM // stagger the joints row to row
+    while (x < W) {
+      const w = (0.16 + Math.random() * 0.12) * pxPerM
+      const gap = 1.5
+      const tone = 92 + Math.random() * 40
+      const warm = Math.random() * 10
+      g.fillStyle = `rgb(${tone + warm},${tone + warm * 0.6},${tone - 4})`
+      g.beginPath()
+      g.roundRect(x + gap, y + gap, w - 2 * gap, rowH - 2 * gap, 3)
+      g.fill()
+      g.fillStyle = 'rgba(255,255,255,0.07)' // worn, polished top
+      g.fillRect(x + w * 0.25, y + rowH * 0.3, w * 0.5, rowH * 0.35)
+      h.fillStyle = '#8a8a8a'
+      h.beginPath()
+      h.roundRect(x + gap, y + gap, w - 2 * gap, rowH - 2 * gap, 3)
+      h.fill()
+      h.fillStyle = '#d0d0d0'
+      h.beginPath()
+      h.roundRect(x + w * 0.2, y + rowH * 0.25, w * 0.6, rowH * 0.5, 3)
+      h.fill()
+      x += w
+    }
+  }
+  return { map: roadTexture(c), bump: roadTexture(b, false) }
+}
+
+/** Concrete slabs: pale grey, a joint across every 4 m and one down the middle, no markings. */
+function concreteTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 512
+  const g = c.getContext('2d')!
+  g.fillStyle = '#9a9890'
+  g.fillRect(0, 0, 256, 512)
+  for (let i = 0; i < 7000; i++) {
+    const v = 135 + Math.floor(Math.random() * 35)
+    g.fillStyle = `rgb(${v},${v},${v - 6})`
+    g.fillRect(Math.random() * 256, Math.random() * 512, 1.5, 1.5)
+  }
+  g.fillStyle = '#5c5a55'
+  g.fillRect(0, 0, 256, 2) // joints: half of the 8 m texture cycle apart
+  g.fillRect(0, 256, 256, 2)
+  g.fillStyle = '#7d7b75' // the joint down the middle is a fainter saw cut
+  g.fillRect(127.5, 0, 1, 512)
+  return roadTexture(c)
+}
+
+const SURFACES: Surface[] = ['asphalt', 'cobbles', 'concrete']
+
+/** The surface at distance `d` along the route (asphalt outside the given runs). */
+export function surfaceAt(runs: SurfaceRun[], d: number): Surface {
+  return runs.find((r) => d >= r.fromM && d < r.toM)?.surface ?? 'asphalt'
 }
 
 /**
@@ -40,19 +122,26 @@ const CHUNK_POINTS = 200 // ~500 m per chunk at 2.5 m spacing
  * The road is split into ~500 m chunks so the scene can hide the parts beyond the streamed
  * terrain (otherwise distant switchbacks float, fogged, against the sky).
  */
-export function buildRoadMesh(points: RoutePoint[], stride = 1): THREE.Group {
+export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [], stride = 1): THREE.Group {
   const pts = points.filter((_, i) => i % stride === 0 || i === points.length - 1)
   // Polygon offset keeps the road on top of terrain that comes close to it.
-  const roadMat = new THREE.MeshStandardMaterial({
-    map: tarmacTexture(), roughness: 0.92, metalness: 0, side: THREE.DoubleSide,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  const surfaceMat = (params: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({
+    metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...params,
   })
+  // In SURFACES order; a texture is only drawn when the route has that surface.
+  const used = new Set(surfaces.map((r) => r.surface))
+  const cobbles = used.has('cobbles') ? cobbleTextures() : null
+  const roadMat = [
+    surfaceMat({ map: tarmacTexture(), roughness: 0.92 }),
+    surfaceMat(cobbles ? { map: cobbles.map, bumpMap: cobbles.bump, bumpScale: 3, roughness: 0.8 } : {}),
+    surfaceMat(used.has('concrete') ? { map: concreteTexture(), roughness: 0.95 } : {}),
+  ]
   const vergeMat = new THREE.MeshLambertMaterial({
     color: 0x8b8a6a, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   })
   const group = new THREE.Group()
   for (let start = 0; start < pts.length - 1; start += CHUNK_POINTS) {
-    const chunk = buildChunk(pts, start, Math.min(pts.length - 1, start + CHUNK_POINTS), roadMat, vergeMat)
+    const chunk = buildChunk(pts, start, Math.min(pts.length - 1, start + CHUNK_POINTS), surfaces, roadMat, vergeMat)
     const mid = pts[Math.min(pts.length - 1, start + CHUNK_POINTS / 2)]
     chunk.userData.center = new THREE.Vector3(mid.x, mid.elevationM, -mid.z)
     group.add(chunk)
@@ -61,7 +150,7 @@ export function buildRoadMesh(points: RoutePoint[], stride = 1): THREE.Group {
 }
 
 function buildChunk(
-  all: RoutePoint[], from: number, to: number, roadMat: THREE.Material, vergeMat: THREE.Material,
+  all: RoutePoint[], from: number, to: number, surfaces: SurfaceRun[], roadMat: THREE.Material[], vergeMat: THREE.Material,
 ): THREE.Group {
   const pts = all.slice(from, to + 1)
   const n = pts.length
@@ -103,11 +192,12 @@ function buildChunk(
     set(verge, i * 4 + 3, outer, y - 0.12)
   }
 
-  const roadIdx: number[] = []
+  const roadIdx: number[][] = SURFACES.map(() => []) // per surface (material)
   const vergeIdx: number[] = []
   for (let i = 0; i < n - 1; i++) {
     const a = i * 2
-    roadIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+    const mid = (pts[i].distanceFromStartM + pts[i + 1].distanceFromStartM) / 2
+    roadIdx[SURFACES.indexOf(surfaceAt(surfaces, mid))].push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
     for (const s of [0, 2]) {
       const b = i * 4 + s
       vergeIdx.push(b, b + 1, b + 4, b + 1, b + 5, b + 4)
@@ -117,7 +207,12 @@ function buildChunk(
   const roadGeo = new THREE.BufferGeometry()
   roadGeo.setAttribute('position', new THREE.BufferAttribute(road, 3))
   roadGeo.setAttribute('uv', new THREE.BufferAttribute(roadUv, 2))
-  roadGeo.setIndex(roadIdx)
+  roadGeo.setIndex(roadIdx.flat())
+  let offset = 0
+  roadIdx.forEach((idx, material) => {
+    if (idx.length) roadGeo.addGroup(offset, idx.length, material)
+    offset += idx.length
+  })
   roadGeo.computeVertexNormals()
 
   const vergeGeo = new THREE.BufferGeometry()

@@ -171,7 +171,7 @@ export class WorldScene {
     const field = new TerrainField(this.path.densify(TERRAIN_STEP_M, ROAD_EXTEND_M))
     this.terrain = new TerrainMesh(field)
     this.scenery = new ScenerySpawner(this.points, field)
-    this.road = buildRoadMesh(this.path.densify(ROAD_STEP_M, ROAD_EXTEND_M))
+    this.road = buildRoadMesh(this.path.densify(ROAD_STEP_M, ROAD_EXTEND_M), info.surfaces)
     // Roadside furniture from the route as given (the smoothing keeps distances, so it lines up).
     const lang = signLanguage(points[0].lat, points[0].lon)
     const hairpins = findHairpins(points, info.hairpins)
@@ -468,9 +468,11 @@ export class WorldScene {
     this.road?.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose()
-        const m = o.material as THREE.MeshStandardMaterial
-        m.map?.dispose()
-        m.dispose()
+        for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) { // the road has one per surface
+          m.map?.dispose()
+          m.bumpMap?.dispose()
+          m.dispose()
+        }
       }
     })
     this.world.clear()
