@@ -403,7 +403,9 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 @keyframes pulse-border { 50% { border-color: var(--border-default); } }
 .hud-sub { font-size: var(--text-xs); color: rgba(242, 242, 245, 0.7); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); }
 /* 5 s countdown into and out of each effort; `key` remounts it every second to replay the pop. */
-.wk-countdown { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-3) var(--space-8); background: rgba(14, 14, 16, 0.7); backdrop-filter: blur(12px); border: 1px solid var(--warning-400); border-radius: var(--radius-lg); }
+.wk-stack { position: absolute; top: 124px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
+.wk-stack > .hud-workout { position: static; transform: none; }
+.wk-countdown { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-3) var(--space-8); background: rgba(14, 14, 16, 0.7); backdrop-filter: blur(12px); border: 1px solid var(--warning-400); border-radius: var(--radius-lg); }
 .wk-countdown b { font-family: var(--font-display); font-size: 96px; font-weight: var(--weight-bold); line-height: 1; color: var(--warning-400); animation: countdown-pop 1s var(--ease-out); }
 @keyframes countdown-pop { from { transform: scale(1.4); opacity: 0.4; } 30% { transform: scale(1); opacity: 1; } }
 .wk-efforts { display: flex; flex-direction: column; gap: var(--space-2); border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); }
