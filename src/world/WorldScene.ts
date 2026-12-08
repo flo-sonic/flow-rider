@@ -12,6 +12,7 @@ import type { Lighting } from './lighting'
 import { Precipitation } from './Precipitation'
 import { RiderAvatar } from './RiderAvatar'
 import { buildRoadMesh } from './RoadMesh'
+import { Cornering } from './cornering'
 import { RoutePath, smoothRoutePoints } from './RoutePath'
 import { ScenerySpawner } from './ScenerySpawner'
 import { HORIZON_COLOR, SUN_DIRECTION, buildSkyDome } from './SkyDome'
@@ -26,12 +27,8 @@ const ROAD_VISIBLE_RADIUS = 600 // road chunk centres; terrain streams to 700 m
 const ROAD_STEP_M = 2.5 // road mesh resolution along the smooth path
 const TERRAIN_STEP_M = 5 // resolution of the path the terrain is shaped around
 const ROAD_EXTEND_M = 100 // road continues this far before the start and past the finish
-const CURVATURE_WINDOW_M = 3 // heading difference over ±3 m gives the curvature for the lean
-const MAX_LEAN = 0.6 // rad (~35°)
-const LEAN_TAU_S = 0.3 // lean follows the corner with this time constant
 const CAMERA_TAU_S = 0.35 // chase camera lags the rider's turns with this time constant
 const CAMERA_ROLL = 0.2 // share of the rider's lean the camera banks with
-const G = 9.81
 const GHOST_LANE_OFFSET = 0.5 // the ghost rides just left of the rider, so passing it never clips
 const GHOST_OPACITY = 0.38
 const GHOST_CADENCE = 85
@@ -90,7 +87,7 @@ export class WorldScene {
   private lights = new BikeLights()
   private points: RoutePoint[] = []
   private path: RoutePath | null = null
-  private lean = 0
+  private cornering: Cornering | null = null
   private camOffset = new THREE.Vector3() // camera position relative to the rider (smoothed)
   private camTarget = new THREE.Vector3() // look-at point relative to the rider (smoothed)
   private camReady = false
@@ -162,7 +159,8 @@ export class WorldScene {
     this.path = new RoutePath(this.points)
     this.camReady = false
     this.lastDistanceM = 0
-    this.lean = 0
+    this.cornering = new Cornering(this.path)
+    this.cornering.reset(0)
     // Terrain follows the smooth path itself (not the 10 m chords), so it stays under the road.
     const field = new TerrainField(this.path.densify(TERRAIN_STEP_M, ROAD_EXTEND_M))
     this.terrain = new TerrainMesh(field)
@@ -202,16 +200,6 @@ export class WorldScene {
     )
   }
 
-  /** Signed curvature (1/m) of the path at d; positive when it turns to the rider's left. */
-  private curvature(d: number): number {
-    const h = CURVATURE_WINDOW_M
-    const a = this.heading(d - h)
-    const b = this.heading(d + h)
-    const f = this.heading(d)
-    // Left of the direction of travel is up × forward = (fz, 0, -fx).
-    return ((b.x - a.x) * f.z - (b.z - a.z) * f.x) / (2 * h)
-  }
-
   /**
    * `flyover`: the drone camera of the flyover video, and every frame complete (all the terrain
    * in range built before drawing) however long that takes, instead of a few ms per frame.
@@ -225,18 +213,21 @@ export class WorldScene {
     const dt = Math.min(dtMs / 1000, 0.1)
     const riderPos = this.lanePoint(d)
     // Back at the bottom for the next lap: build the terrain there up front, as at the start.
-    if (d < this.lastDistanceM - 100) this.terrain?.update(riderPos.x, riderPos.z, 400)
+    if (d < this.lastDistanceM - 100) {
+      this.terrain?.update(riderPos.x, riderPos.z, 400)
+      this.cornering!.reset(d)
+    }
     this.lastDistanceM = d
     this.world.position.copy(riderPos).negate()
 
-    // Face along the smooth path and lean into the corner: tan(lean) = v² · curvature / g.
+    // Turn and lean into the corner, eased so a sharp bend at speed never whips the bike round.
+    const cornering = this.cornering!
+    cornering.step(dt, d, frame.speedMs)
     this.rider.group.position.set(0, 0, 0)
-    this.rider.group.lookAt(this.heading(d))
-    const targetLean = Math.max(-MAX_LEAN, Math.min(MAX_LEAN, Math.atan((frame.speedMs ** 2 * this.curvature(d)) / G)))
-    this.lean += (targetLean - this.lean) * (1 - Math.exp(-dt / LEAN_TAU_S))
+    this.rider.group.rotation.set(0, cornering.heading, 0)
     // The unclamped step (the engine caps it at 250 ms): clamping would turn the cranks slower than
     // the ridden cadence whenever the frame rate drops below 10 fps.
-    this.rider.update(dtMs / 1000, frame.speedMs, frame.cadence, sampleRoute(this.points, d).gradientPercent, this.lean, frame.standing, frame.effort)
+    this.rider.update(dtMs / 1000, frame.speedMs, frame.cadence, sampleRoute(this.points, d).gradientPercent, cornering.lean, frame.standing, frame.effort)
 
     if (mode === 'flyover') {
       this.droneCamera(d, riderPos, dt)
@@ -256,7 +247,7 @@ export class WorldScene {
       }
       this.camera.position.copy(this.camOffset)
       this.camera.lookAt(this.camTarget)
-      this.camera.rotateZ(this.lean * CAMERA_ROLL)
+      this.camera.rotateZ(cornering.lean * CAMERA_ROLL)
     }
     this.sky.position.copy(this.camera.position)
     this.sun.target.position.copy(this.heading(d)).multiplyScalar(SHADOW_AHEAD_M)
