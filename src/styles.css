@@ -453,7 +453,7 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .wk-last { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--text-sm); color: var(--fg-2); }
 .wk-last b { font-family: var(--font-mono); font-size: var(--text-lg); }
 .hud-workout.done .wk-efforts { align-self: stretch; }
-/* Average power per effort (summary, history, ride HUD) */
+/* Average power per effort (ride HUD) */
 .effort-bars { display: flex; align-items: stretch; gap: var(--space-1\.5); height: 140px; margin-bottom: var(--space-3); }
 .effort-bars.compact { height: 64px; margin-bottom: 0; }
 .effort-bar { flex: 1; max-width: 56px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
@@ -487,6 +487,16 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .training-table .fit-ok { color: var(--fg-success); }
 .training-table .fit-low { color: var(--fg-warning); }
 .training-table .fit-high { color: var(--fg-error); }
+/* Efforts: the power column takes the spare width for a bar per row; the others fit their content */
+.effort-table th, .effort-table td { width: 1%; white-space: nowrap; }
+.effort-table .effort-power { width: auto; }
+.effort-power-cell { display: flex; align-items: center; gap: var(--space-3); }
+.effort-row-track { position: relative; flex: 1; min-width: 80px; height: 10px; border-radius: var(--radius-full); background: var(--neutral-700); }
+.effort-row-fill { position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-full); background: var(--fg-success); }
+.effort-row-fill.fit-low { background: var(--fg-warning); }
+.effort-row-fill.fit-high { background: var(--fg-error); }
+.effort-row-target { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--fg-1); }
+.effort-power-value { flex: none; width: 7.5rem; }
 .ride-training { font-size: var(--text-xs); color: var(--fg-accent); font-weight: var(--weight-medium); }
 .ride-details { grid-column: 1 / -1; font-family: var(--font-body); padding-bottom: var(--space-2); }
 .ride-details p { margin: 0 0 var(--space-2); font-size: var(--text-xs); }
