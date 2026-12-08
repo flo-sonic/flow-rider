@@ -28,6 +28,15 @@ const STAND_HIP = new THREE.Vector3(0, 0.13, 0.19)
 const STAND_SHOULDER = new THREE.Vector3(0, 0.05, 0.1)
 const STAND_BOB = 0.026 // m: the hips drop onto each downstroke
 const STAND_SWAY = [0.06, 0.06] // rad: bike rocks under the rider, easy .. hard (low cadence, high power)
+// Seated, a good rider's upper body is quiet: the pelvis stays on the saddle and only rolls a
+// little, the pushing side's shoulder dips and comes forward a touch as that hand pulls on the
+// bar. Amplitudes when grinding (high torque); spinning easily leaves a small share of them.
+const SEAT_PELVIS_ROLL = 0.035 // rad
+const SEAT_SHOULDER_ROLL = 0.03 // rad
+const SEAT_SHOULDER_TWIST = 0.025 // rad, pushing side forward
+const SEAT_SHOULDER_SHIFT = 0.004 // m, sideways against the hips
+const SEAT_SHOULDER_PULSE = 0.002 // m, drawn down onto each downstroke
+const PUSH_LAG = 0.25 // rad of crank: the body answers the pedal force a little late
 // Hand positions on the bars (bike frame), and how the shoulders follow them.
 const GRIPS = {
   hoods: { x: HOOD_X, y: 0.987, z: 0.575, shoulder: new THREE.Vector3(0, 0, 0) },
@@ -48,6 +57,7 @@ const DRINK = { reach: 0.9, lift: 1.8, drink: 3.8, lower: 4.8, done: 5.6 }
 const DRINK_EVERY_S: [number, number] = [240, 480] // a sip every 4-8 minutes of riding
 const BOTTLE_GRIP = 0.04 // hand above the bottle's centre, along its axis
 const DRINK_DIP = 0.12 // shoulders drop (m) to reach the bottle on the down tube
+const DRINK_EYES_UP = 0.3 // rad: reaching down, the rider tips the head back to keep watching the road
 const DRINK_HEAD_TILT = 0.35 // rad, head tipped back while drinking
 const MOUTH = new THREE.Vector3(0, -0.055, 0.115) // relative to the head group
 const SIP_DIR = new THREE.Vector3(0, -0.45, -1).normalize() // bottle cap towards the mouth
@@ -856,6 +866,10 @@ export class RiderAvatar {
     const seated = 1 - st
     const push = Math.sin(a) // > 0 while the +x leg pushes down, < 0 for the other one
     const torque = this.torque
+    // Seated upper-body work: a little even spinning easily, most when grinding; never quite the
+    // same from one stroke to the next. It follows the pedal force a little late.
+    const work = seated * (0.15 + 0.85 * torque) * (1 + 0.25 * drift(this.timeS, 5.3))
+    const pushLate = Math.sin(a - PUSH_LAG)
 
     // Out of the saddle the bike rocks under the rider, away from the pushing leg, furthest just
     // past the middle of the downstroke; seated it barely moves. The rider's body does not rock
@@ -866,11 +880,13 @@ export class RiderAvatar {
     // Rolling about the tyre contact line (y = 0); +x is the rider's left, so a left lean is -z.
     this.body.rotation.z = -this.lean
 
-    // Hips: still on the saddle, rocking a touch with hard strokes; standing, they move over the
-    // pushing pedal and drop onto each downstroke. Seated and pushing hard, on the nose of the saddle.
+    // Hips: still on the saddle, the pelvis rolling a touch towards the leg reaching the bottom;
+    // standing, they move over the pushing pedal and drop onto each downstroke. Seated and pushing
+    // hard, on the nose of the saddle.
     const bob = st * STAND_BOB * Math.cos(2 * (a - 0.3))
     const hip = HIP.clone().addScaledVector(STAND_HIP, st)
-    hip.x = (0.003 + 0.005 * torque) * push * seated + 0.02 * push * st
+    hip.x = 0.001 * work * pushLate + 0.02 * push * st
+    const pelvis = new THREE.Vector3(1, -SEAT_PELVIS_ROLL * work * pushLate, 0).normalize()
     hip.y += bob
     hip.z += 0.025 * smoothstep(0.9, 1.25, this.effort) * seated - 0.01 * this.tuck.x
 
@@ -888,15 +904,16 @@ export class RiderAvatar {
       if (flat < LEG_REACH) hip.y = Math.min(hip.y, ankle.y + Math.sqrt(LEG_REACH ** 2 - flat ** 2))
     })
 
-    // Shoulders: where the hands are on the bars, a little breathing, and a counter-rock against
-    // the hips that grows with the effort (seated) or follows the rocking bars (standing).
+    // Shoulders: where the hands are on the bars, a little breathing, and the pedalling rhythm:
+    // seated, barely a sideways sway and a dip onto each downstroke; standing, they ride up and
+    // down with the hips.
     const posture = new THREE.Vector3()
       .addScaledVector(GRIPS.tops.shoulder, this.gripShare('tops'))
       .addScaledVector(GRIPS.drops.shoulder, this.gripShare('drops'))
       .addScaledVector(TUCK_SHOULDER, this.tuck.x)
     const shoulder = SHOULDER.clone().addScaledVector(STAND_SHOULDER, st).add(posture)
-    const breath = (0.0025 + 0.004 * Math.min(1.3, this.effort)) * Math.sin(this.breathPhase)
-    const rock = new THREE.Vector3(-(0.004 + 0.012 * torque) * push * seated, 0.4 * bob, 0)
+    const breath = (0.0015 + 0.003 * Math.min(1.3, this.effort)) * Math.sin(this.breathPhase)
+    const rock = new THREE.Vector3(-SEAT_SHOULDER_SHIFT * work * pushLate, -SEAT_SHOULDER_PULSE * work * pushLate ** 2 + 0.4 * bob, 0)
     shoulder.add(rock)
     // The back does not shorten: wherever the hips go, the shoulders stay as far from them.
     shoulder.sub(hip).setLength(TORSO).add(hip)
@@ -906,18 +923,21 @@ export class RiderAvatar {
     // Reaching for the bottle: shoulders down, the right one lowest.
     const dip = drink?.dip ?? 0
     shoulder.y -= DRINK_DIP * dip
-    const rollAngle = -(0.015 + 0.045 * torque) * push * seated + 0.5 * swayAngle * st + 0.6 * dip
-    const roll = new THREE.Vector3(1, rollAngle, 0).normalize() // shoulder line
+    // Shoulder line: seated, the pushing side dips and comes forward a little; standing, it tilts
+    // with only part of the bike's rock (the arms take the rest).
+    const rollAngle = -SEAT_SHOULDER_ROLL * work * pushLate + 0.3 * swayAngle * st + 0.6 * dip
+    const twist = SEAT_SHOULDER_TWIST * work * pushLate
+    const roll = new THREE.Vector3(1, rollAngle, twist).normalize()
     const mid = this.torsoMid(hip, shoulder)
     const [lower, upper] = this.torsoBones
-    orient(lower, hip, mid)
+    orient(lower, hip, mid, pelvis)
     orient(upper, mid, shoulder, roll)
 
     // Head: carried by the shoulders but held steadier than them, turned by the gaze.
     const headPos = shoulder.clone().add(HEAD).sub(SHOULDER).addScaledVector(rock, -0.6)
     headPos.y -= 0.03 * this.tuck.x
     this.head.position.copy(headPos)
-    this.head.rotation.set(this.headPitch.x - DRINK_HEAD_TILT * (drink?.tilt ?? 0), this.headYaw.x, this.headRoll.x, 'YXZ')
+    this.head.rotation.set(this.headPitch.x - DRINK_HEAD_TILT * (drink?.tilt ?? 0) - DRINK_EYES_UP * dip, this.headYaw.x, this.headRoll.x, 'YXZ')
     placeTube(this.neck, shoulder.clone().add(new THREE.Vector3(0, 0.02, 0.02)), headPos)
 
     // Arms: from the shoulders to the hands on the bars (the right one may be drinking).

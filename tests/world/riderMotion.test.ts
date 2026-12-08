@@ -85,6 +85,26 @@ describe('rider avatar motion', () => {
     expect(Math.max(...hipY) - Math.min(...hipY)).toBeLessThan(0.002)
   })
 
+  it('keeps the upper body quiet seated at threshold: no swaying shoulders, no pumping arms', () => {
+    const r = new RiderAvatar()
+    settle(r, 5, { cadence: 85, effort: 1, speed: 9 })
+    const shoulderX: number[] = []
+    const hipX: number[] = []
+    const elbowBend: number[] = []
+    stroke(r, 85, { effort: 1, speed: 9 }, () => {
+      const arm = inside(r).arms.find((a) => a.side > 0)!
+      const [upper, fore] = arm.bones
+      const hand = chainEnd(fore, FOREARM)
+      shoulderX.push(upper.position.x)
+      hipX.push(inside(r).torsoBones[0].position.x)
+      elbowBend.push(upper.position.clone().sub(fore.position).angleTo(hand.sub(fore.position)))
+    })
+    const range = (v: number[]) => Math.max(...v) - Math.min(...v)
+    expect(range(shoulderX)).toBeLessThan(0.01) // under a centimetre of sway
+    expect(range(hipX)).toBeLessThan(0.003) // sitting on the saddle
+    expect(range(elbowBend)).toBeLessThan(0.1) // elbows hold their bend
+  })
+
   it('works the upper body harder at high effort and low cadence', () => {
     const shoulderRoll = (cadence: number, effort: number) => {
       const r = new RiderAvatar()
