@@ -29,6 +29,10 @@ const TERRAIN_STEP_M = 5 // resolution of the path the terrain is shaped around
 const ROAD_EXTEND_M = 100 // road continues this far before the start and past the finish
 const CAMERA_TAU_S = 0.35 // chase camera lags the rider's turns with this time constant
 const CAMERA_ROLL = 0.2 // share of the rider's lean the camera banks with
+// Share of the road's rise and fall the chase camera follows. Following all of it tilts the view by
+// the road's own angle, so a 10 % ramp looked as flat on screen as the valley road; at this share
+// the camera stays nearer level and the road ahead visibly climbs (or drops away) in front of it.
+const CAMERA_SLOPE_FOLLOW = 0.35
 const GHOST_LANE_OFFSET = 0.5 // the ghost rides just left of the rider, so passing it never clips
 const GHOST_OPACITY = 0.38
 const GHOST_CADENCE = 85
@@ -224,7 +228,8 @@ export class WorldScene {
     const cornering = this.cornering!
     cornering.step(dt, d, frame.speedMs)
     this.rider.group.position.set(0, 0, 0)
-    this.rider.group.rotation.set(0, cornering.heading, 0)
+    // Nose up on a climb, down on a descent (-x pitches the bike's +z nose up), wheels on the road.
+    this.rider.group.rotation.set(-cornering.pitchAt(d), cornering.heading, 0, 'YXZ')
     // The unclamped step (the engine caps it at 250 ms): clamping would turn the cranks slower than
     // the ridden cadence whenever the frame rate drops below 10 fps.
     this.rider.update(dtMs / 1000, frame.speedMs, frame.cadence, sampleRoute(this.points, d).gradientPercent, cornering.lean, frame.standing, frame.effort)
@@ -233,9 +238,12 @@ export class WorldScene {
       this.droneCamera(d, riderPos, dt)
     } else {
       // Chase camera: behind the rider on the road, its offset eased so it swings round corners
-      // instead of snapping, and banking a little with the rider.
-      const wantOffset = this.lanePoint(d - CAMERA_BACK, CAMERA_UP).sub(riderPos)
-      const wantTarget = this.lanePoint(d + LOOK_AHEAD, 0.9).sub(riderPos)
+      // instead of snapping, and banking a little with the rider. Both follow only part of the
+      // road's height change (relative to the rider), so the slope shows instead of being levelled out.
+      const wantOffset = this.lanePoint(d - CAMERA_BACK).sub(riderPos)
+      wantOffset.y = wantOffset.y * CAMERA_SLOPE_FOLLOW + CAMERA_UP
+      const wantTarget = this.lanePoint(d + LOOK_AHEAD).sub(riderPos)
+      wantTarget.y = wantTarget.y * CAMERA_SLOPE_FOLLOW + 0.9
       if (!this.camReady || this.camOffset.distanceTo(wantOffset) > 10) {
         this.camOffset.copy(wantOffset)
         this.camTarget.copy(wantTarget)
@@ -370,7 +378,9 @@ export class WorldScene {
     const speed = this.ghostLastM !== null && dt > 0 && d >= this.ghostLastM ? (d - this.ghostLastM) / dt : 0
     this.ghostLastM = d
     ghost.group.position.copy(this.lanePoint(d, 0, GHOST_LANE_OFFSET)).sub(riderPos)
-    ghost.group.lookAt(this.heading(d).add(ghost.group.position))
+    // Faces along the road, slope included, so it pitches on climbs like the rider's bike.
+    this.path!.sample(d, this.pos, this.tan)
+    ghost.group.lookAt(this.tan.normalize().add(ghost.group.position))
     ghost.update(dt, speed, speed > 0.5 ? GHOST_CADENCE : 0, sampleRoute(this.points, d).gradientPercent)
   }
 

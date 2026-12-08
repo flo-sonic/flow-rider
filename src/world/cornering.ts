@@ -8,6 +8,7 @@ const YAW_OMEGA = 10 // rad/s: the bike turns in over ~0.3 s instead of snapping
 const LEAN_OMEGA = 6 // rad/s: the lean builds and settles over ~0.5 s
 const LEAN_WINDOW_S = 0.4 // corner sharpness is averaged over the road ridden in this time…
 const LEAN_WINDOW_MIN_M = 4 // …but at least this far, so a kink between two route points never spikes it
+const WHEELBASE_M = 1 // the avatar's wheels sit 0.5 m either side of its origin
 
 const pos = new THREE.Vector3()
 const tan = new THREE.Vector3()
@@ -47,6 +48,14 @@ export class Cornering {
     const curvature = wrap(this.yawAt(at + half) - this.yawAt(at - half)) / (2 * half)
     const lean = Math.atan((speedMs ** 2 * curvature) / G)
     this.leanS.step(MAX_LEAN * Math.tanh(lean / MAX_LEAN), dtS, LEAN_OMEGA)
+  }
+
+  /** Nose-up pitch (rad) of the bike on the road at d: the slope between its two wheels. */
+  pitchAt(d: number): number {
+    this.path.sample(d + WHEELBASE_M / 2, pos, tan)
+    const front = pos.y
+    this.path.sample(d - WHEELBASE_M / 2, pos, tan)
+    return Math.atan2(front - pos.y, WHEELBASE_M)
   }
 
   /** Bike heading (rad about +y). */
