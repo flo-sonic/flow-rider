@@ -55,3 +55,22 @@ describe('cornering at 54 km/h', () => {
     expect(r.maxLean).toBeLessThan(0.6)
   })
 })
+
+describe('bike pitch', () => {
+  const flanders = buildRoute(JSON.parse(fs.readFileSync('src/route/presets/flanders.json', 'utf8')).points)
+  const c = new Cornering(new RoutePath(smoothRoutePoints(flanders)))
+
+  // The bike stayed level on every ramp, so it never sat on a 10 % road like it was 10 %.
+  it('tilts the bike by the gradient the HUD shows on the Flemish Ardennes climbs', () => {
+    let steepest = 0
+    for (let i = 2; i < flanders.length - 3; i++) {
+      // Mid-segment, inside a stretch of even gradient (the HUD's gradient is per segment).
+      const g = flanders[i].gradientPercent
+      if (Math.abs(flanders[i - 1].gradientPercent - g) > 0.5 || Math.abs(flanders[i + 1].gradientPercent - g) > 0.5) continue
+      const d = (flanders[i].distanceFromStartM + flanders[i + 1].distanceFromStartM) / 2
+      expect(Math.tan(c.pitchAt(d)) * 100).toBeCloseTo(g, 0)
+      steepest = Math.max(steepest, g)
+    }
+    expect(steepest).toBeGreaterThan(10)
+  })
+})
