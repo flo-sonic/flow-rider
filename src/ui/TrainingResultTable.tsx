@@ -2,34 +2,43 @@ import { fmtDuration } from '../settings/SettingsStore'
 import { effortCount, effortFit, type EffortResult, type TrainingResult } from '../workout/result'
 import { WORKOUTS } from '../workout/workouts'
 
-/** Each effort of a training: target vs. what was ridden. Used by the summary and the history. */
+/**
+ * Each effort of a training: target vs. what was ridden, with a power bar per row (one scale for
+ * all rows: the strongest effort or target) and the target as a tick. Used by the summary and the history.
+ */
 export default function TrainingResultTable({ result }: { result: TrainingResult }) {
   if (!result.efforts.length) return <p className="muted">The ride ended before the first effort.</p>
+  const top = Math.max(1, ...result.efforts.flatMap((e) => [e.avgPower, e.targetW]))
   return (
-    <>
-      {result.efforts.length > 1 && <EffortBars efforts={result.efforts} />}
-      <table className="training-table">
-        <thead>
-          <tr><th>Effort</th><th>Time</th><th>Target</th><th>Avg power</th><th>Heart rate</th></tr>
-        </thead>
-        <tbody>
-          {result.efforts.map((e) => {
-            const fit = effortFit(e)
-            return (
-              <tr key={e.label}>
-                <td>{e.label}</td>
-                <td>{fmtDuration(e.durationS)}</td>
-                <td>{e.targetW} W</td>
-                <td className={`fit-${fit}`}>
-                  {e.avgPower} W <small>{e.targetW ? `${Math.round((e.avgPower / e.targetW) * 100)} %` : ''}</small>
-                </td>
-                <td>{e.avgHeartRate ? `${e.avgHeartRate} bpm` : '--'}</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </>
+    <table className="training-table effort-table">
+      <thead>
+        <tr><th>Effort</th><th>Time</th><th>Target</th><th className="effort-power">Avg power</th><th>Heart rate</th></tr>
+      </thead>
+      <tbody>
+        {result.efforts.map((e) => {
+          const fit = effortFit(e)
+          return (
+            <tr key={e.label}>
+              <td>{e.label}</td>
+              <td>{fmtDuration(e.durationS)}</td>
+              <td>{e.targetW} W</td>
+              <td className="effort-power">
+                <div className="effort-power-cell">
+                  <span className="effort-row-track" aria-hidden>
+                    <span className={`effort-row-fill fit-${fit}`} style={{ width: `${(e.avgPower / top) * 100}%` }} />
+                    {e.targetW > 0 && <span className="effort-row-target" style={{ left: `${(e.targetW / top) * 100}%` }} />}
+                  </span>
+                  <span className={`effort-power-value fit-${fit}`}>
+                    {e.avgPower} W <small>{e.targetW ? `${Math.round((e.avgPower / e.targetW) * 100)} %` : ''}</small>
+                  </span>
+                </div>
+              </td>
+              <td>{e.avgHeartRate ? `${e.avgHeartRate} bpm` : '--'}</td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
   )
 }
 
