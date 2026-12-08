@@ -1,4 +1,4 @@
-// Spinroad friends server: shared ghosts and a per-route leaderboard for a small group of
+// Switchback friends server: shared ghosts and a per-route leaderboard for a small group of
 // friends. A Web-standard handler (Request in, Response out) over libSQL: deployed as a Vercel
 // function on a Turso database (api/index.mjs), or run locally on a SQLite file (index.mjs).
 //

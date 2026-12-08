@@ -6,7 +6,7 @@ export default function AppHeader() {
   return (
     <header className="screen-header app-header">
       <div className="header-left">
-        <div className="brand">Spin<span>road</span></div>
+        <div className="brand">switch<span>back</span></div>
         <nav className="tabs" aria-label="Main">
           <NavLink to="/" end className="tab">Home</NavLink>
           <NavLink to="/history" className="tab">History</NavLink>

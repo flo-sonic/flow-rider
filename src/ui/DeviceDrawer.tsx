@@ -162,7 +162,7 @@ export function DeviceDrawer() {
         </div>
         {bluetoothAvailable() ? (
           <>
-            <p className="muted">Devices you pair are remembered and reconnect on their own when you open Spinroad.</p>
+            <p className="muted">Devices you pair are remembered and reconnect on their own when you open Switchback.</p>
             {DEVICE_CARDS.map((c) => <DeviceCard key={c.type} type={c.type} />)}
           </>
         ) : (

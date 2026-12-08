@@ -196,7 +196,7 @@ function SegmentResults({ results }: { results: SegmentResult[] }) {
   return (
     <section className="training-result">
       <h2>Strava segments</h2>
-      <p className="muted">Timed in Spinroad on moving time. Strava doesn't match segments on indoor rides, so these times stay in Spinroad.</p>
+      <p className="muted">Timed in Switchback on moving time. Strava doesn't match segments on indoor rides, so these times stay in Switchback.</p>
       <table className="training-table">
         <thead>
           <tr><th>Segment</th><th>Your time</th><th>KOM</th><th>QOM</th><th>Strava PR</th></tr>
@@ -269,7 +269,7 @@ function FlyoverCard({ routeName, activityId }: { routeName: string; activityId:
 
   const save = async (bytes: Uint8Array) => {
     const stamp = new Date(metricsBuffer.samples[0].timestampS * 1000).toISOString().slice(0, 10)
-    const name = `spinroad-${routeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${stamp}.mp4`
+    const name = `switchback-${routeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${stamp}.mp4`
     if (bridge) {
       try {
         const savedPath = await bridge.saveVideo(bytes, name)
@@ -358,7 +358,7 @@ function ScreenshotsCard({ routeName, activityId }: { routeName: string; activit
 
   const save = async () => {
     const stamp = new Date(metricsBuffer.samples[0].timestampS * 1000).toISOString().slice(0, 10)
-    const base = `spinroad-${routeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${stamp}`
+    const base = `switchback-${routeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${stamp}`
     try {
       const first = await bridge!.saveScreenshots(shots.map((s) => s.jpeg), base)
       if (first) setSavedPath(first)

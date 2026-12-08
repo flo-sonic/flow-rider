@@ -7,7 +7,7 @@ export function serverUrl(input) {
   try {
     u = new URL(String(input).trim())
   } catch {
-    throw new Error('Enter the server address, like https://spinroad.example.com')
+    throw new Error('Enter the server address, like https://switchback.example.com')
   }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
   if (u.protocol !== 'https:' && !(local && u.protocol === 'http:')) throw new Error('The server address must start with https://')

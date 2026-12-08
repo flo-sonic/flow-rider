@@ -41,7 +41,7 @@ export default function FriendsConnect() {
       <div className="strava-fields">
         <label className="field">
           <span>Server</span>
-          <input autoComplete="off" value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://spinroad.example.com" />
+          <input autoComplete="off" value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://switchback.example.com" />
         </label>
         <label className="field">
           <span>Your name</span>

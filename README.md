@@ -1,4 +1,4 @@
-<h1 align="center">Spinroad</h1>
+<h1 align="center">Switchback</h1>
 
 <p align="center">
   <b>Indoor cycling on real mountain roads.</b><br>
@@ -10,7 +10,7 @@
   <a href="https://flo-sonic.github.io/flow-rider/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">
-      <img src="docs/media/hero-light.gif" width="880" alt="Spinroad: riding Sa Calobra, racing a ghost, an ERG training and a snowy dusk on Mont Ventoux">
+      <img src="docs/media/hero-light.gif" width="880" alt="Switchback: riding Sa Calobra, racing a ghost, an ERG training and a snowy dusk on Mont Ventoux">
     </picture>
   </a>
 </p>
@@ -98,7 +98,7 @@ Requires Node 22.12+ and macOS 13+. Demo mode needs no hardware.
 `scripts/dev-electron.mjs`), not as a child of your terminal: macOS would otherwise hold the
 terminal responsible for Electron's Bluetooth use and kill the app on the first scan. The first
 time you pair, macOS asks whether **Electron** may use Bluetooth (the packaged app asks for
-**Spinroad**). If you declined, re-enable it in System Settings → Privacy & Security → Bluetooth.
+**Switchback**). If you declined, re-enable it in System Settings → Privacy & Security → Bluetooth.
 If `npm run dev` reports that Electron failed to install, run `node node_modules/electron/install.js`.
 
 ## Riding
@@ -116,7 +116,7 @@ The full guide, with trainings, the HUD, weather, calibration and the friends le
 
 ## Strava
 
-Spinroad uses Strava's standard OAuth 2.0 sign-in (the same flow Zwift uses) with **your own**
+Switchback uses Strava's standard OAuth 2.0 sign-in (the same flow Zwift uses) with **your own**
 Strava API application: create one at <https://www.strava.com/settings/api> (any name and
 website, Authorization Callback Domain `localhost`), then enter its Client ID and Client Secret
 under Settings → Strava (or in the prompt after a ride) and approve uploads in the browser.
@@ -125,7 +125,7 @@ The secret and tokens are kept in the main process, encrypted with the macOS Key
 
 Each upload is what Zwift sends: the ride's FIT file (virtual ride, GPS track, power, heart
 rate, cadence, speed, elevation, lap and session totals), flagged as a trainer ride and titled
-"Spinroad - <route>", with an `external_id` so the same ride cannot be uploaded twice.
+"Switchback - <route>", with an `external_id` so the same ride cannot be uploaded twice.
 
 ## Friends server
 

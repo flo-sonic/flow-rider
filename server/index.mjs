@@ -6,5 +6,5 @@ import { createNodeServer } from './node.mjs'
 const port = Number(process.env.PORT) || 8787
 const dbUrl = process.env.SPINROAD_DB || 'file:spinroad.db'
 createNodeServer({ dbUrl, authToken: process.env.TURSO_AUTH_TOKEN, inviteCode: process.env.SPINROAD_INVITE }).listen(port, () => {
-  console.log(`Spinroad friends server on :${port} (database ${dbUrl})`)
+  console.log(`Switchback friends server on :${port} (database ${dbUrl})`)
 })

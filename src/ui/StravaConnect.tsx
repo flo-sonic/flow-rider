@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { StravaStore } from '../strava/StravaStore'
 
 /**
- * Connect / disconnect Strava. Spinroad signs in with the athlete's own Strava API
+ * Connect / disconnect Strava. Switchback signs in with the athlete's own Strava API
  * application (client ID + secret from strava.com/settings/api) through Strava's OAuth
  * consent page in the browser.
  */

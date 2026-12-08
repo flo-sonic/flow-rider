@@ -25,7 +25,7 @@ export default function StravaUploadDialog({ routeName, onClose, onUploaded }: {
 }) {
   const status = StravaStore((s) => s.status)
   const weightKg = SettingsStore((s) => s.riderMassKg)
-  const [name, setName] = useState(`Spinroad - ${routeName}`)
+  const [name, setName] = useState(`Switchback - ${routeName}`)
   const [description, setDescription] = useState('')
   const [step, setStep] = useState<Step>({ kind: 'confirm' })
   const shots = ScreenshotStore((s) => s.shots.length)
@@ -47,7 +47,7 @@ export default function StravaUploadDialog({ routeName, onClose, onUploaded }: {
     setStep({ kind: 'uploading' })
     try {
       const res = await bridge.stravaUpload(encodeRide(weightKg), {
-        name: name.trim() || `Spinroad - ${routeName}`,
+        name: name.trim() || `Switchback - ${routeName}`,
         description: description.trim(),
         externalId: `spinroad-${metricsBuffer.samples[0].timestampS}`,
       })

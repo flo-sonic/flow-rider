@@ -171,7 +171,7 @@ function RecoverRide() {
         <h3>Unfinished ride</h3>
         <p className="muted">
           {snap.workout ? `${snap.workout.name} on ${snap.routeName}` : snap.routeName} · {when} · {fmtDuration(s.movingTimeS)} ·{' '}
-          {fmtDistance(s.distanceM, units).toFixed(1)} {distanceUnit(units)}. Spinroad closed before the ride ended.
+          {fmtDistance(s.distanceM, units).toFixed(1)} {distanceUnit(units)}. Switchback closed before the ride ended.
         </p>
       </div>
       <div className="summary-card-actions">
@@ -525,7 +525,7 @@ function ImportRouteModal({ onClose, onLoaded }: { onClose: () => void; onLoaded
     const waypoints = await fetchElevations(spaced, (msg) => toast(msg, 'error'))
     if (routeStats(buildRoute(waypoints)).distanceM < 200) throw new Error('That route is shorter than 200 m')
     const { route, persisted } = ImportedRoutes.getState().add({ id, name, subtitle, waypoints })
-    if (!persisted) toast("The route couldn't be saved on this computer; it's available until you close Spinroad.", 'error')
+    if (!persisted) toast("The route couldn't be saved on this computer; it's available until you close Switchback.", 'error')
     onLoaded(route)
   }
 

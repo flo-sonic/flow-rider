@@ -1,6 +1,6 @@
 # Architecture
 
-Spinroad is a desktop app (Electron) whose renderer is a React + Three.js web app. Everything
+Switchback is a desktop app (Electron) whose renderer is a React + Three.js web app. Everything
 runs locally, and every network call is optional (terrain tiles, OpenStreetMap for imported
 routes, Open-Meteo weather, Strava). The one backend is opt-in: a small friends server (`server/`)
 that shares ghosts and ranks laps per route.

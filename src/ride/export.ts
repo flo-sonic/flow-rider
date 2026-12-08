@@ -13,7 +13,7 @@ export async function saveFitFile(routeName: string, weightKg: number): Promise<
   try {
     const bytes = encodeRide(weightKg)
     const stamp = new Date(metricsBuffer.samples[0].timestampS * 1000).toISOString().slice(0, 16).replace(/[:T]/g, '-')
-    const name = `spinroad-${routeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${stamp}.fit`
+    const name = `switchback-${routeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${stamp}.fit`
     if (bridge) {
       const path = await bridge.saveFit(bytes, name)
       if (path) toast(`Saved ${path}`)

@@ -1,6 +1,6 @@
 import { haversineM, type RoutePoint } from './RouteBuilder'
 
-/** A Strava segment placed on a Spinroad route. Distances are along the route. */
+/** A Strava segment placed on a Switchback route. Distances are along the route. */
 export interface RouteSegment {
   id: number
   name: string

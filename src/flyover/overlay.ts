@@ -10,7 +10,7 @@ const BODY = "'DM Sans', system-ui, sans-serif"
 const MONO = "'JetBrains Mono', ui-monospace, monospace"
 export const OVERLAY_FONTS = [`700 72px ${DISPLAY}`, `500 32px ${BODY}`, `500 26px ${MONO}`]
 
-const ACCENT = '#3385ff'
+const ACCENT = '#ff8a52'
 const FG = '#f2f2f5'
 const FG_DIM = 'rgba(242, 242, 245, 0.72)'
 const PAD = 72
@@ -45,7 +45,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, f: FlyoverFrame, info
   ctx.textBaseline = 'alphabetic'
   ctx.fillStyle = ACCENT
   ctx.font = `500 26px ${MONO}`
-  spaced(ctx, 'SPINROAD', PAD, 132, 6)
+  spaced(ctx, 'SWITCHBACK', PAD, 132, 6)
   ctx.fillStyle = FG
   ctx.font = `700 72px ${DISPLAY}`
   ctx.fillText(info.routeName, PAD, 216, W - 2 * PAD) // long names are squeezed to fit

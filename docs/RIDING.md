@@ -1,4 +1,4 @@
-# Riding with Spinroad
+# Riding with Switchback
 
 The full guide to the app. The [README](../README.md) has the overview and how to run it.
 
