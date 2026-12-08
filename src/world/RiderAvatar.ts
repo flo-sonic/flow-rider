@@ -67,7 +67,7 @@ const smoothstep = (a: number, b: number, v: number) => {
 }
 
 /** Critically damped spring: eases to its target without overshoot, carrying its speed along. */
-class Spring {
+export class Spring {
   v = 0
   constructor(public x = 0) {}
   step(target: number, dtS: number, omega: number): number {
