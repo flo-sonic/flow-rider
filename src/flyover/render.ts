@@ -13,7 +13,7 @@ import { FPS, VIDEO_HEIGHT, VIDEO_WIDTH, flyoverTimeline } from './timeline'
 
 // H.264 High, then Main, then Baseline (level 4.0 covers 1080×1920 at 30 fps). Strava and phones play all three.
 const CODECS = ['avc1.640028', 'avc1.4d0028', 'avc1.420028']
-const BITRATE = 8_000_000 // about 30 MB for the 30 s
+const BITRATE = 8_000_000 // about 15 MB for the 15 s
 const KEYFRAME_EVERY = 2 * FPS
 const MAX_QUEUE = 8 // frames waiting in the encoder before rendering waits for it
 
@@ -29,7 +29,7 @@ export function canRenderFlyover(): boolean {
 }
 
 /**
- * The ride as a 30 s portrait MP4: the 3D world seen from a drone following the rider, with
+ * The ride as a 15 s portrait MP4: the 3D world seen from a drone following the rider, with
  * the ride's numbers over it. Rendered offline, frame by frame, so it is smooth however slow
  * the GPU; `onProgress` gets 0..1.
  */

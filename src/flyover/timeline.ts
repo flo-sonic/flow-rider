@@ -1,11 +1,11 @@
 import type { RideSample } from '../ride/MetricsBuffer'
 
-// Portrait 1080p at 30 fps, 30 s: what Strava (and phone stories) play without trimming.
+// Portrait 1080p at 30 fps, 15 s: what Strava (and phone stories) play without trimming.
 export const VIDEO_WIDTH = 1080
 export const VIDEO_HEIGHT = 1920
 export const FPS = 30
-export const DURATION_S = 30
-export const FINISH_HOLD_S = 4 // the last seconds hover at the finish with the ride's totals
+export const DURATION_S = 15
+export const FINISH_HOLD_S = 3 // the last seconds hover at the finish with the ride's totals
 
 export interface FlyoverFrame {
   timeS: number // into the video
@@ -22,7 +22,7 @@ export interface FlyoverFrame {
 }
 
 /**
- * One frame per video frame: the whole ride squeezed into the first 26 s at a steady rate of
+ * One frame per video frame: the whole ride squeezed into the first 12 s at a steady rate of
  * ride time (so climbs, ridden slower, get more of the video than descents), then a hold at
  * the finish.
  */
