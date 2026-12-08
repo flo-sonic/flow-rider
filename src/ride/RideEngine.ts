@@ -9,6 +9,7 @@ import { physicsConfig, SettingsStore } from '../settings/SettingsStore'
 import { WeatherStore } from '../weather/WeatherStore'
 import type { WorldScene } from '../world/WorldScene'
 import { WorkoutStore, ergTargetW } from '../workout/WorkoutStore'
+import { LapRecorder } from './ghost'
 import { metricsBuffer } from './MetricsBuffer'
 import { PacerStore, pacerDistanceAt } from './PacerStore'
 import { RideStore } from './RideStore'
@@ -44,6 +45,7 @@ export class RideEngine {
   private motion: Motion = initialMotion()
   private pid = createGradePID()
   private stand = new StandDetector() // the avatar stands up when the rider does
+  private laps: LapRecorder | null = null // free ride without a pace partner: from lap 2 on, race the last lap
 
   constructor(
     private readonly world: WorldScene,
@@ -53,6 +55,9 @@ export class RideEngine {
   /** Starts the loop. The clock and the recording start with the first pedal stroke. */
   start(): void {
     this.motion = initialMotion()
+    const points = RouteStore.getState().points
+    const lapM = points.length ? points[points.length - 1].distanceFromStartM : 0
+    this.laps = !PacerStore.getState().pacer && !WorkoutStore.getState().workout && lapM > 0 ? new LapRecorder(lapM) : null
     RideStore.getState().setStatus('waiting')
     this.lastTickMs = 0
     this.raf = requestAnimationFrame(this.loop)
@@ -66,6 +71,7 @@ export class RideEngine {
     cancelAnimationFrame(this.raf)
     clearInterval(this.fallback)
     this.raf = 0
+    if (this.laps) PacerStore.setState({ pacer: null }) // the lap ghost belongs to this ride only
   }
 
   pause(): void {
@@ -168,12 +174,18 @@ export class RideEngine {
 
     // Past the top the route starts again at the bottom; the ride only ends when the rider ends it.
     route.advance(speedMs * dtS)
-    const { currentDistanceM: routeM, totalDistanceM: distanceM } = RouteStore.getState()
+    const { currentDistanceM: routeM, totalDistanceM: distanceM, lap } = RouteStore.getState()
     const pos = sampleRoute(route.points, routeM)
 
     RideStore.getState().addSample({ dtS, power, speedMs, cadence, heartRate, gradient, distanceM, elevationM: pos.elevationM })
     SegmentTimer.getState().update(routeM, RideStore.getState().elapsedS, route.points[route.points.length - 1].distanceFromStartM)
     Object.assign(this.debug, { speedMs, stale })
+    const lastLap = this.laps?.update(RideStore.getState().elapsedS, lap, routeM)
+    if (lastLap) {
+      const { lap: n, ...ghost } = lastLap
+      PacerStore.setState({ pacer: { kind: 'ghost', label: `Lap ${n}`, ...ghost } })
+      this.world.setGhost(true)
+    }
 
     this.sampleAccumMs += dtMs
     if (this.sampleAccumMs >= 1000) {

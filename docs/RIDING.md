@@ -48,6 +48,9 @@ You race one partner at a time.
 
 The HUD shows the partner's name and how far ahead or behind you are.
 
+With **None** on a free ride, you race yourself from lap 2 on: a ghost of your previous lap
+starts at the line with you each time you go round.
+
 ## The ride
 
 The clock starts with your first pedal stroke and pauses itself when you stop. Move the mouse for

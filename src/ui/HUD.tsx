@@ -306,7 +306,7 @@ function PacerPanel() {
             {gapM > 0 ? 'ahead of you' : 'behind you'}
           </span>
         )}
-        {gapM === null && gapS !== null && <span className="wk-next">The ghost's ride is over</span>}
+        {gapM === null && gapS !== null && <span className="wk-next">{pacer.kind === 'ghost' && pacer.startS !== undefined ? 'The ghost finished its lap' : "The ghost's ride is over"}</span>}
       </div>
     </div>
   )

@@ -56,6 +56,56 @@ export function ghostTimeAt(trace: GhostTrace, distanceM: number): number | null
 /** Moving time of the ghost's first full lap, or null if it never finished one. */
 export const ghostLapTimeS = (trace: GhostTrace) => ghostTimeAt(trace, trace.routeLengthM)
 
+/** A finished lap of the current ride, raced on the next one: its trace starts at the line, `startS` / `startM` into this ride. */
+export interface LapGhost { lap: number; startS: number; startM: number; trace: GhostTrace }
+
+/** Records the ride lap by lap, one entry per second of moving time, so the next lap can race the last. */
+export class LapRecorder {
+  private lap = 0
+  private startS = 0 // moving time when the current lap started
+  private distM = [0] // distance into the current lap at 0, 1, 2, … s of it
+  private prevS = 0
+  private prevM = 0
+
+  constructor(private readonly lapLengthM: number) {}
+
+  /** The rider is `lapM` into lap `lap` (0-based) after `tS` of moving time; returns the lap just finished, if any. */
+  update(tS: number, lap: number, lapM: number): LapGhost | null {
+    if (lap === this.lap) {
+      this.fill(tS, lapM)
+      return null
+    }
+    // Over the line: when, between the last position and this one, was it crossed?
+    const L = this.lapLengthM
+    const nowM = lapM + (lap - this.lap) * L
+    const lineS = this.prevS + (tS - this.prevS) * (nowM > this.prevM ? (L - this.prevM) / (nowM - this.prevM) : 1)
+    this.fill(lineS, L)
+    const d = this.distM
+    const n = d.length
+    const overS = lineS - this.startS - (n - 1)
+    // One more entry, so the line is crossed at lineS (or the last one is it).
+    if (overS > 1e-6) d.push(d[n - 1] + (L - d[n - 1]) / overS)
+    else d[n - 1] = L
+    const done: LapGhost = { lap: this.lap + 1, startS: lineS, startM: (this.lap + 1) * L, trace: { routeLengthM: L, stepS: 1, distanceM: d } }
+    this.lap = lap
+    this.startS = this.prevS = lineS
+    this.distM = [0]
+    this.prevM = 0
+    this.fill(tS, lapM)
+    return done
+  }
+
+  /** Entries for every whole second up to `tS`, from the last position to `lapM`. */
+  private fill(tS: number, lapM: number): void {
+    for (let k = this.distM.length; this.startS + k <= tS; k++) {
+      const t = this.startS + k
+      this.distM.push(tS > this.prevS ? this.prevM + (lapM - this.prevM) * (t - this.prevS) / (tS - this.prevS) : lapM)
+    }
+    this.prevS = tS
+    this.prevM = lapM
+  }
+}
+
 /**
  * A route's identity on the friends server, from its ends and its length (to 100 m), not its
  * name: renaming a route keeps its leaderboard, and friends who import the same GPX share one.
