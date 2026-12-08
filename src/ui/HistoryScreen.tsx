@@ -2,19 +2,20 @@ import { useEffect, useState } from 'react'
 import { bridge, bridgeError } from '../bridge'
 import { HistoryStore } from '../ride/HistoryStore'
 import { totals, type RideRecord } from '../ride/history'
+import { historyItems } from '../ride/weeks'
 import {
   SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, type Settings,
 } from '../settings/SettingsStore'
 import AppHeader from './AppHeader'
 import ApplyFtpButton from './ApplyFtpButton'
-import { Stat } from './SummaryScreen'
+import { AllTime, ProgressChart, WeekGap, WeekHeader } from './HistoryWeeks'
 import TrainingResultTable, { trainingStatus } from './TrainingResultTable'
 import { toast } from './toast'
 
 const fmtDate = (s: number) => {
   const d = new Date(s * 1000)
   return {
-    day: d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
+    day: d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }), // the week header has the year
     time: d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
   }
 }
@@ -28,7 +29,11 @@ export default function HistoryScreen() {
     HistoryStore.getState().load().catch((e) => toast(`Could not load your ride history: ${bridgeError(e)}`, 'error'))
   }, [])
 
-  const t = totals(rides)
+  const nowMs = Date.now()
+  const items = historyItems(rides, nowMs)
+  const current = items.find((i) => i.kind === 'week' && i.current)
+  const showWeek = (startS: number) =>
+    document.getElementById(`week-${startS}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   return (
     <div className="screen history">
@@ -41,18 +46,18 @@ export default function HistoryScreen() {
           <p className="notice">No rides yet. Every ride you finish with your trainer or power meter shows up here. Demo rides aren't saved.</p>
         ) : (
           <>
-            <div className="stat-grid">
-              <Stat label="Rides" value={String(t.count)} />
-              <Stat label="Moving time" value={fmtDuration(t.movingTimeS)} />
-              <Stat label="Distance" value={fmtDistance(t.distanceM, units).toFixed(1)} unit={distanceUnit(units)} />
-              <Stat label="Climbing" value={Math.round(fmtElevation(t.elevationGainM, units)).toLocaleString()} unit={elevationUnit(units)} />
-            </div>
-            <ul className="ride-list">
-              <li className="ride-row ride-head" aria-hidden>
-                <span>Ride</span><span>Time</span><span>Distance</span><span>Climb</span><span>Power</span><span>Heart rate</span><span />
-              </li>
-              {rides.map((r) => <RideRow key={r.id} ride={r} units={units} />)}
-            </ul>
+            <ProgressChart rides={rides} current={current?.kind === 'week' ? current : undefined} nowMs={nowMs} onPick={showWeek} />
+            {items.map((item) => item.kind === 'gap' ? <WeekGap key={`gap-${item.fromS}`} item={item} nowMs={nowMs} /> : (
+              <section key={item.week.startS} id={`week-${item.week.startS}`} className="week">
+                <WeekHeader item={item} units={units} nowMs={nowMs} />
+                {item.week.rides.length ? (
+                  <ul className="ride-list">
+                    {item.week.rides.map((r) => <RideRow key={r.id} ride={r} units={units} />)}
+                  </ul>
+                ) : <p className="week-empty muted">No rides yet this week.</p>}
+              </section>
+            ))}
+            <AllTime t={totals(rides)} units={units} />
           </>
         )}
       </main>

@@ -4,7 +4,7 @@ import { weeklyProgress, type GoalMetric, type WeeklyGoal } from '../ride/weekly
 import { SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtElevation, type Settings } from '../settings/SettingsStore'
 import { POWER_ZONE_NAMES } from '../workout/workouts'
 
-const METRIC_LABEL: Record<GoalMetric, string> = { distance: 'Distance', elevation: 'Climbing', time: 'Time' }
+export const METRIC_LABEL: Record<GoalMetric, string> = { distance: 'Distance', elevation: 'Climbing', time: 'Time' }
 
 /** Goal units (m or s) → display units (km/mi, m/ft, hours). */
 function toDisplay(metric: GoalMetric, v: number, units: Settings['units']): number {
@@ -14,7 +14,7 @@ const fromDisplay = (metric: GoalMetric, v: number, units: Settings['units']) =>
 const unitOf = (metric: GoalMetric, units: Settings['units']) =>
   metric === 'distance' ? distanceUnit(units) : metric === 'elevation' ? elevationUnit(units) : 'h'
 
-function fmt(metric: GoalMetric, v: number, units: Settings['units']): string {
+export function fmt(metric: GoalMetric, v: number, units: Settings['units']): string {
   if (metric === 'time') {
     const min = Math.round(v / 60)
     return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')} h`
