@@ -1,12 +1,16 @@
 // Electron main process: window, Web Bluetooth device selection, FIT save, settings, ride history + cache I/O,
 // Strava connection and upload.
-const { app, BrowserWindow, ipcMain, dialog, session, shell, safeStorage, powerSaveBlocker } = require('electron')
+const { app, BrowserWindow, Menu, ipcMain, dialog, session, shell, safeStorage, powerSaveBlocker } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs/promises')
 const http = require('node:http')
 const crypto = require('node:crypto')
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL
+// The app was called Spinroad. Electron names the data folder (settings, history) and the Keychain
+// entry that encrypts the Strava and friends tokens after the app's name at startup, so start
+// under the old name to keep them, then switch to the new one (see the ready handler).
+app.setName('Spinroad')
 // End-to-end tests run against a throwaway profile (settings, history, cache).
 if (process.env.SPINROAD_USER_DATA) app.setPath('userData', process.env.SPINROAD_USER_DATA)
 let mainWindow = null
@@ -24,7 +28,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 640,
     backgroundColor: '#0e1116',
-    title: 'Spinroad',
+    title: 'Switchback',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -248,7 +252,7 @@ const stravaStatus = (d) => ({
 function authorizeInBrowser(api, clientId) {
   return new Promise((resolve, reject) => {
     const state = crypto.randomBytes(16).toString('hex')
-    const page = (msg) => `<!doctype html><meta charset="utf-8"><title>Spinroad</title>` +
+    const page = (msg) => `<!doctype html><meta charset="utf-8"><title>Switchback</title>` +
       `<body style="font:16px system-ui;background:#0e0e10;color:#f2f2f5;display:grid;place-items:center;height:90vh">` +
       `<p>${msg}</p></body>`
     const server = http.createServer((req, res) => {
@@ -256,7 +260,7 @@ function authorizeInBrowser(api, clientId) {
       if (url.pathname !== '/callback') return res.writeHead(404).end()
       const ok = url.searchParams.get('state') === state && url.searchParams.get('code')
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-      res.end(page(ok ? 'Strava is connected. You can close this tab and return to Spinroad.' : 'Strava was not connected. You can close this tab.'))
+      res.end(page(ok ? 'Strava is connected. You can close this tab and return to Switchback.' : 'Strava was not connected. You can close this tab.'))
       finish(ok ? null : new Error(url.searchParams.get('error') === 'access_denied' ? 'Strava access was denied' : 'Strava sign-in failed'),
         { code: url.searchParams.get('code'), scope: url.searchParams.get('scope') })
     })
@@ -291,7 +295,7 @@ ipcMain.handle('strava:connect', async (_e, clientId, clientSecret) => {
   if (!/^\d+$/.test(creds.clientId)) throw new Error('The Client ID is the number shown on strava.com/settings/api')
   if (!creds.clientSecret) throw new Error('Enter the Client Secret from strava.com/settings/api')
   const { code, scope } = await authorizeInBrowser(api, creds.clientId)
-  if (!api.grantedUpload(scope)) throw new Error('Spinroad needs permission to upload activities. Connect again and keep that box ticked.')
+  if (!api.grantedUpload(scope)) throw new Error('Switchback needs permission to upload activities. Connect again and keep that box ticked.')
   const tokens = await api.exchangeCode(fetch, creds, code)
   const data = { ...creds, tokens, readSegments: api.grantedRead(scope) }
   await saveStrava(data)
@@ -443,6 +447,11 @@ ipcMain.handle('friends:ghost', async (_e, routeKey, riderId) => {
 })
 
 app.whenReady().then(() => {
+  app.setName('Switchback')
+  // Electron built its default menu under the old name ("Quit Spinroad"): build it again.
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' }, { role: 'fileMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
+  ]))
   if (app.isPackaged) {
     // Strict CSP for the shipped app (the Vite dev server needs inline scripts, so dev is exempt).
     session.defaultSession.webRequest.onHeadersReceived((details, cb) => {

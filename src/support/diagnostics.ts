@@ -66,7 +66,7 @@ export function diagnosticsReport(): string {
   const chrome = navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] ?? 'unknown'
   const electron = navigator.userAgent.match(/Electron\/[\d.]+/)?.[0] ?? 'not Electron'
   const out = [
-    `Spinroad ${APP_VERSION}`,
+    `Switchback ${APP_VERSION}`,
     `${electron} · ${chrome} · ${navigator.platform}`,
     `Report created ${new Date().toISOString()}`,
     '',

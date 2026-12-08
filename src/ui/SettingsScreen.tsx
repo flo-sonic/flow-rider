@@ -109,7 +109,7 @@ export default function SettingsScreen() {
         <RaceRadioSettings />
         <section className="settings-section">
           <h2>Strava</h2>
-          <p className="muted">After each ride, Spinroad offers to upload it to your Strava account.</p>
+          <p className="muted">After each ride, Switchback offers to upload it to your Strava account.</p>
           <StravaConnect />
         </section>
         <section className="settings-section">
@@ -173,7 +173,7 @@ function RaceRadioSettings() {
               <small className="muted">
                 For a much more natural voice, install a Premium or Enhanced English voice: on a Mac, System Settings ›
                 Accessibility › Spoken Content › System voice › Manage Voices (for example Jamie, Serena or Zoe, Premium).
-                Then restart Spinroad.
+                Then restart Switchback.
               </small>
             )}
             {!voices.rendered && <small className="muted">The earpiece effect needs the desktop app on macOS; here the voice plays without it.</small>}

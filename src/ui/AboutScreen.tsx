@@ -11,14 +11,14 @@ export default function AboutScreen() {
       <main className="settings-main about-main">
         <div>
           <button className="ghost-button back-link" onClick={() => navigate(-1)}>← Back</button>
-          <h1>About Spinroad</h1>
+          <h1>About Switchback</h1>
           <p className="muted">Version {APP_VERSION}. Solo indoor cycling on real roads rebuilt in 3D.</p>
         </div>
 
         <section className="settings-section" id="trainers">
           <h2>Supported devices</h2>
           <p>
-            Spinroad talks to devices over <b>Bluetooth Low Energy</b>. Smart trainers need the standard Fitness Machine
+            Switchback talks to devices over <b>Bluetooth Low Energy</b>. Smart trainers need the standard Fitness Machine
             Service (<b>FTMS</b>) for resistance and ERG control. Most smart trainers made since about 2020 support it; keep
             your trainer's firmware up to date, as some models only gained FTMS through an update.
           </p>
@@ -35,7 +35,7 @@ export default function AboutScreen() {
         <section className="settings-section" id="privacy">
           <h2>Privacy</h2>
           <p>
-            Spinroad needs no account and has no analytics or tracking. Your settings, paired devices and ride history are stored
+            Switchback needs no account and has no analytics or tracking. Your settings, paired devices and ride history are stored
             only on this computer.
           </p>
           <p>The app connects to the internet only in these cases:</p>
@@ -45,7 +45,7 @@ export default function AboutScreen() {
             <li>
               <b>Strava</b>, only after you connect your account: rides you choose to upload (power, heart rate, cadence,
               speed and the virtual route's GPS track) are sent to Strava. Strava's tokens are encrypted with the macOS
-              Keychain. Disconnecting revokes Spinroad's access.
+              Keychain. Disconnecting revokes Switchback's access.
             </li>
             <li>
               <b>Friends leaderboard</b>, only after you join a friends server: your name and, for each route, your fastest
@@ -77,7 +77,7 @@ export default function AboutScreen() {
               Elevation: Terrain Tiles on AWS Open Data (Mapzen), from SRTM (NASA) and EU-DEM (produced using Copernicus data
               and information funded by the European Union); Open-Elevation for imported routes.
             </li>
-            <li>Strava is a trademark of Strava, Inc. Spinroad is not affiliated with or endorsed by Strava.</li>
+            <li>Strava is a trademark of Strava, Inc. Switchback is not affiliated with or endorsed by Strava.</li>
             <li>React, React Router, three.js, Zustand and Electron: MIT licence.</li>
             <li>DM Sans, Space Grotesk and JetBrains Mono fonts: SIL Open Font Licence 1.1.</li>
           </ul>

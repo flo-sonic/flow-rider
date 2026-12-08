@@ -29,7 +29,7 @@ export default function RouteSegments({ routeId, points }: { routeId: string; po
   } else if (!status.segments && !entry) {
     body = (
       <>
-        <p className="muted">Your Strava connection only allows uploads. Reconnect to also let Spinroad read public segments.</p>
+        <p className="muted">Your Strava connection only allows uploads. Reconnect to also let Switchback read public segments.</p>
         {connectError && <p className="error-text">{connectError}</p>}
         <button className="secondary-button" disabled={connecting} onClick={() => void StravaStore.getState().connect(status.clientId, '')}>
           {connecting ? 'Waiting for Strava in your browser…' : 'Reconnect Strava'}

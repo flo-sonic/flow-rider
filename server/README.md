@@ -1,4 +1,4 @@
-# Spinroad friends server
+# Switchback friends server
 
 A tiny backend for a group of friends: shared ghosts and a leaderboard per route. Still solo
 riding: nothing is live. `app.mjs` is one Web-standard handler (`Request` → `Response`) on libSQL:

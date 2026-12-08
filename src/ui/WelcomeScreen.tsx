@@ -29,7 +29,7 @@ export default function WelcomeScreen() {
   return (
     <div className="screen welcome">
       <header className="screen-header">
-        <div className="brand">Spin<span>road</span></div>
+        <div className="brand">switch<span>back</span></div>
         <button className="ghost-button" onClick={finish}>Skip setup</button>
       </header>
       <main className="welcome-main">
@@ -41,7 +41,7 @@ export default function WelcomeScreen() {
 
         {step === 0 && (
           <section className="welcome-step">
-            <h1>Welcome to Spinroad</h1>
+            <h1>Welcome to Switchback</h1>
             <p>Climb real mountain roads on your smart trainer. Your weight sets how fast you climb, so let's get it right.</p>
             <label className="field">
               <span>Your weight (kg)</span>
@@ -62,7 +62,7 @@ export default function WelcomeScreen() {
         {step === 1 && (
           <section className="welcome-step">
             <h1>Connect your trainer</h1>
-            <p>Wake it up by pedalling, then pair it. Spinroad remembers it and reconnects on its own next time.</p>
+            <p>Wake it up by pedalling, then pair it. Switchback remembers it and reconnects on its own next time.</p>
             {bluetoothAvailable() ? (
               <div className="welcome-devices">
                 <DeviceCard type="trainer" />

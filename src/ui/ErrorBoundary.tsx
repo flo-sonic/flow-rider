@@ -40,7 +40,7 @@ export function AppCrashed() {
     <div className="overlay-center">
       <div className="overlay-card">
         <h2>Something went wrong</h2>
-        <p>Spinroad hit an error it couldn't recover from. If you were riding, the ride so far is saved and Home offers to recover it.</p>
+        <p>Switchback hit an error it couldn't recover from. If you were riding, the ride so far is saved and Home offers to recover it.</p>
         <div className="modal-actions">
           <button className="primary-button" onClick={restart}>Back to Home</button>
         </div>

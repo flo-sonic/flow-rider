@@ -65,14 +65,14 @@
   --neutral-50: #f2f2f5;
 
   /* Accent: electric blue */
-  --accent-700: #0043ce;
-  --accent-600: #0055eb;
-  --accent-500: #0066ff;
-  --accent-400: #3385ff;
-  --accent-300: #66a3ff;
-  --accent-200: #99c2ff;
-  --accent-100: #cce0ff;
-  --accent-50: #e6f0ff;
+  --accent-700: #c43d12;
+  --accent-600: #e5531f;
+  --accent-500: #ff6a2e;
+  --accent-400: #ff8a52;
+  --accent-300: #ffa77a;
+  --accent-200: #ffc4a3;
+  --accent-100: #ffe1d1;
+  --accent-50: #fff1ea;
 
   --success-600: #059669;
   --success-500: #10b981;
@@ -89,7 +89,8 @@
   --fg-2: #a0a0ac;
   --fg-3: #50505c;
   --fg-accent: var(--accent-400);
-  --fg-on-accent: #ffffff;
+  --fg-link: #3385ff; /* links stay blue */
+  --fg-on-accent: #16161a; /* dark text: white on orange is hard to read */
   --fg-success: var(--success-400);
   --fg-warning: var(--warning-400);
   --fg-error: var(--error-400);
@@ -100,8 +101,8 @@
   --bg-overlay: #1a1a1f;
   --bg-elevated: #222228;
   --bg-accent: var(--accent-600);
-  --bg-accent-subtle: rgba(0, 102, 255, 0.08);
-  --bg-accent-hover: rgba(0, 102, 255, 0.12);
+  --bg-accent-subtle: rgba(255, 106, 46, 0.08);
+  --bg-accent-hover: rgba(255, 106, 46, 0.12);
   --bg-success-subtle: rgba(16, 185, 129, 0.08);
   --bg-warning-subtle: rgba(245, 158, 11, 0.08);
   --bg-error-subtle: rgba(239, 68, 68, 0.08);
@@ -141,7 +142,7 @@
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.48);
   --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.56);
-  --shadow-glow: 0 0 24px rgba(0, 102, 255, 0.12);
+  --shadow-glow: 0 0 24px rgba(255, 106, 46, 0.12);
   --shadow-ring-focus: 0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent-500);
 
   /* Motion */

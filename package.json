@@ -1,6 +1,6 @@
 {
   "name": "spinroad",
-  "productName": "Spinroad",
+  "productName": "Switchback",
   "version": "0.1.0",
   "private": true,
   "description": "Solo indoor cycling simulator: smart trainer control, real-world climbs in 3D, FIT export.",
@@ -41,7 +41,7 @@
   },
   "build": {
     "appId": "dev.spinroad.app",
-    "productName": "Spinroad",
+    "productName": "Switchback",
     "files": [
       "dist/**",
       "electron/**",
@@ -52,7 +52,7 @@
       "category": "public.app-category.healthcare-fitness",
       "target": "dmg",
       "extendInfo": {
-        "NSBluetoothAlwaysUsageDescription": "Spinroad connects to your smart trainer, power meter, cadence sensor and heart-rate strap."
+        "NSBluetoothAlwaysUsageDescription": "Switchback connects to your smart trainer, power meter, cadence sensor and heart-rate strap."
       }
     },
     "directories": {
