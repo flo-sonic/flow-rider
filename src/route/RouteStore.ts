@@ -6,7 +6,11 @@ export interface RouteMeta {
   id?: string // preset or imported route id
   subtitle?: string // "Start → End (ref)": town signs at either end
   hairpins?: number // official count of numbered hairpins (famous climbs)
+  surfaces?: SurfaceRun[] // stretches that aren't asphalt (preset routes, from OpenStreetMap)
 }
+
+export type Surface = 'asphalt' | 'cobbles' | 'concrete'
+export interface SurfaceRun { fromM: number; toM: number; surface: Surface }
 
 export interface RouteState {
   name: string

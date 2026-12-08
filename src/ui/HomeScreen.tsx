@@ -5,7 +5,7 @@ import { fetchRoute, relationQuery } from '../route/OSMFetcher'
 import { parseGpx } from '../route/GPXParser'
 import { ImportedRoutes } from '../route/ImportedRoutes'
 import { buildRoute, resampleWaypoints, routeStats, type RoutePoint, type Waypoint } from '../route/RouteBuilder'
-import { RouteStore } from '../route/RouteStore'
+import { RouteStore, type SurfaceRun } from '../route/RouteStore'
 import { estimateRideTimeS, typicalPowerW } from '../route/estimate'
 import { PRESETS } from '../route/presets'
 import { HistoryStore } from '../ride/HistoryStore'
@@ -35,7 +35,7 @@ import WeeklyGoalCard from './WeeklyGoal'
 import WorkoutChart from './WorkoutChart'
 import { toast } from './toast'
 
-interface RouteChoice { id: string; name: string; subtitle: string; hairpins?: number; points: RoutePoint[]; distanceM: number; elevationGainM: number }
+interface RouteChoice { id: string; name: string; subtitle: string; hairpins?: number; surfaces?: SurfaceRun[]; points: RoutePoint[]; distanceM: number; elevationGainM: number }
 
 export default function HomeScreen() {
   const firstRunDone = SettingsStore((s) => s.firstRunDone)
@@ -242,7 +242,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
     WorkoutStore.setState({ workout })
     PacerStore.setState({ pacer })
     if (asDemo) await setActiveSource(new MockSensorSource(demo, workout ? currentTargetW : undefined))
-    RouteStore.getState().load(route.points, route.name, { id: route.id, subtitle: route.subtitle, hairpins: route.hairpins })
+    RouteStore.getState().load(route.points, route.name, { id: route.id, subtitle: route.subtitle, hairpins: route.hairpins, surfaces: route.surfaces })
     SegmentTimer.getState().setSegments(SegmentStore.getState().byRoute[route.id]?.segments ?? [])
     navigate('/ride')
   }
