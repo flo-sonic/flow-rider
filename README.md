@@ -9,8 +9,8 @@
 <p align="center">
   <a href="https://flo-sonic.github.io/flow-rider/">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">
-      <img src="docs/media/hero-light.gif" width="880" alt="Switchback: a hairpin on the Stelvio, the Paterberg cobbles, racing a ghost on Alpe d'Huez, an ERG training on Sa Calobra and snow at nightfall on Mont Ventoux">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.webp">
+      <img src="docs/media/hero-light.webp" width="880" alt="Switchback: a hairpin on the Stelvio, the Paterberg cobbles, racing a ghost on Alpe d'Huez, an ERG training on Sa Calobra and snow at nightfall on Mont Ventoux">
     </picture>
   </a>
 </p>
