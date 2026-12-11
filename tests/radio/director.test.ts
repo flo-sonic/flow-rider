@@ -34,11 +34,12 @@ describe('Director', () => {
     expect(climb[3].atM).toBeGreaterThanOrEqual(12_000 + 7200 - 500)
   })
 
-  it('calls the last kilometre and the sprint once per lap', () => {
+  it('calls the last kilometre, the sprint and the line once per lap', () => {
     const points = route(5000, () => 100)
-    const said = ride({ points }, { seconds: 1000 }) // two laps
+    const said = ride({ points }, { seconds: 1010 }) // two laps, just over the line
     const finals = said.filter((s) => s.line.key.startsWith('finish')).map((s) => s.line.key)
-    expect(finals).toEqual(['finish:0:1k', 'finish:0:sprint', 'finish:1:1k', 'finish:1:sprint'])
+    expect(finals).toEqual(['finish:0:1k', 'finish:0:sprint', 'finish:0:line', 'finish:1:1k', 'finish:1:sprint', 'finish:1:line'])
+    expect(said.find((s) => s.line.key === 'finish:0:line')!.atM).toBeLessThan(300)
     expect(said.find((s) => s.line.key === 'finish:0:1k')!.line.urgency).toBe('urgent')
   })
 

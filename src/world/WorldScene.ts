@@ -3,6 +3,8 @@ import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
 import type { RouteMeta } from '../route/RouteStore'
 import type { Precipitation as PrecipitationKind } from '../weather/weather'
 import { BikeLights, bikeLightLevel } from './BikeLights'
+import { Confetti } from './Confetti'
+import { buildFinishLine } from './FinishLine'
 import { GroundDetail } from './GroundDetail'
 import { findBarriers, findHairpins, placePaint, placeSigns, signLanguage } from './roadside'
 import { buildRoadside, disposeRoadside } from './RoadsideMesh'
@@ -113,6 +115,8 @@ export class WorldScene {
   private lighting: Lighting | null = null // what the scene shows now
   private lightingTarget: Lighting | null = null // what it eases towards
   private precipitation = new Precipitation()
+  private confetti = new Confetti()
+  private celebrate = false // burst the confetti on the next frame
   private velocity = new THREE.Vector3()
   private skyline: THREE.Mesh | null = null
   private haze = hazeUniforms()
@@ -148,7 +152,7 @@ export class WorldScene {
     this.rider.group.traverse((o) => (o.castShadow = o.receiveShadow = o instanceof THREE.Mesh))
     this.rider.attach(this.lights.group) // after the shadow flags: the lamps cast none
     for (const light of [this.ambient, this.hemi, sun]) light.layers.enable(SKY_LAYER)
-    this.scene.add(sun, sun.target, this.sky, this.world, this.rider.group, this.precipitation.group)
+    this.scene.add(sun, sun.target, this.sky, this.world, this.rider.group, this.precipitation.group, this.confetti.group)
 
     if (!options.size) {
       this.resizeObserver = new ResizeObserver(() => this.resize())
@@ -181,6 +185,8 @@ export class WorldScene {
       placeSigns(points, hairpins, info.name ?? '', info.subtitle ?? '', lang),
       placePaint(points, lang, Math.round(this.path.length)),
     )
+    // Shown and hidden with the roadside chunks near it, and disposed with them.
+    this.roadside.add(buildFinishLine(this.path, this.path.length, lang))
     this.ground = new GroundDetail(this.points, field)
     this.world.add(this.terrain.group, this.road, this.scenery.group, this.roadside, this.ground.group)
     // Build the tiles around the start up front so the first frame is complete.
@@ -266,6 +272,10 @@ export class WorldScene {
     this.updateGhost(dt, frame.ghostDistanceM ?? null, riderPos)
     this.easeLighting(dt)
     this.precipitation.update(dt, this.velocity.copy(this.heading(d)).multiplyScalar(frame.speedMs))
+    // Aimed along the road where the rider is now: past the end of the route, that's the next lap's start.
+    if (this.celebrate) this.confetti.burst(this.heading(d))
+    this.celebrate = false
+    this.confetti.update(dt, this.velocity)
 
     this.terrain?.update(riderPos.x, riderPos.z, mode === 'flyover' ? Infinity : undefined)
     this.scenery?.update(d)
@@ -405,6 +415,11 @@ export class WorldScene {
     }
   }
 
+  /** Confetti for crossing the finish line. */
+  celebrateFinish() {
+    this.celebrate = true
+  }
+
   setPrecipitation(kind: PrecipitationKind, mmH: number) {
     this.precipitation.set(kind, mmH)
   }
@@ -483,6 +498,7 @@ export class WorldScene {
     this.disposeRoute()
     this.setGhost(false)
     this.precipitation.dispose()
+    this.confetti.dispose()
     this.lights.dispose()
     this.rider.dispose()
     this.sky.geometry.dispose()
