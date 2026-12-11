@@ -26,3 +26,15 @@ describe('1 s power', () => {
     expect(RideStore.getState().power3s).toBeLessThan(300)
   })
 })
+
+describe('finish line', () => {
+  beforeEach(() => RideStore.getState().reset())
+
+  it('keeps every crossing, and a new ride starts with none', () => {
+    RideStore.getState().crossFinish(600)
+    RideStore.getState().crossFinish(1150)
+    expect(RideStore.getState().finishesS).toEqual([600, 1150])
+    RideStore.getState().reset()
+    expect(RideStore.getState().finishesS).toEqual([])
+  })
+})

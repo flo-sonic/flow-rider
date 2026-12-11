@@ -13,7 +13,7 @@ import { toast } from './toast'
 import { DeviceStore, type DeviceType } from '../sensors/DeviceStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
 import { getActiveSource } from '../sensors/activeSource'
-import { SettingsStore } from '../settings/SettingsStore'
+import { SettingsStore, fmtDuration } from '../settings/SettingsStore'
 import {
   INTENSITY_STEP, WorkoutStore, endRampTest, nudgeIntensity, resetTrainingSession, skipStep,
 } from '../workout/WorkoutStore'
@@ -53,6 +53,7 @@ function Ride() {
   const intensity = WorkoutStore((s) => s.intensity)
   const ergMode = SettingsStore((s) => s.ergMode)
   const radioOn = RadioStore((s) => s.on)
+  const finish = useFinishCard()
   // Automatic screenshots wait while the end-ride prompt or the controls panel covers the ride.
   const covered = useRef(false)
   covered.current = confirmEnd || panelOpen
@@ -180,7 +181,8 @@ function Ride() {
           <span>The clock starts with your first pedal stroke.</span>
         </div>
       )}
-      {status === 'autopaused' && !confirmEnd && (
+      {finish && !confirmEnd && <FinishCard {...finish} />}
+      {status === 'autopaused' && !confirmEnd && !finish && (
         <div className="ride-banner">
           <strong>Auto-paused</strong>
           <span>Pedal to carry on.</span>
@@ -321,6 +323,35 @@ function useMouseActivity(idleMs: number): boolean {
     }
   }, [idleMs])
   return active
+}
+
+const FINISH_CARD_MS = 12_000 // the card's fade-out in CSS ends with this
+
+/** The latest crossing of the finish line while its card is up (which lap, and its time); null otherwise. */
+function useFinishCard(): { lap: number; timeS: number } | null {
+  const finishes = RideStore((s) => s.finishesS)
+  const [gone, setGone] = useState(finishes) // the crossings whose card has come and gone
+  useEffect(() => {
+    if (finishes === gone) return
+    const timer = setTimeout(() => setGone(finishes), FINISH_CARD_MS)
+    return () => clearTimeout(timer)
+  }, [finishes, gone])
+  const n = finishes.length
+  if (finishes === gone || !n) return null
+  return { lap: n, timeS: finishes[n - 1] - (finishes[n - 2] ?? 0) }
+}
+
+/** Over the line: the route's name, the lap's time, and how to carry on or stop. */
+function FinishCard({ lap, timeS }: { lap: number; timeS: number }) {
+  const name = RouteStore((s) => s.name)
+  return (
+    <div className="finish-card" role="status">
+      <span className="hud-label">{lap > 1 ? `${name} · Lap ${lap}` : name}</span>
+      <strong>Finish!</strong>
+      <span className="finish-time">{fmtDuration(timeS)}</span>
+      <span className="finish-hint">Keep pedalling for another lap, or end the ride with Esc.</span>
+    </div>
+  )
 }
 
 /** A pill for every device that was connected when the ride started and isn't now. */

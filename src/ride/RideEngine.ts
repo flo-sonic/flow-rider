@@ -178,6 +178,12 @@ export class RideEngine {
     const pos = sampleRoute(route.points, routeM)
 
     RideStore.getState().addSample({ dtS, power, speedMs, cadence, heartRate, gradient, distanceM, elevationM: pos.elevationM })
+    if (lap > route.lap) {
+      // Over the finish line: it was crossed routeM ago, during this tick.
+      const ride = RideStore.getState()
+      ride.crossFinish(Math.max(ride.finishesS[ride.finishesS.length - 1] ?? 0, ride.elapsedS - routeM / speedMs))
+      this.world.celebrateFinish()
+    }
     SegmentTimer.getState().update(routeM, RideStore.getState().elapsedS, route.points[route.points.length - 1].distanceFromStartM)
     Object.assign(this.debug, { speedMs, stale })
     const lastLap = this.laps?.update(RideStore.getState().elapsedS, lap, routeM)

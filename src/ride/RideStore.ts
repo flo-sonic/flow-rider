@@ -31,8 +31,10 @@ export interface RideState {
   elevationGainM: number
   powerSum: number // power x seconds, for the running average
   maxPower: number
+  finishesS: number[] // moving time at each crossing of the finish line (the end of the route)
   addSample: (s: TickSample) => void
   setStatus: (s: RideStatus) => void
+  crossFinish: (atS: number) => void
   reset: () => void
 }
 
@@ -57,6 +59,7 @@ const initial = {
   elevationGainM: 0,
   powerSum: 0,
   maxPower: 0,
+  finishesS: [] as number[],
 }
 
 export const RideStore = create<RideState>((set, get) => ({
@@ -85,6 +88,7 @@ export const RideStore = create<RideState>((set, get) => ({
     })
   },
   setStatus: (status) => set(status === 'riding' && !get().startedAtMs ? { status, startedAtMs: Date.now() } : { status }),
+  crossFinish: (atS) => set({ finishesS: [...get().finishesS, atS] }),
   reset: () => {
     recent = []
     climb = null

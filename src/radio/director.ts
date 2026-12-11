@@ -89,9 +89,14 @@ export class Director {
     else this.target = this.target === null ? targetW : this.target + (targetW - this.target) * k
   }
 
-  // Final kilometres of the lap.
+  // Final kilometres of the lap, and the line itself.
   private finish({ routeM, lap, lapLengthM, units }: DirectorInput): RadioLine | null {
     if (lapLengthM < 3000) return null
+    if (lap > 0 && routeM < 300 && this.fresh(`finish:${lap - 1}:line`))
+      return {
+        key: `finish:${lap - 1}:line`, urgency: 'urgent', priority: 100,
+        text: this.pick('Yes! | You did it! | What a ride!', 'Over the line! | Chapeau, | chapeau!', "That's it, | you're there! | Brilliant riding!"),
+      }
     const toGo = lapLengthM - routeM
     if (toGo <= 250 && this.fresh(`finish:${lap}:sprint`))
       return { key: `finish:${lap}:sprint`, urgency: 'urgent', priority: 100, text: this.pick('Sprint! | Go, go, go!', 'Now! | Sprint, | all the way to the line!') }
