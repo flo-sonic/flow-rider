@@ -68,7 +68,7 @@ function ElevationGain() {
 }
 
 function PowerPanel() {
-  const power = RideStore((s) => Math.round(s.power))
+  const power1s = RideStore((s) => Math.round(s.power1s))
   const power3s = RideStore((s) => Math.round(s.power3s))
   const cadence = RideStore((s) => Math.round(s.cadence))
   const hr = RideStore((s) => Math.round(s.heartRate))
@@ -83,7 +83,7 @@ function PowerPanel() {
   const interactive = src instanceof MockSensorSource && src.behaviour === 'interactive'
   return (
     <div className="hud-panel left">
-      <div className="hud-big">{power}<small>W</small></div>
+      <div className="hud-big">{power1s}<small>W</small></div>
       <div className="hud-row">
         <span className="hud-label">Zone</span>
         <b className={pz ? `zone-text z${pz}` : 'na'} title={`Power zone from your 3 s power and FTP (${ftpW} W)`}>

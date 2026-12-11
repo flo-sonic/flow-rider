@@ -22,6 +22,7 @@ export interface RideState {
   distanceM: number
   speedMs: number
   power: number
+  power1s: number // the HUD's big number: steady through a gear change, still quick to a sprint
   power3s: number
   cadence: number
   heartRate: number
@@ -35,7 +36,7 @@ export interface RideState {
   reset: () => void
 }
 
-// Recent per-tick power for the 3 s average (kept outside the store: changes every frame).
+// Recent per-tick power for the 1 s and 3 s averages (kept outside the store: changes every frame).
 let recent: { t: number; p: number }[] = []
 // Climbing so far, counted as in climbing.ts (also outside the store).
 let climb: Climb | null = null
@@ -47,6 +48,7 @@ const initial = {
   distanceM: 0,
   speedMs: 0,
   power: 0,
+  power1s: 0,
   power3s: 0,
   cadence: 0,
   heartRate: 0,
@@ -64,12 +66,14 @@ export const RideStore = create<RideState>((set, get) => ({
     const elapsedS = prev.elapsedS + s.dtS
     recent.push({ t: elapsedS, p: s.power })
     while (recent.length && recent[0].t < elapsedS - 3) recent.shift()
+    const lastSecond = recent.filter((r) => r.t >= elapsedS - 1)
     climb = climb ? stepClimb(climb, s.elevationM) : startClimb(s.elevationM)
     set({
       elapsedS,
       distanceM: s.distanceM,
       speedMs: s.speedMs,
       power: s.power,
+      power1s: lastSecond.reduce((a, r) => a + r.p, 0) / lastSecond.length,
       power3s: recent.reduce((a, r) => a + r.p, 0) / recent.length,
       cadence: s.cadence,
       heartRate: s.heartRate,
