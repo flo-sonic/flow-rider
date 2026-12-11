@@ -5,6 +5,7 @@ import { RideStore } from '../ride/RideStore'
 import { bearingDeg, headwindMs } from '../physics/wind'
 import { WeatherStore } from '../weather/WeatherStore'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
+import { nextMilestone, routeMilestones } from '../ride/milestones'
 import { cumulativeGain, gainAt } from '../route/RouteBuilder'
 import { RouteStore } from '../route/RouteStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
@@ -29,6 +30,33 @@ import WorkoutChart from './WorkoutChart'
 function ElapsedTime() {
   const s = RideStore((st) => Math.floor(st.elapsedS))
   return <div className="hud-top-item"><span className="hud-label">Time</span><span className="hud-value">{fmtDuration(s)}</span></div>
+}
+
+/**
+ * The next thing on the road to ride to ("Hairpin 14 · 350 m"), in place of the clock: a near
+ * goal keeps the mind off the time. T shows the clock instead.
+ */
+function NextMilestone() {
+  const points = RouteStore((s) => s.points)
+  const name = RouteStore((s) => s.name)
+  const meta = RouteStore((s) => s.meta)
+  const atM = RouteStore((s) => Math.floor(s.currentDistanceM / 10) * 10)
+  const units = SettingsStore((s) => s.units)
+  const milestones = useMemo(() => routeMilestones(points, name, meta), [points, name, meta])
+  const next = points.length ? nextMilestone(milestones, atM, points[points.length - 1].distanceFromStartM) : null
+  if (!next) return <ElapsedTime />
+  const km = fmtDistance(next.toGoM, units)
+  return (
+    <div className="hud-top-item">
+      <span className="hud-label">Next · {next.milestone.title}</span>
+      <span className="hud-value">
+        {km < 1
+          ? <>{Math.max(10, Math.round((units === 'metric' ? next.toGoM : next.toGoM * 1.09361) / 10) * 10)} <small>{units === 'metric' ? 'm' : 'yd'}</small></>
+          : <>{km.toFixed(1)} <small>{distanceUnit(units)}</small></>}
+      </span>
+      {next.milestone.detail && <span className="hud-sub">{next.milestone.detail}</span>}
+    </div>
+  )
 }
 
 function RouteProgress() {
@@ -464,10 +492,11 @@ function IntervalResults({ workout, current }: { workout: Workout; current: Step
 }
 
 export default function HUD() {
+  const showClock = SettingsStore((s) => s.showClock)
   return (
     <div className="hud">
       <div className="hud-top">
-        <ElapsedTime />
+        {showClock ? <ElapsedTime /> : <NextMilestone />}
         <RouteProgress />
         <ElevationGain />
       </div>
