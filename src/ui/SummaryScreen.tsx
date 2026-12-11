@@ -368,7 +368,7 @@ function ScreenshotsCard({ routeName, activityId }: { routeName: string; activit
   }
 
   return (
-    <section className="summary-card">
+    <section className="summary-card stacked">
       <div className="flyover-text">
         <h3>Screenshots</h3>
         <div className="screenshot-strip">

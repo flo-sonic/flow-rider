@@ -274,39 +274,75 @@ function GapText({ gapS, against }: { gapS: number; against: string }) {
   return <span className={`pacer-gap ${gapS > 0 ? 'behind' : 'ahead'}`}>{fmtDelta(gapS)} {gapS > 0 ? 'behind' : 'ahead of'} {against}</span>
 }
 
-/** Free ride against a ghost (a past ride) or a pacing plan: the time gap and, for a plan, the power to ride here. */
+/** The rider's time and distance gap to the pace partner; null where a ghost's ride is over. */
+function pacerGaps(pacer: Pacer) {
+  const { elapsedS, distanceM } = RideStore.getState()
+  const pacerT = pacerTimeAt(pacer, distanceM)
+  const pacerM = pacerDistanceAt(pacer, elapsedS)
+  return { gapS: pacerT === null ? null : elapsedS - pacerT, gapM: pacerM === null ? null : pacerM - distanceM }
+}
+
+/** "120 m ahead of you" / "1.25 km behind you": where the pace partner is. */
+function GapDistance({ gapM, units }: { gapM: number; units: 'metric' | 'imperial' }) {
+  return (
+    <span>
+      {fmtDistance(Math.abs(gapM), units) < 1
+        ? `${Math.round(units === 'metric' ? Math.abs(gapM) : Math.abs(gapM) * 1.09361)} ${units === 'metric' ? 'm' : 'yd'}`
+        : `${fmtDistance(Math.abs(gapM), units).toFixed(2)} ${distanceUnit(units)}`}{' '}
+      {gapM > 0 ? 'ahead of you' : 'behind you'}
+    </span>
+  )
+}
+
+/** Free ride against a pacing plan: the power to ride here and the time gap to the plan. */
 function PacerPanel() {
   const pacer = PacerStore((s) => s.pacer)
   RideStore((s) => Math.floor(s.elapsedS)) // re-render once a second
   const power3s = RideStore((s) => Math.round(s.power3s))
   const routeM = RouteStore((s) => Math.round(s.currentDistanceM))
   const units = SettingsStore((s) => s.units)
-  if (!pacer) return null
-  const { elapsedS, distanceM } = RideStore.getState()
-  const pacerT = pacerTimeAt(pacer, distanceM)
-  const pacerM = pacerDistanceAt(pacer, elapsedS)
-  const gapS = pacerT === null ? null : elapsedS - pacerT
-  const gapM = pacerM === null ? null : pacerM - distanceM
+  if (pacer?.kind !== 'plan') return null
+  const { gapS, gapM } = pacerGaps(pacer)
 
   return (
     <div className="hud-workout hud-pacer">
       <div className="wk-head">
-        <span className="hud-label">{pacer.kind === 'ghost' ? `Ghost · ${pacer.label}` : `Pacing · ${fmtDuration(pacer.plan.targetS)} target`}</span>
+        <span className="hud-label">Pacing · {fmtDuration(pacer.plan.targetS)} target</span>
       </div>
-      {pacer.kind === 'plan' && <PlanTarget pacer={pacer} routeM={routeM} power3s={power3s} />}
+      <PlanTarget pacer={pacer} routeM={routeM} power3s={power3s} />
       <div className="wk-foot">
+        {gapS !== null && <GapText gapS={gapS} against="the plan" />}
+        {gapM !== null && Math.abs(gapM) >= 1 && <span className="wk-next"><GapDistance gapM={gapM} units={units} /></span>}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Free ride against a ghost (a past ride): a small card in the side column, above the Strava
+ * segments, so the gap is there at a glance without taking the middle of the screen.
+ */
+function GhostPanel() {
+  const pacer = PacerStore((s) => s.pacer)
+  RideStore((s) => Math.floor(s.elapsedS)) // re-render once a second
+  const units = SettingsStore((s) => s.units)
+  if (pacer?.kind !== 'ghost') return null
+  const { gapS, gapM } = pacerGaps(pacer)
+
+  return (
+    <div className="seg-next ghost-card">
+      <div className="seg-head">
+        <span className="hud-label">Ghost</span>
+        <span className="ghost-name">{pacer.label}</span>
+      </div>
+      <div className="seg-foot">
         {gapS === null
-          ? <span className="pacer-gap ahead">Past the ghost's finish</span>
-          : <GapText gapS={gapS} against={pacer.kind === 'ghost' ? 'the ghost' : 'the plan'} />}
-        {gapM !== null && Math.abs(gapM) >= 1 && (
-          <span className="wk-next">
-            {fmtDistance(Math.abs(gapM), units) < 1
-              ? `${Math.round(units === 'metric' ? Math.abs(gapM) : Math.abs(gapM) * 1.09361)} ${units === 'metric' ? 'm' : 'yd'}`
-              : `${fmtDistance(Math.abs(gapM), units).toFixed(2)} ${distanceUnit(units)}`}{' '}
-            {gapM > 0 ? 'ahead of you' : 'behind you'}
-          </span>
-        )}
-        {gapM === null && gapS !== null && <span className="wk-next">{pacer.kind === 'ghost' && pacer.startS !== undefined ? 'The ghost finished its lap' : "The ghost's ride is over"}</span>}
+          ? <span className="ahead">Past the ghost's finish</span>
+          : Math.abs(gapS) < 1
+            ? <span className="level">Level</span>
+            : <span className={gapS > 0 ? 'behind' : 'ahead'}>{fmtDelta(gapS)} {gapS > 0 ? 'behind' : 'ahead'}</span>}
+        {gapM !== null && Math.abs(gapM) >= 1 && <GapDistance gapM={gapM} units={units} />}
+        {gapM === null && gapS !== null && <span>{pacer.startS !== undefined ? 'Its lap is done' : 'Its ride is over'}</span>}
       </div>
     </div>
   )
@@ -437,7 +473,10 @@ export default function HUD() {
       </div>
       <WorkoutPanel />
       <PacerPanel />
-      <SegmentPanel />
+      <div className="hud-side">
+        <GhostPanel />
+        <SegmentPanel />
+      </div>
       <PowerPanel />
       <MiniProfile />
       <SpeedPanel />
