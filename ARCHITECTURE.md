@@ -17,25 +17,33 @@ flowchart LR
     SRC["SensorSource<br/>BLE or demo"] --> DS[(DeviceStore)]
     DS --> ENG[RideEngine<br/>rAF loop]
     RS[(RouteStore)] --> ENG
+    WX[(WeatherStore)] -->|wind| ENG
     ENG -->|speed model| RIDE[(RideStore)]
     ENG -->|1 Hz samples| MB[(MetricsBuffer)]
     ENG -->|1 Hz grade / ERG| SRC
     ENG --> W[WorldScene<br/>terrain, road, rider]
     RIDE --> HUD[HUD]
-    MB --> SUM[Summary, FIT, history,<br/>flyover video]
+    RIDE --> RADIO[Race radio<br/>director]
+    MB --> SUM[Summary, FIT, history,<br/>flyover video, screenshots]
+    SOC[Strava segments,<br/>friends leaderboards + ghosts]
+    SUM --> BR[bridge.ts]
+    RADIO --> BR
+    SOC <--> BR
   end
 
   subgraph Main["Electron main"]
-    IPC[IPC bridge] --> FS[(userData:<br/>settings, rides,<br/>cache)]
-    IPC --> STRAVA[Strava OAuth<br/>+ upload]
+    IPC[IPC] --> FS[(userData:<br/>settings, rides,<br/>cache)]
+    IPC --> STRAVA[Strava OAuth, upload,<br/>segments]
     IPC --> FRIENDS[Friends client<br/>token in Keychain]
+    IPC --> TTS[Text-to-speech<br/>macOS say]
     IPC --> BT[Bluetooth<br/>device chooser]
   end
 
   T <-->|Web Bluetooth| SRC
   S -->|Web Bluetooth| SRC
-  SUM -->|bridge.ts| IPC
+  BR <-->|preload| IPC
   BT -.->|device list| SRC
+  METEO[(Open-Meteo)] -->|HTTPS| WX
   FRIENDS <-->|HTTPS| SRV[(Friends server<br/>Vercel + Turso)]
 ```
 
@@ -66,7 +74,11 @@ no frame has run; the rider keeps pedalling with the window covered.
 | Ride | `src/ride/` | Engine, stores, auto-pause, summary (NP, power curve, zones), history, ghosts, pacing, crash recovery. |
 | Training | `src/workout/` | Interval definitions, ERG targets, intensity nudges, results per effort, ramp FTP test. |
 | World | `src/world/` | Three.js scene: road ribbon, streamed terrain, skyline, roadside objects, rider avatar, sky, weather. |
-| Output | `src/fit/`, `src/flyover/` | FIT encoder; 30 s portrait MP4 of the ride (WebCodecs + `mp4-muxer`). |
+| Output | `src/fit/`, `src/flyover/` | FIT encoder; 15 s portrait MP4 of the ride (WebCodecs + `mp4-muxer`). |
+| Race radio | `src/radio/` | The team director: what to say and when, from the route, wind, pace partner and power; spoken with the main process's text-to-speech. |
+| Weather | `src/weather/` | Current weather at the route from Open-Meteo: wind for the physics, rain and cloud for the world. |
+| Strava, friends | `src/strava/`, `src/friends/` | Renderer side of the integrations: connection status, Strava segments along the route, friends leaderboards and ghosts. Everything goes through the main process. |
+| Settings, support | `src/settings/`, `src/support/` | Rider and app settings; an in-memory diagnostics log the rider can copy into a bug report. |
 | Main process | `electron/` | Window, Bluetooth chooser, file I/O, Strava OAuth and upload, friends server client, text-to-speech. |
 | Friends server | `server/` | One Web-standard handler on libSQL: a Vercel function on Turso, or a local Node server on SQLite. Invite-code sign-up, hashed bearer tokens, best lap per rider and route. |
 
