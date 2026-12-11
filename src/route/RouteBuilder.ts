@@ -21,8 +21,27 @@ export function haversineM(a: { lat: number; lon: number }, b: { lat: number; lo
   return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h))
 }
 
-/** Centred moving average over `radius` points each side (window shrinks at the ends). */
-export function smoothElevation(elevations: number[], radius = 2): number[] {
+/** A route whose finish is this close to its start is a lap: it carries on round into the start. */
+const LAP_CLOSE_M = 10
+
+export const isLap = (points: { lat: number; lon: number }[]): boolean =>
+  points.length > 3 && haversineM(points[0], points[points.length - 1]) < LAP_CLOSE_M
+
+/**
+ * Centred moving average over `radius` points each side (window shrinks at the ends). `lap`: the
+ * last point closes the loop on the first, so the average wraps round and both ends get one height.
+ */
+export function smoothElevation(elevations: number[], radius = 2, lap = false): number[] {
+  if (lap) {
+    const ring = elevations.slice(0, -1)
+    const n = ring.length
+    const out = ring.map((_, i) => {
+      let sum = 0
+      for (let j = i - radius; j <= i + radius; j++) sum += ring[((j % n) + n) % n]
+      return sum / (2 * radius + 1)
+    })
+    return [...out, out[0]]
+  }
   return elevations.map((_, i) => {
     let sum = 0
     let n = 0
@@ -42,8 +61,8 @@ export function buildRoute(waypoints: Waypoint[], smoothRadius = 2): RoutePoint[
   const dist = [0]
   for (let i = 1; i < waypoints.length; i++) dist.push(dist[i - 1] + haversineM(waypoints[i - 1], waypoints[i]))
 
-  // 2. smoothed elevation (SRTM noise)
-  const elev = smoothElevation(waypoints.map((w) => w.elevationM ?? 0), smoothRadius)
+  // 2. smoothed elevation (SRTM noise); round the loop on a lap, so finish and start meet level
+  const elev = smoothElevation(waypoints.map((w) => w.elevationM ?? 0), smoothRadius, isLap(waypoints))
 
   // 4. equirectangular projection anchored at the route midpoint
   const mid = waypoints[Math.floor(waypoints.length / 2)]

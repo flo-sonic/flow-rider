@@ -1,6 +1,7 @@
 import * as THREE from 'three'
+import fs from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildRoute, type Waypoint } from '../../src/route/RouteBuilder'
+import { buildRoute, isLap, type Waypoint } from '../../src/route/RouteBuilder'
 import { RoutePath, smoothRoutePoints } from '../../src/world/RoutePath'
 
 // A switchback: 200 m north, a hairpin squeezed into a single 10 m step east, 200 m south.
@@ -85,5 +86,58 @@ describe('RoutePath', () => {
       const step = Math.hypot(dense[i].x - dense[i - 1].x, dense[i].z - dense[i - 1].z)
       expect(step).toBeLessThan(3.2)
     }
+  })
+
+  it('runs the road out straight past both ends', () => {
+    const dense = path.densify(2.5, 100)
+    expect(dense[0].distanceFromStartM).toBe(-100)
+    expect(dense[dense.length - 1].distanceFromStartM).toBe(path.length + 100)
+  })
+})
+
+describe('RoutePath on a lap', () => {
+  it('adds no run-outs: the finish runs on into the start, not across it', () => {
+    // 4 x 10 points round a ~110 m square, back to the start.
+    const side = (k: number) => Array.from({ length: 10 }, (_, i) => [[i, 0], [10, i], [10 - i, 10], [0, 10 - i]][k])
+    const lap = [0, 1, 2, 3].flatMap(side).concat([[0, 0]]).map(([n, e]) => ({ lat: 45 + n * 1e-4, lon: 6 + e * 1.4e-4, elevationM: 100 }))
+    const path = new RoutePath(smoothRoutePoints(buildRoute(lap)))
+    const dense = path.densify(2.5, 100)
+    expect(dense[0].distanceFromStartM).toBe(0)
+    expect(dense[dense.length - 1].distanceFromStartM).toBe(path.length)
+  })
+})
+
+// As WorldScene builds the road: run-outs of ROAD_EXTEND_M at either end.
+describe.each(fs.readdirSync('src/route/presets').filter((f) => f.endsWith('.json')))('the road on %s', (file) => {
+  const waypoints: Waypoint[] = JSON.parse(fs.readFileSync(`src/route/presets/${file}`, 'utf8')).points
+  const path = new RoutePath(smoothRoutePoints(buildRoute(waypoints)))
+  const road = path.densify(2.5, 100)
+  /** Distance along the road, round the lap on a lap (its finish runs on into its start). */
+  const apart = (d1: number, d2: number) => Math.min(Math.abs(d1 - d2), isLap(waypoints) ? path.length - Math.abs(d1 - d2) : Infinity)
+
+  it('never lies above the road the rider is on near the start and finish (run-outs included)', () => {
+    // Regression: Richmond Park is a lap; the run-out past its finish lay up to 0.8 m above its
+    // start, burying the rider's legs and wheels for the first 90 m of every lap.
+    const pos = new THREE.Vector3()
+    const tan = new THREE.Vector3()
+    let worst = -Infinity
+    for (const d of [...Array(76).keys()].flatMap((i) => [2 * i, path.length - 2 * i])) {
+      path.sample(d, pos, tan)
+      const l = Math.hypot(tan.x, tan.z)
+      const x = pos.x - (tan.z / l) * 1.4 // the rider's lane
+      const z = -(pos.z + (tan.x / l) * 1.4)
+      for (let i = 0; i < road.length - 1; i++) {
+        const a = road[i]
+        const b = road[i + 1]
+        if (apart(a.distanceFromStartM, d) < 40) continue // the road under the rider
+        const dx = b.x - a.x
+        const dz = b.z - a.z
+        const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)))
+        if (Math.hypot(a.x + dx * t - x, a.z + dz * t - z) > 4.5) continue // road and verge
+        const above = a.elevationM + (b.elevationM - a.elevationM) * t - pos.y
+        if (above < 2) worst = Math.max(worst, above) // higher up, a bridge or the next switchback
+      }
+    }
+    expect(worst).toBeLessThan(0)
   })
 })

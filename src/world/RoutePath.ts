@@ -1,7 +1,9 @@
 import * as THREE from 'three'
-import type { RoutePoint } from '../route/RouteBuilder'
+import { segmentIndexAt, type RoutePoint } from '../route/RouteBuilder'
 
 // World convention: three.x = east, three.y = elevation, three.z = -north.
+
+const RUN_OUT_CLEAR_M = 10 // two road widths and verges: a run-out stops this close to the route
 
 /**
  * Rounds the route's corners for the 3D world. Routes are spaced ~10 m, so a hairpin can be
@@ -99,20 +101,35 @@ export class RoutePath {
   /**
    * The path resampled every `stepM` metres, as route points (for building the road).
    * `extendM` continues it straight before the start and past the finish, so the chase
-   * camera never looks at bare ground where the road would begin or end.
+   * camera never looks at bare ground where the road would begin or end. A run-out stops where
+   * it would run onto the route itself: a lap's finish is its start, and a straight run-out there
+   * would lie across the road the lap begins on, above or below it.
    */
   densify(stepM: number, extendM = 0): RoutePoint[] {
-    const out: RoutePoint[] = []
     const pos = new THREE.Vector3()
     const tan = new THREE.Vector3()
-    const steps = Math.ceil((this.length + 2 * extendM) / stepM)
-    let j = 0
-    for (let k = 0; k <= steps; k++) {
-      const dist = Math.min(this.length + extendM, k * stepM - extendM)
-      while (j < this.points.length - 2 && this.points[j + 1].distanceFromStartM <= dist) j++
+    const at = (dist: number): RoutePoint => {
       this.sample(dist, pos, tan)
-      out.push({ ...this.points[j], distanceFromStartM: dist, x: pos.x, elevationM: pos.y, z: -pos.z })
+      return { ...this.points[segmentIndexAt(this.points, dist)], distanceFromStartM: dist, x: pos.x, elevationM: pos.y, z: -pos.z }
     }
-    return out
+    // The route itself, from its very start to its very finish.
+    const route: RoutePoint[] = []
+    for (let k = 0; k * stepM < this.length; k++) route.push(at(k * stepM))
+    route.push(at(this.length))
+    if (!extendM) return route
+    // Near another part of the route: closer than two road widths to a point further along it than
+    // that (nearer, it is only the road the run-out leads on from).
+    const onRoute = (q: RoutePoint) => route.some((r) =>
+      Math.abs(r.distanceFromStartM - q.distanceFromStartM) > RUN_OUT_CLEAR_M && Math.hypot(r.x - q.x, r.z - q.z) < RUN_OUT_CLEAR_M)
+    const runOut = (from: number, dir: number): RoutePoint[] => {
+      const out: RoutePoint[] = []
+      for (let k = 1; k <= Math.ceil(extendM / stepM); k++) {
+        const q = at(from + dir * Math.min(k * stepM, extendM))
+        if (onRoute(q)) break
+        out.push(q)
+      }
+      return out
+    }
+    return [...runOut(0, -1).reverse(), ...route, ...runOut(this.length, 1)]
   }
 }

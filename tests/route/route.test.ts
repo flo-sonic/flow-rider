@@ -32,6 +32,18 @@ describe('RouteBuilder', () => {
     for (const p of r.slice(2, -3)) expect(p.gradientPercent).toBeCloseTo(10, 5)
   })
 
+  it('gives a lap one height where its finish meets its start', () => {
+    // 4 x 10 points round a ~110 m square, back to the start; the elevation data disagrees by 0.8 m there.
+    const side = (k: number) => Array.from({ length: 10 }, (_, i) => [[i, 0], [10, i], [10 - i, 10], [0, 10 - i]][k])
+    const lap: Waypoint[] = [0, 1, 2, 3].flatMap(side).concat([[0, 0]])
+      .map(([n, e], i, all) => ({ lat: 45 + n * 1e-4, lon: 6 + e * 1.4e-4, elevationM: 13.7 + (0.8 * i) / (all.length - 1) }))
+    const r = buildRoute(lap)
+    expect(r[r.length - 1].elevationM).toBe(r[0].elevationM)
+    // An open route keeps its own ends.
+    const open = buildRoute(straightNorth(20, (i) => i))
+    expect(open[open.length - 1].elevationM - open[0].elevationM).toBeGreaterThan(15)
+  })
+
   it('smoothing cuts a spike by >= 50 %', () => {
     const raw = [100, 100, 100, 100, 120, 100, 100, 100, 100]
     const smoothed = smoothElevation(raw)
