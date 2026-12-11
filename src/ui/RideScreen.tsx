@@ -53,6 +53,7 @@ function Ride() {
   const intensity = WorkoutStore((s) => s.intensity)
   const ergMode = SettingsStore((s) => s.ergMode)
   const radioOn = RadioStore((s) => s.on)
+  const showClock = SettingsStore((s) => s.showClock)
   // Automatic screenshots wait while the end-ride prompt or the controls panel covers the ride.
   const covered = useRef(false)
   covered.current = confirmEnd || panelOpen
@@ -122,11 +123,12 @@ function Ride() {
     if (fromPanel) setPanelOpen(false)
     setTimeout(() => void takeScreenshot(false).then((ok) => ok && toast('Screenshot taken')), fromPanel ? PANEL_CLOSE_MS : 0)
   }
+  const toggleClock = () => SettingsStore.getState().update({ showClock: !SettingsStore.getState().showClock })
   // Ramp test: "next" ends the test (straight to the cool-down) instead of skipping one step.
   const nextStep = () => (WorkoutStore.getState().workout?.test ? endRampTest() : skipStep())
   // Keyboard handlers read the latest closures through a ref.
-  const actions = useRef({ togglePause, endRide, toggleFullscreen, toggleErg, nextStep, toggleRadio, screenshot })
-  actions.current = { togglePause, endRide, toggleFullscreen, toggleErg, nextStep, toggleRadio, screenshot }
+  const actions = useRef({ togglePause, endRide, toggleFullscreen, toggleErg, nextStep, toggleRadio, toggleClock, screenshot })
+  actions.current = { togglePause, endRide, toggleFullscreen, toggleErg, nextStep, toggleRadio, toggleClock, screenshot }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -156,6 +158,8 @@ function Ride() {
         actions.current.nextStep()
       } else if (e.key === 'r' || e.key === 'R') {
         actions.current.toggleRadio()
+      } else if (e.key === 't' || e.key === 'T') {
+        actions.current.toggleClock()
       } else if ((e.key === 's' || e.key === 'S') && bridge) {
         actions.current.screenshot(false)
       }
@@ -215,6 +219,7 @@ function Ride() {
           </>
         )}
         <button className="ride-control" onClick={toggleRadio} aria-pressed={radioOn}>Radio {radioOn ? 'on' : 'off'} <kbd>R</kbd></button>
+        <button className="ride-control" onClick={toggleClock} aria-pressed={showClock}>Clock {showClock ? 'on' : 'off'} <kbd>T</kbd></button>
         {bridge && <button className="ride-control" onClick={() => screenshot(true)}>Screenshot <kbd>S</kbd></button>}
         <button className="ride-control" onClick={toggleFullscreen}>Fullscreen <kbd>F</kbd></button>
       </aside>

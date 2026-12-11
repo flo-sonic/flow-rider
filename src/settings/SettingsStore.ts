@@ -19,11 +19,12 @@ export interface Settings {
   firstRunDone: boolean // the welcome flow has been completed or skipped
   raceRadio: boolean // a team director's announcements during rides
   radioVoice: string // speech voice for the race radio; '' = the most natural one installed
+  showClock: boolean // rides: the HUD shows the time ridden instead of the next milestone
   weeklyGoal: WeeklyGoal | null
 }
 
 const DEFAULTS: Settings = {
-  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', theme: 'dark', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false, raceRadio: true, radioVoice: '', weeklyGoal: null,
+  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', theme: 'dark', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false, raceRadio: true, radioVoice: '', showClock: false, weeklyGoal: null,
 }
 const LOCAL_KEY = 'spinroad.settings'
 

@@ -159,7 +159,7 @@ export function findBarriers(points: RoutePoint[], hairpins: Hairpin[], groundAt
 }
 
 /** Average gradient (%) from d over the next `spanM` metres. */
-function gradeAhead(points: RoutePoint[], d: number, spanM: number): number {
+export function gradeAhead(points: RoutePoint[], d: number, spanM: number): number {
   const elev = (x: number) => {
     const i = segAt(points, x)
     const a = points[i]
@@ -187,10 +187,7 @@ export function placeSigns(points: RoutePoint[], hairpins: Hairpin[], routeName:
   if (points.length < 3) return []
   const t = TEXT[lang]
   const end = points[points.length - 1].distanceFromStartM
-  let top = 0
-  for (let i = 1; i < points.length; i++) if (points[i].elevationM > points[top].elevationM) top = i
-  const topM = points[top].distanceFromStartM
-  const climb = points[top].elevationM - Math.min(...points.slice(0, top + 1).map((p) => p.elevationM)) > 250
+  const { topM, elevationM, climb } = summitOf(points)
   const signs: Sign[] = []
 
   for (let d = 1000; d < end - 150; d += 1000) {
@@ -202,16 +199,30 @@ export function placeSigns(points: RoutePoint[], hairpins: Hairpin[], routeName:
     }
   }
   for (const hp of hairpins.filter((x) => x.number > 0)) signs.push({ distanceM: Math.max(0, hp.distanceM - 30), side: hp.outside, kind: 'hairpin', lines: [t.hairpin, String(hp.number)] })
-  if (climb) signs.push({ distanceM: Math.max(0, topM - 15), side: 1, kind: 'summit', lines: [routeName, `${t.alt} ${Math.round(points[top].elevationM)} m`] })
+  if (climb) signs.push({ distanceM: Math.max(0, topM - 15), side: 1, kind: 'summit', lines: [routeName, `${t.alt} ${Math.round(elevationM)} m`] })
 
+  const [from, to] = endTowns(subtitle, routeName)
+  if (from) signs.push({ distanceM: 40, side: 1, kind: 'town', lines: [from] })
+  if (to && end > 600) signs.push({ distanceM: end - 120, side: 1, kind: 'town', lines: [to] })
+  return signs.sort((a, b) => a.distanceM - b.distanceM)
+}
+
+/** The route's high point, and whether the road climbs more than 250 m up to it. */
+export function summitOf(points: RoutePoint[]): { topM: number; elevationM: number; climb: boolean } {
+  let top = 0
+  for (let i = 1; i < points.length; i++) if (points[i].elevationM > points[top].elevationM) top = i
+  const climb = points[top].elevationM - Math.min(...points.slice(0, top + 1).map((p) => p.elevationM)) > 250
+  return { topM: points[top].distanceFromStartM, elevationM: points[top].elevationM, climb }
+}
+
+/** The towns at either end, read from a subtitle like "Le Bourg-d'Oisans → Alpe d'Huez (D211)"; '' where there is none. */
+export function endTowns(subtitle: string, routeName: string): [from: string, to: string] {
   const m = /^(.+?)\s*→\s*(.+?)(\s*\(.*\))?$/.exec(subtitle)
   // "Vrouwenpolder over the storm barrier": the place is the part before the description.
   const place = (s: string) => s.split(/\s+(?:over|via|through|by)\s+/)[0].trim()
   const isPlace = (s: string) => /^\p{Lu}/u.test(s) && s !== routeName
   const [from, to] = m ? [place(m[1]), place(m[2])] : ['', '']
-  if (isPlace(from)) signs.push({ distanceM: 40, side: 1, kind: 'town', lines: [from] })
-  if (isPlace(to) && end > 600) signs.push({ distanceM: end - 120, side: 1, kind: 'town', lines: [to] })
-  return signs.sort((a, b) => a.distanceM - b.distanceM)
+  return [isPlace(from) ? from : '', isPlace(to) ? to : '']
 }
 
 const CHEERS = {
