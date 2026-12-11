@@ -3,13 +3,20 @@ import { Link } from 'react-router-dom'
 import { bridge, bridgeError, type LeaderboardEntry, type SharedGhost } from '../bridge'
 import { FriendsStore } from '../friends/FriendsStore'
 import type { Pacer } from '../ride/PacerStore'
-import { routeKey } from '../ride/ghost'
+import { isGhostTrace, routeKey } from '../ride/ghost'
 import type { RideRecord } from '../ride/history'
 import type { RoutePoint } from '../route/RouteBuilder'
 import { fmtDuration } from '../settings/SettingsStore'
 
 /** Rides already offered to the server in this session (it keeps only each rider's fastest lap). */
 const offered = new Set<string>()
+
+/** A leaderboard row as the app needs it: the server is chosen by the rider, so its answers are checked. */
+const isEntry = (e: unknown): e is LeaderboardEntry => {
+  const x = e as LeaderboardEntry
+  return !!x && typeof x.riderId === 'string' && typeof x.name === 'string' && Number.isFinite(x.lapS) &&
+    Number.isFinite(x.startedAt) && typeof x.me === 'boolean'
+}
 
 /**
  * The friends leaderboard for a route, and the ghost of the chosen rider to race. Before
@@ -40,7 +47,8 @@ export function useFriendsLeaderboard(
         offered.add(`${key}/${myBest.id}`)
       }
       const list = await bridge.friendsLeaderboard(key)
-      if (!cancelled) setEntries(list)
+      if (!Array.isArray(list)) throw new Error('The friends server sent a leaderboard the app can\'t read')
+      if (!cancelled) setEntries(list.filter(isEntry))
     })().catch((e) => { if (!cancelled) setError(bridgeError(e)) })
     return () => { cancelled = true }
   }, [active, joined, key, myBest?.id])
@@ -50,7 +58,11 @@ export function useFriendsLeaderboard(
     if (!selected || !bridge || ghost?.riderId === selected.riderId) return
     let cancelled = false
     bridge.friendsGhost(key, selected.riderId).then(
-      (g) => { if (!cancelled) setGhost({ ...g, riderId: selected.riderId }) },
+      (g) => {
+        if (cancelled) return
+        if (typeof g?.name === 'string' && isGhostTrace(g.trace)) setGhost({ ...g, riderId: selected.riderId })
+        else setError('The friends server sent a ghost the app can\'t race')
+      },
       (e) => { if (!cancelled) setError(bridgeError(e)) },
     )
     return () => { cancelled = true }

@@ -10,8 +10,21 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 const MAX_BODY_BYTES = 512 * 1024 // a 6-hour ride's trace is about 40 KB
 const MAX_SPEED_MS = 30 // between two trace entries (108 km/h): faster is not a ride
 const LEADERBOARD_SIZE = 50
+const MAX_RIDERS = 100 // a group of friends; stops one invite from filling the database
 const ROUTE_KEY = /^[a-z0-9-]{1,64}$/
 const RIDER_ID = /^[0-9a-f-]{36}$/
+
+/**
+ * Whether a trace's declared lap length fits the route key, which carries the length in 100 m
+ * (`r138-…`, see `routeKey` in src/ride/ghost.ts). Without this a trace could claim a 1 m lap.
+ * Rounding allows 50 m; 1 % more for a best lap ridden on a slightly different import of the route.
+ */
+export function fitsRouteKey(routeKey, routeLengthM) {
+  const m = /^r(\d+)-/.exec(routeKey)
+  if (!m || typeof routeLengthM !== 'number') return false
+  const keyM = Number(m[1]) * 100
+  return Math.abs(routeLengthM - keyM) <= 50 + keyM * 0.01
+}
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS riders (
@@ -69,7 +82,7 @@ class HttpError extends Error {
  * The request handler: `(request: Request) => Promise<Response>`. `db` is a libSQL client
  * (`@libsql/client`); the tables are created on the first request.
  */
-export function createHandler({ db, inviteCode }) {
+export function createHandler({ db, inviteCode, maxRiders = MAX_RIDERS }) {
   if (!inviteCode) throw new Error('An invite code is required (SPINROAD_INVITE)')
   let ready = null
   const one = async (sql, ...args) => (await db.execute({ sql, args })).rows[0]
@@ -108,10 +121,12 @@ export function createHandler({ db, inviteCode }) {
         if (name.length < 1 || name.length > 40) throw new HttpError(400, 'Choose a name of 1 to 40 characters')
         const id = randomUUID()
         const token = randomBytes(32).toString('base64url')
-        await db.execute({
-          sql: 'INSERT INTO riders (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)',
-          args: [id, name, sha256(token), Math.floor(Date.now() / 1000)],
+        // The cap is checked in the same statement, so concurrent joins can't overshoot it.
+        const { rowsAffected } = await db.execute({
+          sql: 'INSERT INTO riders (id, name, token_hash, created_at) SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM riders) < ?',
+          args: [id, name, sha256(token), Math.floor(Date.now() / 1000), maxRiders],
         })
+        if (!rowsAffected) throw new HttpError(403, 'This friends server is full')
         return [201, { id, name, token }]
       }
 
@@ -145,6 +160,7 @@ export function createHandler({ db, inviteCode }) {
         const lapS = lapTimeS(body.trace)
         if (lapS === null) throw new HttpError(422, 'The ride has no full lap of the route')
         const { routeLengthM, stepS, distanceM } = body.trace
+        if (!fitsRouteKey(routeKey, routeLengthM)) throw new HttpError(422, 'The ride is not the length of this route')
         // Only a faster lap replaces the rider's ghost (decided in SQL, so concurrent uploads can't undo it).
         await db.execute({
           sql: `INSERT INTO ghosts (route_key, rider_id, route_name, lap_s, started_at, trace) VALUES (?, ?, ?, ?, ?, ?)

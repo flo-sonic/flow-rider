@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   check:
     # macOS: the app's target platform, and Electron runs headed there without a virtual display.

@@ -2,13 +2,13 @@ import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import * as api from '../../electron/friends.mjs'
 import { createClient } from '@libsql/client'
-import { createHandler, lapTimeS } from '../../server/app.mjs'
+import { createHandler, fitsRouteKey, lapTimeS } from '../../server/app.mjs'
 import { createNodeServer } from '../../server/node.mjs'
 import { ghostLapTimeS, routeKey, type GhostTrace } from '../../src/ride/ghost'
 import { buildRoute } from '../../src/route/RouteBuilder'
 
 const INVITE = 'tour-de-sofa'
-const ROUTE = 'r139-0a1b2c3d'
+const ROUTE = 'r10-0a1b2c3d' // a 1 km route, like the traces below
 let base = ''
 const server = createNodeServer({ dbUrl: ':memory:', inviteCode: INVITE })
 
@@ -73,13 +73,22 @@ describe('friends server and client', () => {
     await expect(api.submitGhost(fetch, base, token, 'Bad Key!', ride(5))).rejects.toMatchObject({ status: 400 })
   })
 
+  it('refuses a lap whose length does not fit the route', async () => {
+    const { token } = await api.join(fetch, base, 'Finn', INVITE)
+    // A plausible trace that claims the route is 1 m long: a 0.03 s lap.
+    const forged = { ...ride(5), trace: { routeLengthM: 1, stepS: 1, distanceM: [0, 30] } }
+    await expect(api.submitGhost(fetch, base, token, ROUTE, forged)).rejects.toMatchObject({ status: 422 })
+    await expect(api.submitGhost(fetch, base, token, 'r13-0a1b2c3d', ride(5))).rejects.toMatchObject({ status: 422 })
+    await expect(api.submitGhost(fetch, base, token, 'custom-key', ride(5))).rejects.toMatchObject({ status: 422 })
+  })
+
   it('deletes a rider and their ghosts when they leave', async () => {
     const dan = await api.join(fetch, base, 'Dan', INVITE)
-    await api.submitGhost(fetch, base, dan.token, 'r50-00000001', ride(6))
+    await api.submitGhost(fetch, base, dan.token, 'r10-00000001', ride(6))
     expect(await api.leave(fetch, base, dan.token)).toBeNull()
     await expect(api.me(fetch, base, dan.token)).rejects.toMatchObject({ status: 401 })
     const { token } = await api.join(fetch, base, 'Eva', INVITE)
-    expect(await api.leaderboard(fetch, base, token, 'r50-00000001')).toEqual([])
+    expect(await api.leaderboard(fetch, base, token, 'r10-00000001')).toEqual([])
   })
 
   it('accepts https servers, and plain http only on this computer', () => {
@@ -91,6 +100,18 @@ describe('friends server and client', () => {
 
   it('reports an unreachable server plainly', async () => {
     await expect(api.me(fetch, 'http://127.0.0.1:1', 'x'.repeat(40))).rejects.toThrow('Could not reach the friends server')
+  })
+})
+
+describe('rider limit', () => {
+  it('stops new riders once the server is full', async () => {
+    const handle = createHandler({ db: createClient({ url: ':memory:' }), inviteCode: INVITE, maxRiders: 2 })
+    const join = (name: string) => handle(new Request('http://localhost/v1/riders', { method: 'POST', body: JSON.stringify({ name, invite: INVITE }) }))
+    expect((await join('A')).status).toBe(201)
+    expect((await join('B')).status).toBe(201)
+    const full = await join('C')
+    expect(full.status).toBe(403)
+    expect(await full.json()).toEqual({ error: 'This friends server is full' })
   })
 })
 
@@ -113,6 +134,16 @@ describe('shared lap rules', () => {
       expect(lapTimeS(t)).toBeCloseTo(ghostLapTimeS(t)!, 9)
     }
     expect(lapTimeS({ routeLengthM: 1000, stepS: 5, distanceM: [0, 100] })).toBeNull()
+  })
+
+  it('accepts a lap length that rounds to the route key, within 1 %', () => {
+    expect(fitsRouteKey('r138-0a1b2c3d', 13_849)).toBe(true) // rounds to 138
+    expect(fitsRouteKey('r138-0a1b2c3d', 13_750)).toBe(true)
+    expect(fitsRouteKey('r138-0a1b2c3d', 13_900)).toBe(true) // within 1 %
+    expect(fitsRouteKey('r138-0a1b2c3d', 14_100)).toBe(false)
+    expect(fitsRouteKey('r138-0a1b2c3d', 1)).toBe(false)
+    expect(fitsRouteKey('r138-0a1b2c3d', '13800')).toBe(false)
+    expect(fitsRouteKey('alpe', 13_800)).toBe(false)
   })
 
   it('keys a route by its ends and length, not its name', () => {

@@ -58,6 +58,17 @@ function createWindow() {
     mainWindow.reload()
   })
 
+  // Keep the window on the app: a new window or another page would get the preload, and with it
+  // the bridge (Strava upload, file writes). https links open in the browser instead.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  const page = (url) => url.split('#')[0] // the app routes by hash
+  mainWindow.webContents.on('will-navigate', (event) => {
+    if (page(event.url) !== page(mainWindow.webContents.getURL())) event.preventDefault()
+  })
+
   if (DEV_URL) loadDevServer(DEV_URL, 0)
   else mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
 }
