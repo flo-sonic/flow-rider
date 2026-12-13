@@ -299,6 +299,7 @@ function startLiveWorld(world: WorldScene, at: { lat: number; lon: number }): ()
     const { weather } = WeatherStore.getState()
     world.setLighting(computeLighting(sun.elevationDeg, sun.azimuthDeg, weather))
     world.setPrecipitation(weather?.precipitation ?? 'none', weather?.precipitationMmH ?? 0)
+    world.setWind(weather)
   }
   apply()
   void WeatherStore.getState().load(at.lat, at.lon)

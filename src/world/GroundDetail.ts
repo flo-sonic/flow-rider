@@ -5,6 +5,7 @@ import { rng } from './noise'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
 import { forestDensity } from './ScenerySpawner'
 import { edgeScale, slotCentres, slotsNear } from './slotWindow'
+import type { Wind } from './sway'
 import type { TerrainField } from './TerrainMesh'
 
 // The ground within ~20 m of the road, where most of what the rider sees is: grass tufts,
@@ -22,6 +23,7 @@ const SNOWLINE_M = 2650
 
 const KINDS = ['tuft', 'flower', 'boulder'] as const
 type Kind = (typeof KINDS)[number]
+const SWAY_M: Record<Kind, number> = { tuft: 0.14, flower: 0.08, boulder: 0 } // tip movement in a strong wind
 
 const FLOWER_COLOURS = [0xf5f2ea, 0xf3d23a, 0xb57ad8, 0xe0484a, 0x6f8fe8, 0xf0a0c0]
 
@@ -77,11 +79,12 @@ export class GroundDetail {
   private matrix = new THREE.Matrix4()
   private grow = new THREE.Matrix4()
 
-  constructor(private readonly points: RoutePoint[], private readonly field: TerrainField) {
+  constructor(private readonly points: RoutePoint[], private readonly field: TerrainField, wind?: Wind) {
     this.centres = slotCentres(points, SLOT_M)
     this.meshes = KINDS.map((kind) => {
+      const geometry = kindGeometry(kind)
       const mesh = new THREE.InstancedMesh(
-        kindGeometry(kind),
+        geometry,
         new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: kind === 'boulder' }),
         MAX_PER_KIND,
       )
@@ -89,6 +92,8 @@ export class GroundDetail {
       mesh.count = 0
       mesh.castShadow = kind === 'boulder' // thousands of blades casting shadows would cost too much
       mesh.receiveShadow = true
+      geometry.computeBoundingBox()
+      if (wind && SWAY_M[kind] > 0) wind.sway(mesh, geometry.boundingBox!.max.y, SWAY_M[kind])
       return mesh
     })
     this.group.add(...this.meshes)
@@ -199,6 +204,7 @@ export class GroundDetail {
     for (const mesh of this.meshes) {
       mesh.geometry.dispose()
       ;(mesh.material as THREE.Material).dispose()
+      mesh.customDepthMaterial?.dispose()
       mesh.dispose()
     }
   }
