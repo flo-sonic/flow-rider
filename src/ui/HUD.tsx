@@ -442,7 +442,9 @@ function WorkoutPanel() {
         <WorkoutChart workout={workout} width={420} height={40} atS={elapsed} className="wk-chart" />
         <div className="wk-foot">
           <span className="wk-next">
-            {pos.next ? `Next: ${pos.next.label} · ${fmtDuration(pos.next.durationS)} @ ${watts(pos.next.from * intensity, ftpW)} W` : 'Last step'}
+            {pos.next
+              ? `Next: ${pos.next.label} · ${fmtDuration(pos.next.durationS)} @ ${watts(pos.next.from * intensity, ftpW)}${pos.next.to !== pos.next.from ? ` → ${watts(pos.next.to * intensity, ftpW)}` : ''} W`
+              : 'Last step'}
           </span>
           <span className="wk-next">{fmtDuration(Math.max(0, totalDurationS(workout) - elapsed))} left</span>
         </div>

@@ -32,8 +32,8 @@
   plus power meters, cadence sensors and heart-rate straps that reconnect on their own.
 - **A speed model**: your watts, weight, position, the slope and the live wind decide your speed,
   with momentum when you stop pedalling.
-- **Structured trainings**: fourteen sessions, from a recovery spin to 30/15s and over-unders,
-  plus a ramp FTP test, with ERG mode, live targets, 5 s countdowns into every effort, and an
+- **Structured trainings**: twenty-four sessions, from a recovery spin and 30-minute express
+  sessions to Seiler 4 × 8s, hard starts and over-unders, plus a ramp FTP test, with ERG mode, live targets, 5 s countdowns into every effort, and an
   easier/harder nudge mid-session.
 - **Pace partner**: race a see-through ghost of your own past ride or a plan for a target time.
   On a loop, from lap 2 on, a ghost of your last lap rides with you.

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { effortCount } from '../../src/workout/result'
 import { WORKOUTS, averageFraction, positionAt, powerZone, rampTestFtp, totalDurationS } from '../../src/workout/workouts'
 
 const byId = (id: string) => WORKOUTS.find((w) => w.id === id)!
 
 describe('workouts', () => {
-  it('ships fourteen trainings and a ramp test, each warm-up → efforts → cool-down', () => {
-    expect(WORKOUTS).toHaveLength(15)
-    expect(new Set(WORKOUTS.map((w) => w.id)).size).toBe(15)
+  it('ships twenty-four trainings and a ramp test, each warm-up → efforts → cool-down', () => {
+    expect(WORKOUTS).toHaveLength(25)
+    expect(new Set(WORKOUTS.map((w) => w.id)).size).toBe(25)
     for (const w of WORKOUTS) {
       expect(w.steps[0].kind).toBe('warmup')
       expect(w.steps.at(-1)!.kind).toBe('cooldown')
@@ -51,6 +52,34 @@ describe('workouts', () => {
     const zones = (id: string) => byId(id).steps.flatMap((s) => [powerZone(s.from), powerZone(s.to)])
     expect(byId('endurance-65').steps.filter((s) => s.kind === 'work').map((s) => powerZone(s.from))).toEqual([2])
     expect(Math.max(...zones('recovery-30'))).toBe(1)
+  })
+
+  it('builds Seiler intervals as 4 × 8 min with 2 min between', () => {
+    const steps = byId('vo2-4x8').steps
+    expect(steps.filter((s) => s.kind === 'work').map((s) => s.durationS / 60)).toEqual([8, 8, 8, 8])
+    expect(steps.filter((s) => s.kind === 'rest').map((s) => s.durationS / 60)).toEqual([2, 2, 2])
+  })
+
+  it('climbs the pyramid 1-2-3-4-3-2-1 min, the short efforts hardest', () => {
+    const w = byId('vo2-pyramid')
+    const work = w.steps.filter((s) => s.kind === 'work')
+    expect(work.map((s) => s.durationS / 60)).toEqual([1, 2, 3, 4, 3, 2, 1])
+    expect(work.map((s) => s.from)).toEqual([1.2, 1.15, 1.1, 1.05, 1.1, 1.15, 1.2])
+    expect(effortCount(w)).toBe(7)
+  })
+
+  it('opens each hard start with 30 s, then eases down through the effort', () => {
+    const w = byId('vo2-hard-starts')
+    const [start, hold] = w.steps.filter((s) => s.kind === 'work')
+    expect([start.durationS, start.from]).toEqual([30, 1.35])
+    expect([hold.durationS, hold.from, hold.to]).toEqual([270, 1.08, 0.98])
+    expect(effortCount(w)).toBe(4)
+  })
+
+  it('fits the express sessions and openers in about half an hour, the long blocks in two hours', () => {
+    for (const id of ['sweetspot-express', 'vo2-express', 'openers']) expect(totalDurationS(byId(id))).toBeLessThanOrEqual(30 * 60)
+    expect(totalDurationS(byId('endurance-blocks-2h'))).toBe(121 * 60)
+    expect(byId('endurance-blocks-2h').steps.filter((s) => s.kind === 'work').every((s) => powerZone(s.from) === 2)).toBe(true)
   })
 
   it('finds the step, countdown and ramped target at a moment in the ride', () => {
