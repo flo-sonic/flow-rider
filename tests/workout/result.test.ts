@@ -29,6 +29,15 @@ describe('trainingResult', () => {
     expect(effortCount(w)).toBe(3)
   })
 
+  it('scores a ramped effort against its target at each second, not its start', () => {
+    const w = byId('vo2-hard-starts') // 30 s at 135 %, then 4.5 min easing from 108 % to 98 %
+    const r = trainingResult(w, ride(totalDurationS(w), () => 200), 200)
+    expect(r.efforts.map((e) => e.label)).toEqual(['Effort 1 of 4', 'Effort 2 of 4', 'Effort 3 of 4', 'Effort 4 of 4'])
+    // 30 s at 270 W, then a ramp averaging ~103 % (206 W): ~212 W. Reading only the ramp's start (216 W) gave 221.
+    expect(r.efforts[0].durationS).toBe(300)
+    expect(r.efforts[0].targetW).toBe(212)
+  })
+
   it('counts 30/30 sets on their "on" seconds only', () => {
     const w = byId('vo2-30-30')
     const r = trainingResult(w, ride(totalDurationS(w), () => 150), 200)

@@ -48,7 +48,8 @@ export function trainingResult(
     if (!step || step.kind !== 'work') return
     const key = step.label.split(' · ')[0]
     const g = groups.get(key) ?? { targetSum: 0, powerSum: 0, hrSum: 0, hrN: 0, n: 0 }
-    g.targetSum += watts(step.from * intensity, ftpW) // whole watts: summing fractions drifts below .5 boundaries
+    const into = (t - (ends[stepIndex] - step.durationS)) / step.durationS // a ramped step's target moves
+    g.targetSum += watts((step.from + (step.to - step.from) * into) * intensity, ftpW) // whole watts: summing fractions drifts below .5 boundaries
     g.powerSum += s.power
     if (s.heartRate > 0) { g.hrSum += s.heartRate; g.hrN++ }
     g.n++

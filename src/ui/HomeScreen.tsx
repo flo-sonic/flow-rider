@@ -465,7 +465,7 @@ function WorkoutPreview({ workout, onNext }: { workout: Workout; onNext: () => v
   const ftpW = SettingsStore((s) => s.ftpW)
   const work = workout.steps.filter((s) => s.kind === 'work')
   const workS = work.reduce((t, s) => t + s.durationS, 0)
-  const hardest = Math.max(...work.map((s) => s.from))
+  const hardest = Math.max(...work.map((s) => Math.max(s.from, s.to)))
   return (
     <aside className="route-preview" aria-label="Selected training">
       <div className="preview-kicker">Training</div>

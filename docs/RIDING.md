@@ -22,8 +22,9 @@ Past the top of a route you start again at the bottom; the ride ends when you en
 
 ## Trainings
 
-**Training** offers fourteen trainings (2 × 20 threshold, 4 × 5 VO2max, 30/15s, over-unders,
-sprints, an endurance ride, a recovery spin, …) with targets at your FTP (Settings), plus a
+**Training** offers twenty-four trainings (2 × 20 threshold, 4 × 5 VO2max, Seiler 4 × 8s, 30/15s,
+over-unders, hard starts, a pyramid, sprints, race openers, 30-minute express sessions, a 2-hour
+zone 2 ride, a recovery spin, …) with targets at your FTP (Settings), plus a
 **Ramp FTP Test** (1-minute steps, +6 % FTP each; your FTP is 75 % of your best minute; the
 result is saved with the ride in History, and one click on the summary or in History makes it
 your FTP).
