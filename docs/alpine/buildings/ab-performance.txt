@@ -1,0 +1,10 @@
+FROM=20 DURATION=10 ROUNDS=7 CONFIGS='{"dressed":"","plain":"window.useBuildings(\"plain\")","none":"w.buildings.visible = false"}' node docs/alpine/ab.mjs --diagnostic --performance
+dressed      20.7 21.73 23.8 22.89 22.72 22.62 22.64 → 22.44 ms 44.6 FPS
+plain        19.9 22.64 21.32 21.47 22.05 22.08 21.29 → 21.54 ms 46.4 FPS
+none         16.78 20.46 18.88 18.64 17.23 17.24 18.5 → 18.25 ms 54.8 FPS
+
+Same session, before moving the fine dressing to its own near, shadowless mesh (rounds 2-4):
+dressed      25.82 23.81 23.76 → 24.46 ms
+plain        23.16 22.15 22    → 22.44 ms
+noSill       23.45 23.79 24.08 → 23.77 ms
+none         19.44 19.44 19.41 → 19.43 ms

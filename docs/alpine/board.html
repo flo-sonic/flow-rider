@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switchback · Stelvio field studies</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#1b332f;font:16px/1.48 system-ui}main{max-width:1230px;margin:auto;padding:5vw 4vw}header{display:flex;justify-content:space-between;border-top:3px solid;padding:15px 0}
+header,small,b{font:600 12px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.08em}h1,h2{font:normal clamp(40px,7vw,95px)/1 Georgia;letter-spacing:-.05em;margin:28px 0 18px}h2{font-size:clamp(32px,4vw,55px)}p{max-width:72ch;margin:0 0 25px}a{color:inherit;text-underline-offset:3px}figure{margin:0}img{display:block;width:100%;height:auto}figcaption{padding:10px 0 20px}section{border-top:1px solid #aeb9af;padding:20px 0;margin-top:35px}small{display:block;color:#a84123}nav,.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}nav{grid-template-columns:repeat(4,1fr)}button{cursor:pointer;background:transparent;border:none;border-bottom:3px solid #c8d0c9;padding:12px 4px;color:inherit;font:inherit;text-align:left}button[aria-pressed=true]{border-color:#b94f2f;font-weight:650}#track{margin-top:16px}.strip{display:grid;grid-template-columns:repeat(6,1fr);margin:24px 0}.strip div{padding:50px 9px 10px;color:white;font:12px/1.6 monospace}.strip div:nth-child(n+4){color:#142a27}.photos{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px}.photos img{height:clamp(195px,23vw,300px);object-fit:cover}.photos figure{grid-column:span 2}.photos figure:nth-child(1),.photos figure:nth-child(3),.photos figure:nth-child(7){grid-column:span 4}.photos figure:nth-child(7),.photos figure:nth-child(8){grid-column:span 3}.photos figcaption{font-size:15px}.credit{display:block;font-size:12px;color:#51655c;margin-top:7px}footer{font-size:14px;border-top:1px solid;padding:18px 0} @media(max-width:720px){.grid,.photos{display:block}.photos img{height:auto}.strip{grid-template-columns:repeat(3,1fr)}nav{grid-template-columns:1fr 1fr}header{font-size:10px}}@media print{figure{break-inside:avoid}*{print-color-adjust:exact}}
+</style>
+<main>
+<header><span>Switchback &nbsp; / &nbsp; Art study 01</span><span>SS38 &nbsp; · &nbsp; South Tyrol</span></header>
+<h1>The road to Stelvio</h1>
+<p>Keep the road easy to read. Let the valley narrow around the cyclist, then open a view through the trees to the next climb. Above the last larches, the walls and the road itself tell you how high you’ve come.</p>
+<figure><a href="concept.jpg"><img src="concept.jpg" alt="Concept of a rider on a sunlit road between larch stands, with stonework on the right and a cool ridge in the distance"></a><figcaption><small>Art target only &nbsp; / &nbsp; AI concept from the live 8.10 km capture</small>
+Study the light on the verge, breaks in the canopy and separation of the ridges. The distant peak is illustrative. The real skyline, avatar and HUD stay authoritative in the simulator.</figcaption></figure>
+<div class="strip"></div>
+<p>Clear early summer. Warm light from the side, cool shade under the trees, soft blue distance. Use the swatches as screen references after tone mapping. Preserve weather, sun position and nighttime visibility during live rides.</p>
+<section><small>01 &nbsp; / &nbsp; In the current app</small><h2>Look down the road</h2>
+<p>Select a section to inspect the existing chase camera. Open the frame for full resolution. These are moving demo captures at the end of each sample, with distances rounded.</p>
+<nav aria-label="Route section"></nav>
+<figure id="track"><a href="live/8000.jpg"><img src="live/8000.jpg" alt="Current Stelvio demo ride"></a><figcaption></figcaption></figure>
+<a id="day" href="fixed/8000.jpg">Open the fixed daylight run at this section ↗</a></section>
+<section><small>02 &nbsp; / &nbsp; Field references</small><h2>From Prato to the pass</h2>
+<p>Use local photographs to decide what belongs in the scene. The aerial views explain the landforms. Judge the final composition only from the chase camera.</p>
+<div class="photos"></div>
+</section>
+<footer>Photographs from Wikimedia Commons. Open an image for its source and full framing. Local copies are resized, with display crops, under the linked licenses. Reference use only. No photograph is bundled into the game. &nbsp; <a href="README.md">Technical review ↗</a></footer>
+</main>
+<script>
+const colors = [['Fir','233E35'],['Asphalt','505156'],['Slate','536879'],['Meadow','A4A16C'],['Scree','C1B5A2'],['Haze','CBDDE7']]
+document.querySelector('.strip').innerHTML=colors.map(([name,hex])=>'<div style="background:#'+hex+'">'+name+'<br>#'+hex+'</div>').join('')
+const sections=[
+[0,'0.18 km · Prato','The window grids and tall blank plinths dominate. Break up the street with entrances, eave shadows, changes of plaster and grounded thresholds.'],
+[8000,'8.10 km · Forest','The crowns read as stacked cones and the wall ends abruptly. Group trees into stands, leave daylight between trunks and connect the stonework to the bank.'],
+[16100,'16.14 km · Treeline','The uphill cut is a smooth sheet. Expose tilted rock ledges and let the last trees shelter in hollows. Keep the crest clear.'],
+[22100,'22.14 km · High road','Isolated boulders cover an even slope. Concentrate scree below outcrops and use the parapet to lead the eye to the next turn.']]
+const nav=document.querySelector('nav'),track=document.querySelector('#track')
+sections.forEach(([m,label,caption],i)=>{
+ const button=document.createElement('button')
+ button.textContent=label
+ button.onclick=()=>{
+  for(const other of nav.children)other.setAttribute('aria-pressed',String(other===button))
+  track.querySelector('img').src=track.querySelector('a').href='live/'+m+'.jpg'
+  track.querySelector('img').alt='Existing demo ride at '+label
+  track.querySelector('figcaption').textContent=caption
+  document.querySelector('#day').href='fixed/'+m+'.jpg'
+ }
+ nav.append(button)
+})
+nav.children[1].click()
+const photos=[
+['Prad_01.jpg','I, Kuebi','by-sa/3.0','Valley floor','Keep buildings in tight groups. Meadows extend to the edge of the village.'],
+['Radspur_Stilfserjoch.jpg','Tosinban','by/4.0','Road surface','Study chalky paint, patched greys and the narrow drain. Use this as a material study only.'],
+['Trafoi_01.jpg','I, Kuebi (Armin Kübelbeck)','by-sa/3.0','Trafoi','One warm roof and a pale façade stand out against cool woods. Leave space around landmarks.'],
+['Stilfserjoch_(Kehre).JPG','Wladyslaw','by-sa/3.0','Wayfinding','Give each bend a clear number and preserve the local bilingual character.'],
+['Kehrengruppe_am_Stilfserjoch.jpg','Horemu','by-sa/3.0','Built into the slope','Separate the height of the retaining wall from the much lower parapet above it.'],
+['Passo_dello_Stelvio_in_the_direction_of_Trafoi_at_7_AM_in_July.jpg','Kassie','zero/1.0','Morning depth','Soften contrast across the valley. Keep the nearer road legible even in shadow.'],
+['Stilfser_Joch-06.jpg','Dr. Volkmar Rudolf','by-sa/4.0','Upper traverse','Let bands of ochre grass run between grey erosion channels. Reserve snow for sheltered pockets.'],
+['Stilfserjoch_Strasse.jpg','Philip Pikart','by-sa/4.0','The reveal','Keep the next stretch visible across the slope. Use the dark valley to separate the distant ridge.']]
+document.querySelector('.photos').innerHTML=photos.map(([file,author,license,title,caption])=>{
+ const url='https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(file)
+ const cc='https://creativecommons.org/'+(license.startsWith('zero')?'publicdomain/':'licenses/')+license+'/'
+ return '<figure><a href="'+url+'"><img src="photos/'+file+'" alt="'+title+'"></a><figcaption><small>'+title+'</small>'+caption+'<span class="credit"><a href="'+url+'">'+author+'</a> · <a href="'+cc+'">'+(license.startsWith('zero')?'CC0':'CC '+license.toUpperCase().replace('/',' '))+'</a></span></figcaption></figure>'
+}).join('')
+</script>
+</html>

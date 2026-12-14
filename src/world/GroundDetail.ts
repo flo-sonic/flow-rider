@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
+import { schist } from './alpineGeometry'
+import { meadow } from './surfaceTextures'
 import { rng } from './noise'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
 import { forestDensity } from './ScenerySpawner'
@@ -38,10 +40,14 @@ function withColor(geo: THREE.BufferGeometry, color: number): THREE.BufferGeomet
   return g
 }
 
-function kindGeometry(kind: Kind): THREE.BufferGeometry {
+function kindGeometry(kind: Kind, mapped: boolean): THREE.BufferGeometry {
   const r = rng(kind.length * 31)
   switch (kind) {
     case 'tuft': { // a clump of leaning blades
+      if (mapped) {
+        const plane = new THREE.PlaneGeometry(1.65, 0.37).translate(0, 0.12, 0)
+        return mergeGeometries([plane, plane.clone().rotateY(Math.PI / 2)])!
+      }
       const blades = Array.from({ length: 9 }, () => {
         const h = 0.3 + r() * 0.35
         const g = new THREE.ConeGeometry(0.035, h, 3).translate(0, h / 2, 0)
@@ -52,16 +58,17 @@ function kindGeometry(kind: Kind): THREE.BufferGeometry {
     }
     case 'flower': { // white heads (tinted per instance) on short green stems
       const parts: THREE.BufferGeometry[] = []
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < (mapped ? 3 : 6); i++) {
         const x = (r() - 0.5) * 0.4
         const z = (r() - 0.5) * 0.4
         const h = 0.14 + r() * 0.2
         parts.push(withColor(new THREE.CylinderGeometry(0.008, 0.008, h, 3).translate(x, h / 2, z), 0x7fa060))
-        parts.push(withColor(new THREE.IcosahedronGeometry(0.045, 0).translate(x, h, z), 0xffffff))
+        parts.push(withColor((mapped ? new THREE.OctahedronGeometry(0.055) : new THREE.IcosahedronGeometry(0.045, 0)).translate(x, h, z), 0xffffff))
       }
       return mergeGeometries(parts)!
     }
     case 'boulder':
+      if (mapped) return schist()
       return withColor(new THREE.DodecahedronGeometry(0.5, 0), 0x8f8a80)
   }
 }
@@ -83,10 +90,12 @@ export class GroundDetail {
   constructor(private readonly points: RoutePoint[], private readonly field: TerrainField, wind?: Wind) {
     this.centres = slotCentres(points, SLOT_M)
     this.meshes = KINDS.map((kind) => {
-      const geometry = kindGeometry(kind)
+      const geometry = kindGeometry(kind, !!field.landscape)
       const mesh = new THREE.InstancedMesh(
         geometry,
-        new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: kind === 'boulder' }),
+        kind === 'tuft' && field.landscape
+          ? new THREE.MeshLambertMaterial({ map: meadow(), side: THREE.DoubleSide, alphaTest: 0.30 })
+          : new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: kind === 'boulder' }),
         MAX_PER_KIND,
       )
       mesh.setColorAt(0, new THREE.Color())
@@ -112,12 +121,14 @@ export class GroundDetail {
     if (slot === this.lastSlot) return
     this.lastSlot = slot
     const at = sampleRoute(this.points, distanceM)
-    const near = slotsNear(this.centres, at.x, -at.z, RADIUS_M)
+    // Tiny plants become subpixel long before the tree line. Fade out over 45 m.
+    const radius = this.field.landscape ? 97 : RADIUS_M
+    const near = slotsNear(this.centres, at.x, -at.z, radius)
     const keep = new Set(near.map((n) => n.slot))
     for (const s of this.cache.keys()) if (!keep.has(s)) this.cache.delete(s)
     const counts = this.meshes.map(() => 0)
     for (const { slot: s, dist } of near) {
-      const k = edgeScale(dist, RADIUS_M, FADE_M)
+      const k = edgeScale(dist, radius, this.field.landscape ? 45 : FADE_M)
       if (k <= 0) continue
       this.grow.makeScale(k, k, k)
       for (const p of this.placements(s)) {
@@ -130,17 +141,23 @@ export class GroundDetail {
     }
     this.meshes.forEach((mesh, k) => {
       mesh.count = counts[k]
-      mesh.instanceMatrix.needsUpdate = true
-      mesh.instanceColor!.needsUpdate = true
+      for (const attr of [mesh.instanceMatrix, mesh.instanceColor!]) {
+        if (this.field.landscape && mesh.count) {
+          attr.clearUpdateRanges()
+          attr.addUpdateRange(0, mesh.count * attr.itemSize)
+        }
+        attr.needsUpdate = true
+      }
       mesh.computeBoundingSphere()
     })
   }
 
   /** What grows here: meadow flowers low down, fewer in forest, rock and scree up high. */
   private pick(y: number, forest: number, r: number): Kind | null {
+    if (this.field.landscape && !this.field.landscape.style.scatterRocks) return r < 0.1 ? null : r < 0.1 + 0.08 + 0.11 * (1 - forest) ? 'flower' : 'tuft'
     if (y > SNOWLINE_M) return r < 0.25 ? 'boulder' : null
     if (y > TREELINE_M) return r < 0.4 ? 'boulder' : r < 0.85 ? 'tuft' : 'flower'
-    const flowers = 0.3 * (1 - forest)
+    const flowers = this.field.landscape ? 0.08 + 0.11 * (1 - forest) : 0.3 * (1 - forest)
     return r < 0.1 ? 'boulder' : r < 0.1 + flowers ? 'flower' : 'tuft'
   }
 
@@ -152,10 +169,12 @@ export class GroundDetail {
     if (s >= 0 && s * SLOT_M <= end) {
       const rand = rng(s * 104729 + 3)
       for (const side of [-1, 1]) {
-        for (let k = 0; k < CANDIDATES; k++) {
+        for (let k = 0; k < (this.field.landscape ? 46 : CANDIDATES); k++) {
           // Draw every random number up front so placements stay stable whatever is skipped.
           const d = s * SLOT_M + rand() * SLOT_M
-          const off = NEAR + rand() ** 1.6 * (FAR - NEAR) // denser close to the road
+          // Just past the verge, which comes closer on narrow lanes.
+          const near = NEAR + (this.field.landscape ? this.field.landscape.roadHalfWidth(d) - ROAD_HALF_WIDTH : 0)
+          const off = near + rand() ** (this.field.landscape ? 2 : 1.6) * (FAR - NEAR) // denser close to the road
           const r = rand()
           const keep = rand()
           const scale = 0.6 + rand() * 0.9
@@ -171,18 +190,24 @@ export class GroundDetail {
           const len = Math.hypot(dx, dz) || 1
           const x = (a.x + b.x) / 2 + (-dz / len) * off * side
           const z = -(a.z + b.z) / 2 + (dx / len) * off * side
-          const forest = forestDensity(x, z)
+          const map = this.field.landscape
+          const forest = map?.forest(x, z) ?? forestDensity(x, z)
+          if (map && keep < map.built(x, z) * 0.9) continue
+          // Crops grow in the fields; wild plants keep to the strip along the road.
+          if (map && off > near + 2.5 && keep < map.cropland(x, z) * 0.92) continue
           if (keep > 0.75 - 0.35 * forest) continue // the forest floor is darker and barer
-          if (this.field.distanceToRoad(x, z, 30) < NEAR) continue // not on any road (hairpins)
+          if (this.field.distanceToRoad(x, z, 30) < near) continue // not on any road (hairpins)
           if (this.blocked?.(x, z, 0.3)) continue // nor in a house
-          const y = this.field.heightAt(x, z)
-          const kind = this.pick(y, forest, r)
-          if (!kind) continue
+          const y = this.field.surfaceAt(x, z)
+          const kind = map && map.bare(x, z) > hue
+            ? (r < 0.46 ? 'boulder' : null)
+            : this.pick(y, forest, r)
+          if (!kind || (map && kind === 'boulder' && (!map.style.scatterRocks || k >= CANDIDATES))) continue
 
           let color: THREE.Color
           let size: THREE.Vector3
           if (kind === 'boulder') {
-            const big = 0.25 + scale * scale * 0.7
+            const big = (0.25 + scale * scale * 0.7) * (map ? 0.68 : 1)
             size = new THREE.Vector3(big * 1.3, big * 0.75, big)
             color = new THREE.Color(shade, shade * 0.98, shade * 0.94)
           } else if (kind === 'flower') {
@@ -194,9 +219,13 @@ export class GroundDetail {
             const dry = Math.min(1, Math.max(0, (y - 1200) / 1200)) * 0.5 + hue * 0.2
             color = new THREE.Color(shade * (1 + dry * 0.35), shade, shade * (1 - dry * 0.4))
           }
+          if (map && kind !== 'boulder') {
+            size.multiplyScalar(0.65 + hue * 0.26)
+            if (kind === 'flower') size.multiplyScalar(0.69)
+          }
           this.e.set(kind === 'boulder' ? tilt : tilt * 0.3, spin, kind === 'boulder' ? tilt * 0.6 : 0)
           this.q.setFromEuler(this.e)
-          const sink = kind === 'boulder' ? size.y * 0.25 : 0.03
+          const sink = kind === 'boulder' ? size.y * (map ? 0.16 : 0.25) : 0.03
           out.push({
             kind: KINDS.indexOf(kind),
             matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, y - sink, z), this.q, size),
@@ -212,7 +241,9 @@ export class GroundDetail {
   dispose() {
     for (const mesh of this.meshes) {
       mesh.geometry.dispose()
-      ;(mesh.material as THREE.Material).dispose()
+      const mat = mesh.material as THREE.MeshLambertMaterial
+      mat.map?.dispose()
+      mat.dispose()
       mesh.customDepthMaterial?.dispose()
       mesh.dispose()
     }

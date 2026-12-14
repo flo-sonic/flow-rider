@@ -76,6 +76,18 @@ describe('RouteBuilder', () => {
 describe('RouteStore', () => {
   beforeEach(() => RouteStore.getState().load(buildRoute(straightNorth(10, (i) => (i < 5 ? i * 2 : 10))), 'test'))
 
+  it('starts a preview at the selected gradient without crediting the skipped distance', () => {
+    const { points, load, advance } = RouteStore.getState()
+    const start = points[6].distanceFromStartM
+    load(points, 'preview', {}, start)
+    expect(RouteStore.getState().currentIndex).toBe(6)
+    expect(RouteStore.getState().currentGradient()).toBe(points[6].gradientPercent)
+    advance(1)
+    expect(RouteStore.getState()).toMatchObject({ currentDistanceM: start + 1, totalDistanceM: 1, lap: 0 })
+    load(points, 'normal')
+    expect(RouteStore.getState()).toMatchObject({ currentDistanceM: 0, totalDistanceM: 0, currentIndex: 0 })
+  })
+
   it('advances index and distance', () => {
     const s = RouteStore.getState()
     const p = s.points

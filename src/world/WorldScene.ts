@@ -1,3 +1,4 @@
+import { architecture } from './environment/Environment'
 import * as THREE from 'three'
 import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
 import type { RouteMeta } from '../route/RouteStore'
@@ -17,12 +18,16 @@ import { buildSkylineMesh, hazeUniforms } from './SkylineMesh'
 import type { Lighting } from './lighting'
 import { Precipitation } from './Precipitation'
 import { RiderAvatar } from './RiderAvatar'
-import { buildRoadMesh } from './RoadMesh'
+import { buildRoadMesh, ROAD_HALF_WIDTH } from './RoadMesh'
 import { Cornering } from './cornering'
+import { ROAD_STEP_M, roundRoadBends } from './roadBends'
 import { RoutePath, smoothRoutePoints } from './RoutePath'
+import { Forest } from './Forest'
 import { ScenerySpawner } from './ScenerySpawner'
-import { HORIZON_COLOR, SUN_DIRECTION, buildSkyDome } from './SkyDome'
+import { HORIZON_COLOR, SUN_DIRECTION, buildSkyDome, setClouds } from './SkyDome'
 import { Wind } from './sway'
+import { filterShadows } from './alpineMaterials'
+import type { Landscape } from './Landscape'
 import { TerrainField, TerrainMesh } from './TerrainMesh'
 
 // Third-person follow camera, in metres relative to the rider.
@@ -31,7 +36,6 @@ const CAMERA_UP = 2.0
 const LOOK_AHEAD = 10
 const RIDER_LANE_OFFSET = 1.4 // keep right
 const ROAD_VISIBLE_RADIUS = 600 // road chunk centres; terrain streams to 700 m
-const ROAD_STEP_M = 2.5 // road mesh resolution along the smooth path
 const TERRAIN_STEP_M = 5 // resolution of the path the terrain is shaped around
 const ROAD_EXTEND_M = 100 // road continues this far before the start and past the finish
 const CAMERA_TAU_S = 0.35 // chase camera lags the rider's turns with this time constant
@@ -44,7 +48,7 @@ const GHOST_LANE_OFFSET = 0.5 // the ghost rides just left of the rider, so pass
 const GHOST_OPACITY = 0.38
 const GHOST_CADENCE = 85
 const LIGHTING_TAU_S = 2.5 // sky and light ease to a new time of day / weather over a few seconds
-// The far skyline is drawn first, in its own pass with a far clipping plane, then the depth
+// For routes without a mapped landscape, the far skyline is drawn first, in its own pass with a far clipping plane, then the depth
 // buffer is cleared and the near world drawn over it with the usual planes, so depth precision
 // near the rider is unchanged.
 const SKY_LAYER = 1
@@ -55,6 +59,9 @@ const FAR = 5000
 const BASE_FOG = 0.0021
 const FOG_WITH_SKYLINE = 0.65 // with real mountains behind, the near haze can thin out
 const HAZE_PER_FOG = 0.006 // far haze per metre, per unit of the near fog's density
+const MAPPED_FOG = 0.27 // clear air near the rider on mapped routes; distance comes from the haze
+const MAPPED_HAZE_PER_FOG = 0.29 // about 6 km per e-fold of the remaining haze in clear weather
+const MAPPED_TILE_EDGE_M = 700 // where the skyline takes over from local terrain tiles
 // Flyover video: a drone behind and above the rider, facing along where the road heads over
 // the next few hundred metres rather than every bend, so it glides through hairpins.
 const DRONE_BACK = 55
@@ -80,8 +87,12 @@ export interface WorldFrame {
   effort?: number // power / FTP: how hard the rider is working
 }
 
+/** What WorldScene.prepare is doing, for a loading screen. */
+export type PrepareStep = 'mountains' | 'villages' | 'terrain' | 'forest' | 'shaders'
+
 /** `size`: render at this fixed size (the flyover video) instead of filling the canvas's parent. */
 export interface WorldSceneOptions {
+  performanceMode?: boolean
   size?: { width: number; height: number }
 }
 
@@ -107,10 +118,11 @@ export class WorldScene {
   private pos = new THREE.Vector3()
   private tan = new THREE.Vector3()
   private terrain: TerrainMesh | null = null
-  private scenery: ScenerySpawner | null = null
+  private scenery: ScenerySpawner | Forest | null = null
   private road: THREE.Group | null = null
   private roadside: THREE.Group | null = null
   private buildings: THREE.Group | null = null
+  private structureDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
   private animals: Animals | null = null
   private routePoints: RoutePoint[] = [] // as given: the frame buildings are projected into
   private ground: GroundDetail | null = null
@@ -127,7 +139,7 @@ export class WorldScene {
   private confetti = new Confetti()
   private celebrate = false // burst the confetti on the next frame
   private velocity = new THREE.Vector3()
-  private skyline: THREE.Mesh | null = null
+  private skyline: THREE.Mesh | THREE.Group | null = null
   private haze = hazeUniforms()
   private ghost: RiderAvatar | null = null
   private ghostLastM: number | null = null
@@ -136,7 +148,7 @@ export class WorldScene {
   private birds = new Birds()
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly options: WorldSceneOptions = {}) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !options.performanceMode, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(options.size ? 1 : Math.min(window.devicePixelRatio, 2))
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
@@ -155,7 +167,7 @@ export class WorldScene {
     const sun = this.sun
     sun.position.copy(SUN_DIRECTION).multiplyScalar(SUN_DISTANCE)
     sun.castShadow = true
-    sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP)
+    sun.shadow.mapSize.setScalar(options.performanceMode ? SHADOW_MAP / 2 : SHADOW_MAP)
     const h = SHADOW_HALF_M
     Object.assign(sun.shadow.camera, { left: -h, right: h, top: h, bottom: -h, near: 10, far: 400 })
     sun.shadow.bias = -0.0004
@@ -172,40 +184,126 @@ export class WorldScene {
     this.resize()
   }
 
-  setRoute(points: RoutePoint[], info: { name?: string } & RouteMeta = {}) {
+  setRoute(points: RoutePoint[], info: { name?: string } & RouteMeta = {}, landscape?: Landscape, startM = 0) {
     this.disposeRoute()
+    setClouds(this.sky, !!landscape?.environment.features.atmosphere)
+    if (!this.lighting) {
+      this.hemi.intensity = landscape?.environment.features.atmosphere ? 1.52 : 1.1
+      this.ambient.intensity = landscape?.environment.features.atmosphere ? 0.32 : 0.2
+      this.sun.intensity = landscape?.environment.features.atmosphere ? 3.2 : 2.6
+      this.sun.color.setHex(landscape?.environment.features.atmosphere ? 0xffebcc : 0xfff1dc)
+    }
     this.routePoints = points
     // The whole world (road, terrain, scenery, rider line) uses the same rounded geometry.
     this.points = smoothRoutePoints(points)
+    if (landscape?.environment.features.roundBends) this.points = roundRoadBends(new RoutePath(this.points))
     this.path = new RoutePath(this.points)
     this.camReady = false
-    this.lastDistanceM = 0
+    this.lastDistanceM = startM
     this.cornering = new Cornering(this.path)
-    this.cornering.reset(0)
+    this.cornering.reset(startM)
     this.ghostCornering = null
     // Terrain follows the smooth path itself (not the 10 m chords), so it stays under the road.
-    const field = new TerrainField(this.path.densify(TERRAIN_STEP_M, ROAD_EXTEND_M))
+    const field = new TerrainField(this.path.densify(TERRAIN_STEP_M, ROAD_EXTEND_M), landscape)
     this.terrain = new TerrainMesh(field)
-    this.scenery = new ScenerySpawner(this.points, field, this.wind)
-    this.road = buildRoadMesh(this.path.densify(ROAD_STEP_M, ROAD_EXTEND_M), info.surfaces)
+    this.scenery = landscape?.environment.features.vegetation ? new Forest(this.points, field, landscape, this.wind, this.options.performanceMode ? 54 : 72) : new ScenerySpawner(this.points, field, this.wind)
+    if (this.scenery instanceof Forest) this.scenery.applyTextures()
+    this.road = buildRoadMesh(this.path.densify(ROAD_STEP_M, ROAD_EXTEND_M), info.surfaces, 1, landscape?.environment.features.road ? field : undefined)
     // Roadside furniture from the route as given (the smoothing keeps distances, so it lines up).
     const lang = signLanguage(points[0].lat, points[0].lon)
     const hairpins = findHairpins(points, info.hairpins)
     this.roadside = buildRoadside(
       this.path,
       findBarriers(points, hairpins, (x, z) => field.heightAt(x, -z)),
-      placeSigns(points, hairpins, info.name ?? '', info.subtitle ?? '', lang),
+      placeSigns(points, landscape && !info.hairpins ? hairpins.map(h => ({ ...h, number: 0 })) : hairpins, info.name ?? '', info.subtitle ?? '', lang, landscape?.hairpinLabel),
       placePaint(points, lang, Math.round(this.path.length)),
+      landscape?.environment.features.road ? field : undefined,
     )
     // Shown and hidden with the roadside chunks near it, and disposed with them.
     this.roadside.add(buildFinishLine(this.path, this.path.length, lang))
     this.ground = new GroundDetail(this.points, field, this.wind)
     this.birds.reset()
     this.world.add(this.terrain.group, this.road, this.scenery.group, this.roadside, this.ground.group, this.birds.group)
+    if (landscape) {
+      this.useStructureDepth(this.roadside)
+      // Draw the horizon after opaque terrain so early depth testing rejects hidden
+      // mountain and sky fragments. Transparent weather/ghosts still render last.
+      this.sky.layers.set(0)
+      this.sky.renderOrder = 20
+      const seen = new Set<THREE.Material>()
+      this.world.traverse(o => {
+        if (!(o instanceof THREE.Mesh)) return
+        for (const mat of [o.material].flat()) {
+          if (!seen.has(mat) && o.receiveShadow) {
+            filterShadows(mat)
+            seen.add(mat)
+          }
+        }
+      })
+      // Rails and painted messages may first appear kilometres into a ride.
+      // Compile those variants with the ride lights before starting the clock.
+      this.renderer.compile(this.roadside, this.camera, this.scene)
+    } else {
+      this.sky.layers.set(SKY_LAYER)
+      this.sky.renderOrder = -1
+    }
     this.placeAnimals(null)
     // Build the tiles around the start up front so the first frame is complete.
-    const start = this.points[0]
-    this.terrain.update(start.x, -start.z, 400) // ms budget
+    const start = this.lanePoint(startM)
+    this.terrain.update(start.x, start.z, 400) // ms budget
+  }
+
+  /**
+   * Everything the first view needs, built before the ride starts so nothing appears after it:
+   * the far mountains and the villages (once loaded), every terrain tile in reach of the start,
+   * the forest and ground detail around it, and the shaders. Work runs in short slices between
+   * frames so a loading screen stays live; `progress` gets a step name and a fraction (0–1).
+   */
+  private disposed = false
+  private compilation?: Promise<unknown>
+
+  async prepare(startM: number, loads: { skyline?: Promise<SkylineGrid | null>; buildings?: Promise<BuildingFile | null> },
+    progress: (step: PrepareStep, done: number) => void = () => {}) {
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    const alive = () => !this.disposed && this.points.length > 0
+    progress('mountains', 0)
+    const grid = await loads.skyline?.catch(() => null)
+    await frame()
+    if (!alive()) return
+    if (grid) this.setSkyline(grid, this.routePoints)
+    progress('villages', 0.1)
+    const file = await loads.buildings?.catch(() => null)
+    await frame()
+    if (!alive()) return
+    if (file) this.setBuildings(file)
+    // Terrain: all tiles within reach of the start, nearest first, ~40 ms per frame.
+    const start = this.lanePoint(startM)
+    const total = Math.max(1, this.terrain?.remaining(start.x, start.z) ?? 0)
+    for (;;) {
+      const left = this.terrain?.remaining(start.x, start.z) ?? 0
+      progress('terrain', 0.3 + 0.55 * (1 - left / total))
+      if (!left) break
+      await frame()
+      if (!alive()) return
+      this.terrain!.update(start.x, start.z, 40)
+    }
+    // One frame in place builds the forest, ground detail and herds around the camera;
+    // then compile every material it uses, and draw once more so the GPU has it all.
+    progress('forest', 0.88)
+    await frame()
+    if (!alive()) return
+    const still: WorldFrame = { distanceM: startM, speedMs: 0, cadence: 0 }
+    this.tick(0, still)
+    if (this.scenery instanceof Forest) this.scenery.update(startM, this.camera, Infinity)
+    progress('shaders', 0.94)
+    await frame()
+    if (!alive()) return
+    const compilation = this.renderer.compileAsync(this.scene, this.camera)
+    this.compilation = compilation
+    try { await compilation } finally { this.compilation = undefined }
+    if (!alive()) return
+    this.tick(0, still)
+    progress('shaders', 1)
   }
 
   /** Horizontal unit heading (three.js coords) of the smooth path at distance d. */
@@ -216,6 +314,9 @@ export class WorldScene {
 
   /** Position (three.js coords) on the smooth path at distance d, shifted into the rider's lane. */
   private lanePoint(d: number, lift = 0, lane = RIDER_LANE_OFFSET): THREE.Vector3 {
+    // On a narrow lane the rider (and the ghost beside them) move towards the middle.
+    const half = this.terrain?.field.landscape?.roadHalfWidth(d) ?? ROAD_HALF_WIDTH
+    lane -= 0.6 * Math.max(0, ROAD_HALF_WIDTH - half)
     this.path!.sample(d, this.pos, this.tan)
     const len = Math.hypot(this.tan.x, this.tan.z) || 1
     // Right of the direction of travel is (-tz, tx).
@@ -254,7 +355,7 @@ export class WorldScene {
     this.rider.group.rotation.set(-cornering.pitchAt(d), cornering.heading, 0, 'YXZ')
     // The unclamped step (the engine caps it at 250 ms): clamping would turn the cranks slower than
     // the ridden cadence whenever the frame rate drops below 10 fps.
-    this.rider.update(dtMs / 1000, frame.speedMs, frame.cadence, sampleRoute(this.points, d).gradientPercent, cornering.lean, frame.standing, frame.effort)
+    this.rider.update(dtMs / 1000, frame.speedMs, frame.cadence, sampleRoute(this.routePoints, d).gradientPercent, cornering.lean, frame.standing, frame.effort)
 
     if (mode === 'flyover') {
       this.droneCamera(d, riderPos, dt)
@@ -296,11 +397,11 @@ export class WorldScene {
     this.animals?.update(dt, riderPos)
 
     this.terrain?.update(riderPos.x, riderPos.z, mode === 'flyover' ? Infinity : undefined)
-    this.scenery?.update(d)
+    this.scenery?.update(d, this.camera)
     this.ground?.update(d)
     for (const chunk of [...(this.road?.children ?? []), ...(this.roadside?.children ?? []), ...(this.buildings?.children ?? [])]) {
       const c = chunk.userData.center as THREE.Vector3
-      chunk.visible = Math.hypot(c.x - riderPos.x, c.z - riderPos.z) < ROAD_VISIBLE_RADIUS
+      chunk.visible = Math.hypot(c.x - riderPos.x, c.z - riderPos.z) < (chunk.userData.radius ?? ROAD_VISIBLE_RADIUS)
     }
     this.render()
   }
@@ -333,6 +434,21 @@ export class WorldScene {
     const cam = this.camera
     r.setClearColor(this.background)
     r.clear()
+    if (this.terrain?.field.landscape) {
+      cam.layers.set(0)
+      cam.near = NEAR
+      cam.far = FAR
+      cam.updateProjectionMatrix()
+      // Reserve the last 1% of depth for the range. Modify only clip z, never x/y.
+      const e = cam.projectionMatrix.elements
+      e[10] = e[10] * 0.99 + 0.01
+      e[14] *= 0.99
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
+      r.shadowMap.autoUpdate = false
+      r.shadowMap.needsUpdate = true
+      r.render(this.scene, cam)
+      return
+    }
     cam.layers.set(SKY_LAYER)
     cam.near = SKY_NEAR
     cam.far = SKY_FAR
@@ -348,19 +464,38 @@ export class WorldScene {
     r.render(this.scene, cam)
   }
 
+  // Buildings, walls and rails are opaque. Keep their shadow program independent
+  // of the current mix of instanced plants and textured surfaces in the frustum.
+  private useStructureDepth(group: THREE.Group) {
+    const depth = this.structureDepth
+    // Three copies the colour map onto the depth material before this callback.
+    const omitTexture = () => { depth.map = null }
+    group.traverse(o => {
+      if (!(o instanceof THREE.Mesh) || !o.castShadow || o.material.side !== THREE.DoubleSide) return
+      if (o.material.transparent || o.material.alphaTest || o.customDepthMaterial) return
+      o.customDepthMaterial = depth
+      o.onBeforeShadow = omitTexture
+    })
+  }
+
   /** The real buildings along the route (preset routes), once they have loaded. */
   setBuildings(file: BuildingFile) {
     const field = this.terrain?.field
     if (!field || !this.routePoints.length) return
     this.removeBuildings()
     const mid = this.routePoints[Math.floor(this.routePoints.length / 2)]
-    const built = buildBuildings(decodeBuildings(file, this.routePoints), field, regionAt(mid.lat, mid.lon))
+    const built = buildBuildings(decodeBuildings(file, this.routePoints), field, field.landscape ? architecture(field.landscape.style) : regionAt(mid.lat, mid.lon))
     this.buildings = built.group
+    if (field.landscape) this.useStructureDepth(built.group)
     this.world.add(built.group)
     const blocked = (x: number, z: number, margin: number) => built.index.blocked(x, z, margin)
-    this.scenery?.setBuildings(blocked)
+    this.scenery?.setBuildings(blocked, built.gardens.flatMap((g) => [
+      ...g.trees.map((t) => ({ ...t, kind: 'broadleaf' as const })),
+      ...g.hedge.map((h) => ({ ...h, kind: 'scrub' as const })),
+    ]))
     this.ground?.setBuildings(blocked)
-    this.placeAnimals(blocked)
+    // Herds stay out of the gardens too.
+    this.placeAnimals((x, z, margin) => blocked(x, z, margin) || built.yards.blocked(x, z, margin))
   }
 
   /** Herds in the meadows along the route, clear of the buildings once they're known. */
@@ -391,8 +526,11 @@ export class WorldScene {
   /** Real far terrain (35 km past the route), once it has loaded. */
   setSkyline(grid: SkylineGrid, route: RoutePoint[]) {
     this.removeSkyline()
-    this.skyline = buildSkylineMesh(grid, route, this.haze)
-    this.skyline.layers.set(SKY_LAYER)
+    this.skyline = buildSkylineMesh(grid, route, this.haze, this.terrain?.field.landscape)
+    if (this.terrain?.field.landscape) {
+      // Three sorts group order before mesh order. The sky has mesh order 20.
+      this.skyline.traverse(o => { if (o instanceof THREE.Mesh) o.renderOrder = 10 })
+    } else this.skyline.layers.set(SKY_LAYER)
     this.world.add(this.skyline)
     this.applyFog()
   }
@@ -400,17 +538,28 @@ export class WorldScene {
   private removeSkyline() {
     if (!this.skyline) return
     this.world.remove(this.skyline)
-    this.skyline.geometry.dispose()
-    ;(this.skyline.material as THREE.Material).dispose()
+    const materials = new Set<THREE.Material>()
+    this.skyline.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return
+      o.geometry.dispose()
+      materials.add(o.material)
+    })
+    for (const material of materials) material.dispose()
     this.skyline = null
     this.applyFog()
   }
 
   private applyFog() {
-    const density = (this.lighting?.fogDensity ?? BASE_FOG) * (this.skyline ? FOG_WITH_SKYLINE : 1)
+    const mapped = !!this.terrain?.field.landscape
+    const density = (this.lighting?.fogDensity ?? BASE_FOG) * (mapped ? MAPPED_FOG : this.skyline ? FOG_WITH_SKYLINE : 1)
     this.fog.density = density
-    this.haze.hazeDensity.value = density * HAZE_PER_FOG
+    // Mapped ranges continue the near fog from the edge of the local tiles,
+    // so each ridge behind the next is a step paler.
+    this.haze.hazeBase.value = mapped ? 1 - Math.exp(-((density * MAPPED_TILE_EDGE_M) ** 2)) : 0.1
+    this.haze.hazeDensity.value = density * (mapped ? MAPPED_HAZE_PER_FOG : HAZE_PER_FOG)
     this.haze.hazeColor.value.copy(this.fog.color)
+    // The ridge shader blends after the renderer's output transfer function.
+    if (mapped) this.haze.hazeColor.value.convertLinearToSRGB()
   }
 
   /** Shows or removes the translucent ghost rider. */
@@ -456,7 +605,7 @@ export class WorldScene {
     cornering.step(dt, d, speed)
     ghost.group.position.copy(this.lanePoint(d, 0, GHOST_LANE_OFFSET)).sub(riderPos)
     ghost.group.rotation.set(-cornering.pitchAt(d), cornering.heading, 0, 'YXZ')
-    ghost.update(dt, speed, speed > 0.5 ? GHOST_CADENCE : 0, sampleRoute(this.points, d).gradientPercent, cornering.lean)
+    ghost.update(dt, speed, speed > 0.5 ? GHOST_CADENCE : 0, sampleRoute(this.routePoints, d).gradientPercent, cornering.lean)
   }
 
   /** Sky, sun and fog for the time of day and weather; eased in over a few seconds. */
@@ -513,6 +662,7 @@ export class WorldScene {
     this.sun.position.copy(l.lightDir).multiplyScalar(SUN_DISTANCE).add(this.sun.target.position)
     this.sun.color.copy(l.lightColor)
     this.sun.intensity = l.lightIntensity
+    if (this.scenery instanceof Forest) this.scenery.setLight(Math.min(1.15, 0.25 * l.lightIntensity + 0.3 * l.hemiIntensity + 0.4 * l.ambient))
     this.hemi.color.copy(l.hemiSky)
     this.hemi.groundColor.copy(l.hemiGround)
     this.hemi.intensity = l.hemiIntensity
@@ -561,7 +711,16 @@ export class WorldScene {
   }
 
   dispose() {
+    if (this.disposed) return
+    this.disposed = true
     this.resizeObserver?.disconnect()
+    // Three polls the materials while compiling. Release them once the poll
+    // finishes, so an early route exit cannot invalidate its current program.
+    if (this.compilation) void this.compilation.then(() => this.releaseResources(), () => this.releaseResources())
+    else this.releaseResources()
+  }
+
+  private releaseResources() {
     this.disposeRoute()
     this.setGhost(false)
     this.precipitation.dispose()
@@ -569,7 +728,9 @@ export class WorldScene {
     this.birds.dispose()
     this.lights.dispose()
     this.rider.dispose()
+    setClouds(this.sky, false)
     this.sky.geometry.dispose()
+    this.structureDepth.dispose()
     ;(this.sky.material as THREE.Material).dispose()
     this.renderer.dispose()
   }

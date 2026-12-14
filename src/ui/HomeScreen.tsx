@@ -1,3 +1,4 @@
+import { routeEnvironment, routePreviews } from '../world/environment/Environment'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { fetchElevations } from '../route/ElevationSource'
@@ -238,13 +239,13 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   const powerSource = devices.trainer.status === 'connected' ? 'trainer' : devices.power.status === 'connected' ? 'power' : null
   const waitingFor = !powerSource && (['trainer', 'power'] as const).find((t) => devices[t].status === 'connecting' || devices[t].status === 'reconnecting')
 
-  const start = async (asDemo: boolean) => {
+  const start = async (asDemo: boolean, demoStartM = 0) => {
     WorkoutStore.setState({ workout })
-    PacerStore.setState({ pacer })
+    PacerStore.setState({ pacer: demoStartM ? null : pacer })
     if (asDemo) await setActiveSource(new MockSensorSource(demo, workout ? currentTargetW : undefined))
     RouteStore.getState().load(route.points, route.name, { id: route.id, subtitle: route.subtitle, hairpins: route.hairpins, surfaces: route.surfaces })
     SegmentTimer.getState().setSegments(SegmentStore.getState().byRoute[route.id]?.segments ?? [])
-    navigate('/ride')
+    navigate('/ride', { state: { demoStartM } })
   }
 
   return (
@@ -327,6 +328,17 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
           </div>
           <div className="preview-actions">
             <button className="primary-button big start-button" onClick={() => void start(true)}>Start demo ride</button>
+            {routeEnvironment(route.id)?.preview && (
+              <label className="erg-toggle">
+                <input type="checkbox" checked={!settings.legacyWorlds.includes(route.id)} onChange={e => settings.update({ legacyWorlds: e.target.checked ? settings.legacyWorlds.filter(id => id !== route.id) : [...settings.legacyWorlds, route.id] })} />
+                <span>Enhanced scenery (preview)</span>
+              </label>
+            )}
+            {!workout && routeEnvironment(route.id)?.enabled && routePreviews(route.id).map(preview => (
+              <button key={preview.m} className="secondary-button big" onClick={() => void start(true, route.id === 'stelvio' && preview.m === 8100 ? 8000 : preview.m)}>
+                {route.id === 'stelvio' && preview.m === 8100 ? 'Preview forest from km 8.0' : `Preview ${preview.label.toLowerCase()} · km ${(preview.m / 1000).toFixed(2)}`}
+              </button>
+            ))}
             <button className="secondary-button big" onClick={openDevices}>{waitingFor ? 'Devices' : 'Connect a trainer'}</button>
           </div>
         </>

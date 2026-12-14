@@ -1,6 +1,11 @@
 import * as THREE from 'three'
 import type { RoutePoint } from '../route/RouteBuilder'
+import { groundGrain } from './surfaceTextures'
+import { filterShadows } from './alpineMaterials'
+import type { Landscape } from './Landscape'
 import { fbm } from './noise'
+import { fieldTint } from './fields'
+import { ROAD_HALF_WIDTH } from './RoadMesh'
 import { forestDensity } from './ScenerySpawner'
 
 // World convention: three.x = east, three.y = elevation, three.z = -north.
@@ -21,12 +26,14 @@ export class TerrainField {
   // Per segment: ax, az, dx, dz, 1/len2, elevation at a, elevation delta (flat for speed).
   private seg: Float64Array
   private stamp: Uint32Array
+  private along: Float64Array // route distance at each segment's start
   private visit = 0
 
-  constructor(points: RoutePoint[]) {
+  constructor(points: RoutePoint[], readonly landscape?: Landscape) {
     const nSeg = points.length - 1
     this.seg = new Float64Array(nSeg * 7)
     this.stamp = new Uint32Array(nSeg)
+    this.along = Float64Array.from(points.slice(0, nSeg), (p) => p.distanceFromStartM)
     const lists = new Map<number, number[]>()
     for (let i = 0; i < nSeg; i++) {
       const a = points[i]
@@ -53,7 +60,7 @@ export class TerrainField {
   }
 
   /** Visits road segments within `radius` of (x, z) with distance and road elevation there. */
-  private forEachSegment(x: number, z: number, radius: number, fn: (dist: number, elev: number) => void) {
+  private forEachSegment(x: number, z: number, radius: number, fn: (dist: number, elev: number, along: number) => void) {
     const r = Math.ceil(radius / CELL)
     const cx = Math.floor(x / CELL)
     const cz = Math.floor(z / CELL)
@@ -82,9 +89,18 @@ export class TerrainField {
           const px = ax + dx * t - x
           const pz = az + dz * t - z
           const d2 = px * px + pz * pz
-          if (d2 <= r2) fn(Math.sqrt(d2), seg[o + 5] + seg[o + 6] * t)
+          if (d2 <= r2) fn(Math.sqrt(d2), seg[o + 5] + seg[o + 6] * t, this.along[s] + t / Math.sqrt(seg[o + 4] || 1))
         }
       }
+  }
+
+  /** Distance from the nearest carriageway edge, using the local road width (Infinity beyond `radius`). */
+  distanceToEdge(x: number, z: number, radius = 60): number {
+    let best = Infinity
+    this.forEachSegment(x, z, radius, (d, _, along) => {
+      best = Math.min(best, d - (this.landscape?.roadHalfWidth(along) ?? ROAD_HALF_WIDTH))
+    })
+    return best
   }
 
   /** Distance to the closest road segment (Infinity beyond `radius`). */
@@ -94,7 +110,19 @@ export class TerrainField {
     return best
   }
 
-  heightAt(x: number, z: number): number {
+  /** Match the two triangles of each rendered cell, including negative tile coordinates. */
+  surfaceAt(x: number, z: number): number {
+    if (!this.landscape) return this.heightAt(x, z)
+    const i = Math.floor(x / RES) * RES
+    const j = Math.floor(z / RES) * RES
+    const u = (x - i) / RES, v = (z - j) / RES
+    const b = this.heightAt(i + RES, j), c = this.heightAt(i, j + RES)
+    return u + v <= 1
+      ? this.heightAt(i, j) * (1 - u - v) + b * u + c * v
+      : this.heightAt(i + RES, j + RES) * (u + v - 1) + b * (1 - v) + c * (1 - u)
+  }
+
+  heightAt(x: number, z: number, sample?: { clearance: number }): number {
     let nearDist = Infinity
     let nearElev = 0
     let wSum = 0
@@ -103,13 +131,43 @@ export class TerrainField {
     // cutting. (The nearest segment alone is not enough on the inside of climbing hairpins,
     // where it can be the higher part of the road.)
     let cap = Infinity
-    this.forEachSegment(x, z, BLEND_RADIUS, (d, e) => {
+    this.forEachSegment(x, z, this.landscape ? 46 : BLEND_RADIUS, (d, e) => {
       if (d < nearDist) { nearDist = d; nearElev = e }
       const w = 1 / (d * d + 4) ** 2
       wSum += w
       hSum += w * e
-      cap = Math.min(cap, e - 0.3 + Math.max(0, d - ROAD_EDGE))
+      // Include the interpolation footprint of the 5 m triangles on switchbacks.
+      const edge = this.landscape ? ROAD_EDGE + 3 : ROAD_EDGE
+      cap = Math.min(cap, e - 0.3 + Math.max(0, d - edge))
     })
+    if (this.landscape) {
+      // The DEM describes hillsides, not the engineered road bench. Honour all nearby
+      // switchbacks and keep the 5 m grid below the shoulders even on a steep cutting.
+      if (sample) sample.clearance = nearDist
+      let dem = this.landscape.elevation(x, z)
+      // Fractured ledges on exposed Alpine slopes only. Deform the same
+      // surface sampled by rocks and plants, leaving the road bench intact.
+      if (dem > this.landscape.style.fractureStart && nearDist > 13) {
+        const bare = this.landscape.bare(x, z)
+        const exposure = Math.max(bare, smoothstep(this.landscape.style.fractureFull, this.landscape.style.bareFull, dem))
+        if (exposure > 0) {
+          const east = this.landscape.elevation(x + 12, z) - this.landscape.elevation(x - 12, z)
+          const south = this.landscape.elevation(x, z + 12) - this.landscape.elevation(x, z - 12)
+          const slope = smoothstep(7, 21, Math.hypot(east, south))
+          const fracture = fbm(x / 32, z / 32, 98)
+          const bed = (dem - x * 0.22 + z * 0.09 + 9 * fracture) / 18
+          const t = bed - Math.floor(bed)
+          const ledge = smoothstep(0.39, 0.61, t) - t
+          dem += slope * exposure * smoothstep(13, 35, nearDist) * smoothstep(this.landscape.style.fractureStart, this.landscape.style.fractureFull, dem)
+            * (ledge * 5 + fracture * 4)
+        }
+      }
+      if (!wSum) return dem
+      const bed = hSum / wSum - 0.42
+      const weight = smoothstep(8, 44, nearDist)
+      const cut = Math.min(cap - 0.12, bed + (dem - bed) * weight)
+      return cut + (dem - cut) * smoothstep(32, 45, nearDist)
+    }
     // Far field: smooth inverse-distance blend over coarse route points, faded in between
     // 60 and 150 m from the road (a nearest-point lookup would make terraced cliffs).
     const far = smoothstep(60, BLEND_RADIUS, nearDist)
@@ -149,12 +207,18 @@ const RES = 5 // m between vertices
 const LOAD_RADIUS = 700
 const UNLOAD_RADIUS = 900
 
+const PASTURE = new THREE.Color(0xb9a870)
+const TIMBER = new THREE.Color(0x858448)
+const STREET = new THREE.Color(0x9e978a)
+const LAWN = new THREE.Color(0x82934e)
+const HAY = new THREE.Color(0xb7a36c)
 const GRASS = new THREE.Color(0x5f8f3e)
 const GRASS_DARK = new THREE.Color(0x3f6b2c)
 const GRASS_DRY = new THREE.Color(0x8c9150)
 const FOREST_FLOOR = new THREE.Color(0x2f4a24)
 const ROCK = new THREE.Color(0x8a8378)
 const SNOW = new THREE.Color(0xf1f4f7)
+const tint: [number, number, number] = [1, 1, 1]
 
 /**
  * Terrain as square tiles streamed around the rider: tiles within LOAD_RADIUS are built
@@ -167,10 +231,59 @@ export class TerrainMesh {
   private material = new THREE.MeshLambertMaterial({ vertexColors: true })
   private pending: { i: number; j: number; row: number; pos: Float32Array; col: Float32Array } | null = null
 
-  constructor(readonly field: TerrainField) {}
+  constructor(readonly field: TerrainField) {
+    if (field.landscape) {
+      this.material.map = groundGrain()
+      const relief = field.landscape.reliefMap
+      if (relief) {
+        this.material.onBeforeCompile = shader => {
+          shader.uniforms.faceMap = { value: field.landscape!.faceMap }
+          shader.uniforms.faceStrength = { value: field.landscape!.style.faceDetail }
+          shader.uniforms.reliefMap = { value: relief }
+          shader.uniforms.bounds = { value: field.landscape!.reliefBounds }
+          shader.vertexShader = 'uniform vec4 bounds; uniform sampler2D reliefMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
+            shader.vertexShader.replace('#include <color_vertex>', `
+              #include <color_vertex>
+              vSide = position / 13.0;
+              vSideNormal = normal;
+              float region = smoothstep(230.0, 545.0, length(position.xz + modelMatrix[3].xz));
+              vFace.xy = (position.xz + position.y * vec2(0.31, -0.46)) / 345.0;
+              vFace.z = region;
+              vFace.w = mix(1.0 - smoothstep(0.63, 0.94, normal.y), 1.0, region);
+              if (region > 0.0) {
+                vec2 uvRegion = (position.xz - bounds.xy) * bounds.zw;
+                vColor.rgb = mix(vColor.rgb, textureLod(reliefMap, vec2(uvRegion.x, 1.0 - uvRegion.y), 0.0).rgb, region);
+              }
+            `)
+          shader.fragmentShader = 'uniform float faceStrength; uniform sampler2D faceMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
+            shader.fragmentShader.replace('#include <map_fragment>', `
+              // The grain is projected from above; on cut faces and cliffs that
+              // stretches it into streaks. Project it from the side there instead.
+              vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+              vec2 sideX = vSide.zy, sideZ = vSide.xy;
+              vec2 gxX = dFdx(sideX), gyX = dFdy(sideX), gxZ = dFdx(sideZ), gyZ = dFdy(sideZ);
+              vec3 n = normalize(vSideNormal);
+              float wall = smoothstep(0.78, 0.5, n.y);
+              if (wall > 0.0) {
+                float facing = abs(n.x) / (abs(n.x) + abs(n.z) + 1e-4);
+                vec4 side = mix(textureGrad(map, sideZ, gxZ, gyZ), textureGrad(map, sideX, gxX, gyX), facing);
+                sampledDiffuseColor = mix(sampledDiffuseColor, side, wall);
+              }
+              diffuseColor *= sampledDiffuseColor;
+            `).replace('#include <color_fragment>', `
+              float detail = texture2D(faceMap, vFace.xy).r - 0.5;
+              float green = smoothstep(0.0, 0.02, vColor.g - max(vColor.r, vColor.b));
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), vFace.z) * (1.0 + 1.5 * detail * vFace.w * faceStrength * (1.0 - 0.7 * green));
+              #include <color_fragment>
+            `)
+        }
+      }
+      filterShadows(this.material)
+    }
+  }
 
   /** Stream tiles around the rider (three.js coordinates), spending at most `budgetMs`. */
-  update(x: number, z: number, budgetMs = 4) {
+  update(x: number, z: number, budgetMs = this.field.landscape ? 1.5 : 4) {
     const deadline = performance.now() + budgetMs
     for (const [key, mesh] of this.tiles) {
       const [i, j] = key.split(',').map(Number)
@@ -195,6 +308,16 @@ export class TerrainMesh {
     }
   }
 
+  /** Tiles within the load radius of (x, z) that are not built yet. */
+  remaining(x: number, z: number): number {
+    const r = Math.ceil(LOAD_RADIUS / TILE)
+    let n = 0
+    for (let i = Math.floor(x / TILE) - r; i <= Math.floor(x / TILE) + r; i++)
+      for (let j = Math.floor(z / TILE) - r; j <= Math.floor(z / TILE) + r; j++)
+        if (Math.hypot((i + 0.5) * TILE - x, (j + 0.5) * TILE - z) < LOAD_RADIUS && !this.tiles.has(i + ',' + j)) n++
+    return n
+  }
+
   private nearestMissing(x: number, z: number): [number, number] | null {
     const r = Math.ceil(LOAD_RADIUS / TILE)
     const cx = Math.floor(x / TILE)
@@ -216,15 +339,45 @@ export class TerrainMesh {
     const n = TILE / RES + 1
     const c = new THREE.Color()
     const a = p.row++
+    const sample = { clearance: Infinity }
     for (let b = 0; b < n; b++) {
       const x = p.i * TILE + b * RES
       const z = p.j * TILE + a * RES
-      const y = this.field.heightAt(x, z)
+      const y = this.field.heightAt(x, z, sample)
       const k = (a * n + b) * 3
       p.pos[k] = x
       p.pos[k + 1] = y
       p.pos[k + 2] = z
       const v = fbm(x / 40, z / 40, 3)
+      const map = this.field.landscape
+      if (map) {
+        const dry = smoothstep(map.style.dryStart, map.style.dryFull, y + v * 300)
+        const band = fbm(x / 13, (z + y * 1.7) / 7, 77)
+        // Shade the forest floor progressively beyond the visible crowns.
+        const woods = map.forest(x, z)
+        const clearance = sample.clearance
+        c.copy(map.meadowColour).lerp(PASTURE, dry).lerp(TIMBER, woods)
+        c.lerp(FOREST_FLOOR, woods * smoothstep(8, 36, clearance) * 0.96)
+        c.lerp(map.rockColour, Math.max(map.bare(x, z), smoothstep(map.style.bareStart, map.style.bareFull, y + v * 80)))
+        // Villages: lawns and gardens between the houses in the valleys, with gravel yards;
+        // yards and car parks up at the pass.
+        const crop = map.style.architecture === 'lowlands' ? map.cropland(x, z) : 0
+        if (crop > 0) {
+          // Farmland: a patchwork of parcels, not one meadow.
+          c.lerp(HAY, crop * 0.62)
+          const [r, g, b] = fieldTint(x, z, tint)
+          c.setRGB(c.r * (1 + (r - 1) * crop), c.g * (1 + (g - 1) * crop), c.b * (1 + (b - 1) * crop))
+        }
+        const built = map.built(x, z)
+        const lawn = (1 - smoothstep(map.style.lawnStart, map.style.lawnFull, y)) * (1 - 0.8 * smoothstep(0.1, 0.35, fbm(x / 23, z / 23, 31)))
+        c.lerp(LAWN, built * 0.8 * lawn)
+        c.lerp(HAY, lawn * built * smoothstep(-0.15, 0.7, v) * 0.63)
+        c.lerp(STREET, built * 0.82 * (1 - lawn))
+        c.lerp(SNOW, smoothstep(map.style.snowStart, map.style.snowFull, y + band * 135))
+        c.multiplyScalar(1.28 + v * 0.58 + band * 0.57)
+        c.toArray(p.col, k)
+        continue
+      }
       c.copy(GRASS).lerp(GRASS_DARK, 0.5 + 0.5 * v)
       // Large patches of drier meadow, and darker ground where the forests are.
       c.lerp(GRASS_DRY, 0.55 * smoothstep(0.05, 0.45, fbm(x / 400, z / 400, 23)))
@@ -246,15 +399,44 @@ export class TerrainMesh {
     geo.setAttribute('color', new THREE.BufferAttribute(p.col, 3))
     geo.setIndex(tileIndex(n))
     geo.computeVertexNormals()
+    if (this.field.landscape) {
+      const uv = new Float32Array(n * n * 2)
+      const normal = geo.getAttribute('normal')
+      const temp = new THREE.Vector3()
+      for (let v = 0; v < n * n; v++) {
+        const x = p.pos[v * 3], z = p.pos[v * 3 + 2]
+        // Warp the repeating grain in world space so the long scree slopes
+        // don't show a regular lattice. Neighbouring tiles share the warp.
+        const warp = fbm(x / 19, z / 19, 63)
+        uv[v * 2] = (x * 0.82 + z * 0.57 + 6 * warp) / 13
+        uv[v * 2 + 1] = (z * 0.82 - x * 0.57 - 5 * fbm(z / 17, x / 17, 72)) / 13
+        // Both neighbouring tiles sample the same central difference at the seam.
+        if (v % n === 0 || v % n === n - 1 || v < n || v >= n * (n - 1)) {
+          temp.set(this.field.heightAt(x - RES, z) - this.field.heightAt(x + RES, z), 2 * RES,
+            this.field.heightAt(x, z - RES) - this.field.heightAt(x, z + RES)).normalize()
+          normal.setXYZ(v, temp.x, temp.y, temp.z)
+        }
+      }
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+    }
     // Steep ground shows bare rock, whatever the altitude.
     const normals = geo.getAttribute('normal')
     const c = new THREE.Color()
     for (let v = 0; v < normals.count; v++) {
-      const rock = smoothstep(0.7, 0.5, normals.getY(v))
+      let rock = smoothstep(0.7, 0.5, normals.getY(v))
       if (rock <= 0) continue
-      c.fromArray(p.col, v * 3).lerp(ROCK, rock).toArray(p.col, v * 3)
+      c.fromArray(p.col, v * 3)
+      if (this.field.landscape) {
+        // Mapped forest holds on steep valley walls; only near-sheer faces show rock.
+        rock *= 1 - 0.85 * this.field.landscape.forest(p.pos[v * 3], p.pos[v * 3 + 2]) * smoothstep(0.3, 0.5, normals.getY(v))
+        // Preserve the larger bands of lighter stone even on a sheer face.
+        const band = fbm(p.pos[v * 3] / 31, (p.pos[v * 3 + 1] + p.pos[v * 3 + 2] * 0.09) / 9, 49)
+        c.lerp(ROCK, 0.68 * rock).multiplyScalar(1 + rock * band * 0.72)
+      } else c.lerp(ROCK, rock)
+      c.toArray(p.col, v * 3)
     }
     const mesh = new THREE.Mesh(geo, this.material)
+    if (this.field.landscape) mesh.renderOrder = 2
     mesh.receiveShadow = true
     this.tiles.set(p.i + ',' + p.j, mesh)
     this.group.add(mesh)
@@ -263,6 +445,8 @@ export class TerrainMesh {
   dispose() {
     for (const mesh of this.tiles.values()) mesh.geometry.dispose()
     this.tiles.clear()
+    this.field.landscape?.disposeRelief()
+    this.material.map?.dispose()
     this.material.dispose()
   }
 }

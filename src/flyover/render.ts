@@ -3,11 +3,12 @@ import type { RideSample } from '../ride/MetricsBuffer'
 import { summarize } from '../ride/summary'
 import type { RoutePoint } from '../route/RouteBuilder'
 import type { RouteMeta } from '../route/RouteStore'
-import type { Settings } from '../settings/SettingsStore'
+import { SettingsStore, type Settings } from '../settings/SettingsStore'
 import { computeLighting } from '../world/lighting'
 import { loadBuildings } from '../world/buildings'
 import { loadSkyline } from '../world/skyline'
 import { sunPosition } from '../world/sun'
+import { loadLandscape } from '../world/Landscape'
 import { WorldScene } from '../world/WorldScene'
 import { OVERLAY_FONTS, drawOverlay, profileOf } from './overlay'
 import { FPS, VIDEO_HEIGHT, VIDEO_WIDTH, flyoverTimeline } from './timeline'
@@ -59,7 +60,7 @@ export async function renderFlyover(input: FlyoverInput, onProgress: (done: numb
   const encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => (failure = e) })
   try {
     encoder.configure({ codec, width: VIDEO_WIDTH, height: VIDEO_HEIGHT, bitrate: BITRATE, framerate: FPS, avc: { format: 'avc' } })
-    world.setRoute(route.points, { name: route.name, ...route.meta })
+    world.setRoute(route.points, { name: route.name, ...route.meta }, SettingsStore.getState().legacyWorlds.includes(route.meta.id ?? '') ? undefined : await loadLandscape(route.meta.id, route.points))
     const buildings = await loadBuildings(route.meta.id)
     if (buildings) world.setBuildings(buildings)
     const grid = await loadSkyline(route.points, route.meta.id)

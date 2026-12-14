@@ -96,7 +96,7 @@ export function footprintShape(ring: XZ[]): Shape {
   return best ?? { area, centre: ring[0], axis: { x: 1, z: 0 }, halfLong: 0, halfShort: 0, rectangularity: 0 }
 }
 
-export type Region = 'alpine' | 'mediterranean' | 'lowlands' | 'english' | 'continental'
+export type Region = 'french-alpine' | 'alpine' | 'mediterranean' | 'lowlands' | 'english' | 'continental'
 
 /** The building tradition of the area, from where it is; a heuristic for the preset routes. */
 export function regionAt(lat: number, lon: number): Region {
@@ -107,7 +107,7 @@ export function regionAt(lat: number, lon: number): Region {
 }
 
 /** Mountain villages build alike whatever the country: above this, chalets. */
-const ALPINE_FROM_M: Record<Region, number> = { alpine: 0, continental: 600, mediterranean: 900, lowlands: Infinity, english: Infinity }
+const ALPINE_FROM_M: Record<Region, number> = { 'french-alpine': Infinity, alpine: 0, continental: 600, mediterranean: 900, lowlands: Infinity, english: Infinity }
 
 export function styleAt(region: Region, groundM: number): Region {
   return groundM >= ALPINE_FROM_M[region] ? 'alpine' : region
@@ -121,13 +121,15 @@ const BARN = new Set(['barn', 'farm_auxiliary', 'stable', 'cowshed', 'sty', 'gre
 const CHURCH = new Set(['church', 'chapel', 'cathedral', 'religious', 'shrine'])
 const LARGE = new Set(['apartments', 'hotel', 'industrial', 'warehouse', 'commercial', 'retail', 'supermarket', 'school', 'public', 'hospital', 'office', 'civic', 'sports_hall', 'university', 'dormitory', 'manufacture'])
 
-interface Palette { walls: number[]; upper?: number[]; plinth?: number; roofs: number[]; pitchDeg: number; hip: number }
+interface Palette { walls: number[]; upper?: number[]; plinth?: number; roofs: number[]; pitchDeg: number; hip: number; lowRise?: boolean }
 
 // Colours per tradition; one is picked per building. `upper`: the wooden upper floor of a chalet.
 const PALETTES: Record<Region, Palette> = {
+  'french-alpine': { walls: [0xd8d0bc, 0xe7dfcc, 0xc4bda9, 0xddd8cd], plinth: 0x8c8981, roofs: [0x55575c, 0x67696b, 0x45484b], pitchDeg: 30, hip: 0.1 },
   alpine: { walls: [0xe9e2d3, 0xd8cdb8, 0xf1ece2, 0xcfc4ae], upper: [0x8a5a35, 0x7a4e2e, 0x93653e], plinth: 0x8d877d, roofs: [0x4b4b50, 0x5c4a3c, 0x3f3f44, 0x6a5444], pitchDeg: 24, hip: 0.1 },
   mediterranean: { walls: [0xe3c79a, 0xd9b38a, 0xead8b5, 0xc9a37a, 0xd8b98f, 0xb9a283], roofs: [0xb5603b, 0xa8553a, 0xc06d45, 0x9e5236], pitchDeg: 18, hip: 0.55 },
-  lowlands: { walls: [0xb36a50, 0xa86048, 0xbd7a5c, 0x9e6a52, 0xe8e2d6], roofs: [0x3c3c42, 0x9a4a30, 0x2f2f35, 0x8a3f2c], pitchDeg: 42, hip: 0.15 },
+  // Flemish farmhouses: mostly one storey with living space under a steep roof.
+  lowlands: { walls: [0xb36a50, 0xa86048, 0xbd7a5c, 0x9e6a52, 0xe8e2d6], roofs: [0x3c3c42, 0x9a4a30, 0x2f2f35, 0x8a3f2c], pitchDeg: 42, hip: 0.15, lowRise: true },
   english: { walls: [0xb79a6a, 0xa8865a, 0x9c5a40, 0xc2a77a], roofs: [0x4a4d55, 0x55585f, 0x5e4a40], pitchDeg: 35, hip: 0.3 },
   continental: { walls: [0xeee6d6, 0xe7d8b8, 0xd9d0c0, 0xe9dcc0], plinth: 0x9a948a, roofs: [0x9b4a33, 0x7d4a36, 0x8c5a40], pitchDeg: 30, hip: 0.25 },
 }
@@ -166,7 +168,10 @@ export function planBuilding(fp: Footprint, shape: Shape, style: Region): Plan {
     levels = kind === 'small' ? 1
       : kind === 'barn' ? 2
       : kind === 'church' ? 3
-      : kind === 'large' ? (['apartments', 'hotel'].includes(fp.tag) || (fp.tag === 'yes' && area > 700) ? 3 + Math.floor(x * 3) : 2 + Math.floor(x * 2))
+      : kind === 'large' ? (['apartments', 'hotel'].includes(fp.tag) ? 3 + Math.floor(x * 3)
+        : pal.lowRise ? 1 + Math.floor(x * 2)
+        : fp.tag === 'yes' && area > 700 ? 3 + Math.floor(x * 3) : 2 + Math.floor(x * 2))
+      : pal.lowRise ? (area < 70 || x < 0.6 ? 1 : 2)
       : area < 70 ? 1 + Math.floor(x * 2)
       : x < 0.8 ? 2 : 3
   }
@@ -226,13 +231,13 @@ export class BuildingIndex {
         for (const i of this.cells.get(`${cx},${cz}`) ?? []) {
           if (seen.has(i)) continue
           seen.add(i)
-          if (inside(this.rings[i], x, z) || (margin > 0 && edgeDistance(this.rings[i], x, z) < margin)) return true
+          if (insideRing(this.rings[i], x, z) || (margin > 0 && edgeDistance(this.rings[i], x, z) < margin)) return true
         }
     return false
   }
 }
 
-function inside(ring: XZ[], x: number, z: number): boolean {
+export function insideRing(ring: XZ[], x: number, z: number): boolean {
   let hit = false
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const a = ring[i]
