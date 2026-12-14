@@ -73,7 +73,7 @@ no frame has run; the rider keeps pedalling with the window covered.
 | Route | `src/route/` | Presets baked offline, GPX import, OSM relation import, resampling, climbs and segments. |
 | Ride | `src/ride/` | Engine, stores, auto-pause, summary (NP, power curve, zones), history, ghosts, pacing, crash recovery. |
 | Training | `src/workout/` | Interval definitions, ERG targets, intensity nudges, results per effort, ramp FTP test. |
-| World | `src/world/` | Three.js scene: road ribbon, streamed terrain, skyline, roadside objects, rider avatar, sky, weather; trees and grass bending in the real wind, birds; the real buildings along preset routes (from OpenStreetMap) in regional styles. |
+| World | `src/world/` | Three.js scene: road ribbon, streamed terrain, skyline, roadside objects, rider avatar, sky, weather; trees and grass bending in the real wind, birds; the real buildings along preset routes (from OpenStreetMap) in regional styles; grazing herds of the region (deer, cows, sheep). |
 | Output | `src/fit/`, `src/flyover/` | FIT encoder; 15 s portrait MP4 of the ride (WebCodecs + `mp4-muxer`). |
 | Race radio | `src/radio/` | The team director: what to say and when, from the route, wind, pace partner and power; spoken with the main process's text-to-speech. |
 | Weather | `src/weather/` | Current weather at the route from Open-Meteo: wind for the physics, rain and cloud for the world. |
