@@ -1,0 +1,8 @@
+0 previous 20.91 ms building triangles 366678
+0 candidate 22.62 ms building triangles 366678
+1 previous 23.42 ms building triangles 366678
+1 candidate 30.88 ms building triangles 366678
+2 previous 37.27 ms building triangles 366678
+2 candidate 32.22 ms building triangles 366678
+previous     20.91 23.42 37.27 → 27.20 ms 36.8 FPS
+candidate    22.62 30.88 32.22 → 28.57 ms 35.0 FPS

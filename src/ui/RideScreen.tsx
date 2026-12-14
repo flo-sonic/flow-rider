@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { bridge } from '../bridge'
 import { MIN_HISTORY_DISTANCE_M } from '../ride/history'
 import { metricsBuffer } from '../ride/MetricsBuffer'
@@ -22,27 +22,72 @@ import { computeLighting } from '../world/lighting'
 import { loadBuildings } from '../world/buildings'
 import { loadSkyline } from '../world/skyline'
 import { sunPosition } from '../world/sun'
-import { WorldScene } from '../world/WorldScene'
+import { type PrepareStep, WorldScene } from '../world/WorldScene'
 import { PacerStore } from '../ride/PacerStore'
 import { SNAPSHOT_INTERVAL_MS, saveRideSnapshot } from '../ride/recovery'
 import { ScreenshotStore, nextAutoShotS } from '../ride/screenshots'
 import ErrorBoundary from './ErrorBoundary'
+import { hasLandscape, loadLandscape, type Landscape } from '../world/Landscape'
 import HUD from './HUD'
 
 export default function RideScreen() {
   const hasRoute = RouteStore((s) => s.points.length > 1)
+  const id = RouteStore(s => s.meta.id)
+  const legacy = SettingsStore(s => s.legacyWorlds.includes(id ?? ''))
   const source = getActiveSource()
   if (!source) return <Navigate to="/" replace />
   if (!hasRoute) return <Navigate to="/route" replace />
-  return <Ride />
+  return hasLandscape(id) && !legacy ? <MappedRide key={id} id={id} /> : <Ride />
 }
 
-function Ride() {
+function MappedRide({ id }: { id?: string }) {
+  const [field, setField] = useState<Landscape | null>()
+  useEffect(() => {
+    let alive = true
+    void loadLandscape(id, RouteStore.getState().points).then(data => { if (alive) setField(data ?? null) })
+    return () => { alive = false }
+  }, [id])
+  return field === undefined ? <div className="ride-screen"><LoadingScreen step="landscape" done={0.02} /></div> : <Ride landscape={field ?? undefined} />
+}
+
+const LOADING_STEPS: Record<PrepareStep | 'landscape', string> = {
+  landscape: 'Reading the landscape',
+  mountains: 'Raising the far mountains',
+  villages: 'Building the villages',
+  terrain: 'Laying out the terrain',
+  forest: 'Planting the forest',
+  shaders: 'Preparing the view',
+}
+const LOADING_FADE_MS = 450
+
+/** Covers the ride until its world is complete, so nothing appears after the ride has started. */
+function LoadingScreen({ step, done, leaving = false }: { step: PrepareStep | 'landscape'; done: number; leaving?: boolean }) {
+  const name = RouteStore((s) => s.name)
+  const subtitle = RouteStore((s) => s.meta.subtitle)
+  const percent = Math.round(done * 100)
+  return (
+    <div className={`loading-screen${leaving ? ' leaving' : ''}`} role="status" aria-live="polite" data-loading>
+      <div className="loading-card">
+        <span className="loading-kicker">Getting the road ready</span>
+        <h1 className="loading-title">{name}</h1>
+        {subtitle && <p className="loading-subtitle">{subtitle}</p>}
+        <div className="loading-bar" role="progressbar" aria-label="Loading the ride" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+          <span style={{ width: `${percent}%` }} />
+        </div>
+        <p className="loading-step">{LOADING_STEPS[step]}…</p>
+      </div>
+    </div>
+  )
+}
+
+function Ride({ landscape }: { landscape?: Landscape }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<RideEngine | null>(null)
   const worldRef = useRef<WorldScene | null>(null)
   const status = RideStore((s) => s.status)
+  const [loading, setLoading] = useState<{ step: PrepareStep; done: number; leaving?: boolean } | null>({ step: 'mountains', done: 0 })
   const [debug, setDebug] = useState(false)
   const [confirmEnd, setConfirmEnd] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
@@ -67,21 +112,33 @@ function Ride() {
     metricsBuffer.clear()
     resetTrainingSession()
     const route = RouteStore.getState()
-    route.load(route.points, route.name, route.meta) // restart from the beginning
-    SegmentTimer.getState().reset()
+    const preview = src instanceof MockSensorSource && !training ? location.state?.demoStartM : 0
+    route.load(route.points, route.name, route.meta, preview)
+    const startM = RouteStore.getState().currentDistanceM
+    SegmentTimer.getState().reset(startM)
     ScreenshotStore.getState().clear()
-    const world = new WorldScene(canvasRef.current!)
-    world.setRoute(route.points, { name: route.name, ...route.meta })
+    const world = new WorldScene(canvasRef.current!, {
+      performanceMode: !!landscape && SettingsStore.getState().landscapePerformance,
+    })
+    world.setRoute(route.points, { name: route.name, ...route.meta }, landscape, startM)
     const engine = new RideEngine(world, src)
     worldRef.current = world
     engineRef.current = engine
     world.setGhost(PacerStore.getState().pacer !== null)
     let alive = true
-    void loadSkyline(route.points, route.meta.id).then((grid) => { if (alive && grid) world.setSkyline(grid, route.points) })
-    void loadBuildings(route.meta.id).then((file) => { if (alive && file) world.setBuildings(file) })
+    let stopRadio = () => {}
+    let fade: ReturnType<typeof setTimeout> | undefined
+    // The ride (and its clock) starts once the world around the start is complete.
+    void world.prepare(startM, { skyline: loadSkyline(route.points, route.meta.id), buildings: loadBuildings(route.meta.id) },
+      (step, done) => { if (alive) setLoading({ step, done }) },
+    ).then(() => {
+      if (!alive) return
+      engine.start()
+      stopRadio = startRaceRadio(() => engine.debug.speedMs)
+      setLoading((l) => l && { ...l, done: 1, leaving: true })
+      fade = setTimeout(() => setLoading(null), LOADING_FADE_MS)
+    })
     const stopLiveWorld = SettingsStore.getState().liveWorld ? startLiveWorld(world, route.points[0]) : () => {}
-    engine.start()
-    const stopRadio = startRaceRadio(() => engine.debug.speedMs)
     void bridge?.keepAwake(true)
     // A crash or a closed window mid-ride must not lose the ride: Home can recover it from this.
     const snapshots = setInterval(() => void saveRideSnapshot(), SNAPSHOT_INTERVAL_MS)
@@ -91,6 +148,7 @@ function Ride() {
       clearInterval(snapshots)
       void bridge?.keepAwake(false)
       alive = false
+      clearTimeout(fade)
       stopRadio()
       engine.stop()
       stopLiveWorld()
@@ -177,6 +235,7 @@ function Ride() {
   return (
     <div className={`ride-screen ${showControls ? '' : 'hide-cursor'}`}>
       <canvas ref={canvasRef} className="world-canvas" />
+      {loading && <LoadingScreen step={loading.step} done={loading.done} leaving={loading.leaving} />}
       <ErrorBoundary fallback={<div className="ride-warnings"><span className="ride-warning">The ride display hit an error. Your ride is still recording; end it with Esc.</span></div>}>
         <HUD />
       </ErrorBoundary>

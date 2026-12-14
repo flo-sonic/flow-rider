@@ -1,0 +1,412 @@
+import { describe, expect, it, vi } from 'vitest'
+import * as THREE from 'three'
+import { buildRoute } from '../../src/route/RouteBuilder'
+import file from '../../src/route/presets/stelvio.json'
+import buildings from '../../src/route/presets/buildings/stelvio.json'
+import { buildBuildings, disposeBuildings } from '../../src/world/BuildingMesh'
+import { decodeBuildings, insideRing, regionAt } from '../../src/world/buildings'
+import { hasLandscape, loadLandscape } from '../../src/world/Landscape'
+import { roundRoadBends, ROAD_STEP_M } from '../../src/world/roadBends'
+import { buildRoadside } from '../../src/world/RoadsideMesh'
+import { buildRoadMesh, ROAD_HALF_WIDTH } from '../../src/world/RoadMesh'
+import { RoutePath, smoothRoutePoints } from '../../src/world/RoutePath'
+import { TerrainField, TerrainMesh } from '../../src/world/TerrainMesh'
+import { Forest } from '../../src/world/Forest'
+import { Wind } from '../../src/world/sway'
+
+// Exercise the real geometry in Node without requiring a browser canvas.
+vi.mock('../../src/world/surfaceTextures', () => ({
+  masonry: () => new THREE.Texture(),
+  passAsphalt: () => new THREE.Texture(),
+  shoulder: () => new THREE.Texture(),
+  groundGrain: () => new THREE.Texture(),
+  openings: () => new THREE.Texture(),
+  buildingSurfaces: () => new THREE.Texture(),
+}))
+
+const raw = buildRoute(file.points)
+const original = new RoutePath(smoothRoutePoints(raw))
+const points = roundRoadBends(original)
+const path = new RoutePath(points)
+const map = (await loadLandscape('stelvio', raw))!
+const field = new TerrainField(path.densify(5, 100), map)
+
+describe('Stelvio corridor', () => {
+  it('keeps every Stelvio asphalt and gravel triangle facing up, including the tightest hairpins', () => {
+    const road = buildRoadMesh(path.densify(ROAD_STEP_M, 100), [], 1, field)
+    let minimum = Infinity
+    let banks = 0
+    road.traverse(mesh => {
+      if (!(mesh instanceof THREE.Mesh)) return
+      const pos = mesh.geometry.attributes.position
+      if (mesh.name === 'bank') {
+        // Vertical by design: each top above its foot, rows of [top, foot] pairs.
+        for (let i = 0; i < pos.count; i += 2) expect(pos.getY(i)).toBeGreaterThanOrEqual(pos.getY(i + 1))
+        banks++
+        return
+      }
+      const index = mesh.geometry.index.array
+      for (let i = 0; i < index.length; i += 3) {
+        const a = index[i], b = index[i + 1], c = index[i + 2]
+        const area = (pos.getZ(b) - pos.getZ(a)) * (pos.getX(c) - pos.getX(a))
+          - (pos.getX(b) - pos.getX(a)) * (pos.getZ(c) - pos.getZ(a))
+        minimum = Math.min(minimum, area)
+      }
+    })
+    expect(minimum).toBeGreaterThan(0)
+    expect(Number.isFinite(minimum)).toBe(true)
+    expect(banks).toBeGreaterThan(0)
+  })
+
+  it('preserves stations and heights while leaving clearance between switchback legs', () => {
+    const base = original.densify(ROAD_STEP_M)
+    let gap = Infinity, drift = 0
+    points.forEach((p, i) => {
+      drift = Math.max(drift, Math.abs(p.distanceFromStartM - base[i].distanceFromStartM), Math.abs(p.elevationM - base[i].elevationM))
+      for (let j = i + 10; j < points.length && j < i + 400; j++) {
+        const q = points[j]
+        gap = Math.min(gap, (p.x - q.x) ** 2 + (p.z - q.z) ** 2)
+      }
+    })
+    expect(drift).toBe(0)
+    expect(Math.sqrt(gap)).toBeGreaterThan(9.6)
+  })
+
+  it('anchors every support on the outside of turn 48, including both ends', () => {
+    const rails = buildRoadside(path, [{ kind: 'rail', fromM: 8240, toM: 8264, side: -1 }], [], [], field)
+    const mesh = rails.children[0].children[0] as THREE.Mesh
+    const pos = mesh.geometry.attributes.position
+    for (let d = 8240; d <= 8264; d += 4) {
+      const centre = new THREE.Vector3(), tangent = new THREE.Vector3()
+      path.sample(d, centre, tangent)
+      const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize()
+      const post = centre.clone().addScaledVector(normal, -4.28)
+      let bottom = Infinity, top = -Infinity
+      for (let i = 0; i < pos.count; i++) {
+        if (Math.hypot(pos.getX(i) - post.x, pos.getZ(i) - post.z) > 0.1) continue
+        bottom = Math.min(bottom, pos.getY(i))
+        top = Math.max(top, pos.getY(i))
+      }
+      expect(bottom).toBeLessThan(field.surfaceAt(post.x, post.z))
+      expect(top).toBeGreaterThan(centre.y + 0.7)
+    }
+  })
+
+  it('only enables matching maps, projected around the route midpoint', async () => {
+    expect(hasLandscape('stelvio')).toBe(true)
+    expect(hasLandscape('alpe-dhuez')).toBe(true)
+    expect(hasLandscape('tourmalet')).toBe(false)
+    expect(await loadLandscape('stelvio', raw.slice(200))).toBeUndefined()
+    expect(map.ridges.length).toBe(map.east.length * map.south.length)
+    expect(Math.abs(map.elevation(0, 0) - raw[Math.floor(raw.length / 2)].elevationM)).toBeLessThan(35)
+    expect(path.length).toBeCloseTo(24717.46489, 4)
+    for (const p of raw.filter((_, i) => i % 64 === 0)) {
+      expect(Math.abs(map.elevation(p.x, -p.z) - p.elevationM)).toBeLessThan(65)
+      expect(map.forest(p.x, -p.z) + map.built(p.x, -p.z) + map.bare(p.x, -p.z)).toBeLessThanOrEqual(1.00001)
+    }
+  })
+
+  it('shares relief textures during a ride and rebuilds the same detail after disposal', async () => {
+    const landscape = (await loadLandscape('stelvio', raw))!
+    landscape.relief = { width: 2048, height: 2048 } as HTMLImageElement
+    const terrain = new TerrainMesh(new TerrainField(path.densify(5, 100), landscape))
+    const colour = landscape.reliefMap!, face = landscape.faceMap
+    const dispose = vi.fn()
+    for (const texture of [colour, face]) texture.addEventListener('dispose', dispose)
+    expect(landscape.reliefMap).toBe(colour)
+    expect(landscape.faceMap).toBe(face)
+    expect(colour.colorSpace).toBe(THREE.SRGBColorSpace)
+    terrain.dispose()
+    expect(dispose).toHaveBeenCalledTimes(2)
+    expect(landscape.faceMap).not.toBe(face)
+    expect(landscape.faceMap.image.data).toEqual(face.image.data)
+    landscape.disposeRelief()
+  })
+
+  it('keeps the sampled crest offsets inside their cells with no inverted ridge faces', () => {
+    const offsets = map.offsets!
+    const cols = map.east.length, rows = map.south.length
+    expect(offsets.length).toBe(2 * cols * rows)
+    let moved = 0, smallest = Infinity
+    function point(i: number) {
+      return new THREE.Vector2(map.east[i % cols] + offsets[i * 2],
+        map.south[Math.floor(i / cols)] + offsets[i * 2 + 1])
+    }
+    for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
+      const i = r * cols + c
+      const a = point(i), b = point(i + 1), d = point(i + cols), e = point(i + cols + 1)
+      if (offsets[2 * i] || offsets[2 * i + 1]) moved++
+      // Mesh rows run south to north. Shared diagonal joins NW and SE.
+      smallest = Math.min(smallest, b.clone().sub(a).cross(e.clone().sub(a)), e.sub(a).cross(d.sub(a)))
+    }
+    expect(moved).toBeGreaterThan(1000)
+    expect(smallest).toBeGreaterThan(0)
+  })
+
+  it('uses the parent transforms for nearby wood and restores canopy counts after the shadow pass', () => {
+    const forest = new Forest(points, field, map, new Wind(), 54)
+    forest.update(8100, new THREE.PerspectiveCamera())
+    const batches = forest.group.children as THREE.InstancedMesh[]
+    const crown = batches.find(o => o.name === 'spruce')!
+    const wood = batches.find(o => o.name === 'spruce-frame')!
+    expect(wood.count).toBeGreaterThan(0)
+    const matrices = new Set<string>()
+    const m = new THREE.Matrix4()
+    for (let i = 0; i < crown.count; i++) {
+      crown.getMatrixAt(i, m)
+      matrices.add(m.elements.join(','))
+    }
+    const foliage = batches.find(o => o.name === 'spruce-near')!
+    expect(foliage.count).toBe(wood.count)
+    for (let i = 0; i < wood.count; i++) {
+      wood.getMatrixAt(i, m)
+      expect(matrices.has(m.elements.join(','))).toBe(true)
+      const branches = m.clone()
+      foliage.getMatrixAt(i, m)
+      expect(m.equals(branches)).toBe(true)
+    }
+    expect(wood.castShadow).toBe(false)
+    expect(foliage.castShadow).toBe(false)
+    const total = crown.count
+    Reflect.apply(crown.onBeforeShadow, crown, [])
+    expect(crown.count).toBeGreaterThanOrEqual(wood.count)
+    expect(crown.count).toBeLessThan(total)
+    Reflect.apply(crown.onAfterShadow, crown, [])
+    expect(crown.count).toBe(total)
+    forest.dispose()
+  })
+
+  it('lays one ground-aligned contact patch under each nearby plant or rock', () => {
+    const forest = new Forest(points, field, map, new Wind())
+    const camera = new THREE.PerspectiveCamera()
+    const at = new THREE.Vector3()
+    path.sample(8100, at, new THREE.Vector3())
+    forest.update(8100, camera)
+    const batches = forest.group.children as THREE.InstancedMesh[]
+    const contact = batches.find(o => o.name === 'contact')!
+    expect(contact.count).toBeGreaterThan(100)
+    expect(contact.count).toBeLessThan(contact.instanceMatrix.count)
+    const m = new THREE.Matrix4(), position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3()
+    const color = new THREE.Color()
+    for (let i = 0; i < contact.count; i++) {
+      contact.getMatrixAt(i, m)
+      m.decompose(position, rotation, scale)
+      contact.getColorAt(i, color)
+      expect(color.r).toBeGreaterThan(0)
+      expect(color.r).toBeLessThanOrEqual(1)
+      // Within the contact range, on the ground surface and facing up the slope normal.
+      expect(Math.hypot(position.x - at.x, position.z - at.z)).toBeLessThan(140)
+      expect(Math.abs(position.y - field.surfaceAt(position.x, position.z) - 0.04)).toBeLessThan(0.01)
+      expect(new THREE.Vector3(0, 1, 0).applyQuaternion(rotation).y).toBeGreaterThan(0.5)
+    }
+    forest.dispose()
+  })
+
+  it('preserves the ordering of village, woods and open upper traverse', () => {
+    function coverAt(distanceM: number) {
+      const centre = new THREE.Vector3()
+      path.sample(distanceM, centre, new THREE.Vector3())
+      let forest = 0, built = 0, count = 0
+      for (let x = -240; x <= 240; x += 24) for (let z = -240; z <= 240; z += 24) {
+        if (Math.hypot(x, z) > 240) continue
+        forest += map.forest(centre.x + x, centre.z + z)
+        built += map.built(centre.x + x, centre.z + z)
+        count++
+      }
+      return { forest: forest / count, built: built / count }
+    }
+    expect(coverAt(180).built).toBeGreaterThan(0.45)
+    expect(coverAt(8100).forest).toBeGreaterThan(0.75)
+    expect(coverAt(16140).forest).toBeGreaterThan(0.65)
+    expect(coverAt(22140).forest).toBeLessThan(0.02)
+  })
+
+  it('keeps the terrain triangles under the asphalt across the entire route', () => {
+    const pos = new THREE.Vector3(), tan = new THREE.Vector3()
+    let worst = -Infinity, where = 0
+    for (let d = 0; d < path.length; d += 1.25) {
+      path.sample(d, pos, tan)
+      const length = Math.hypot(tan.x, tan.z)
+      for (const off of [-3.5, 0, 3.5]) {
+        const h = field.surfaceAt(pos.x - tan.z * off / length, pos.z + tan.x * off / length)
+        if (h - pos.y > worst) {
+          worst = h - pos.y
+          where = d
+        }
+      }
+    }
+    expect(worst, 'height over road at ' + where).toBeLessThan(0)
+  }, 20000)
+
+  it('joins terrain tiles with the same height, shading and texture coordinates', () => {
+    const terrain = new TerrainMesh(field)
+    terrain.update(0, 0, Infinity)
+    const edges = new Map<string, number[]>()
+    let pairs = 0
+    for (const tile of terrain.group.children) {
+      const { position, normal, color, uv } = (tile as THREE.Mesh).geometry.attributes
+      const size = Math.sqrt(position.count)
+      for (let k = 0; k < position.count; k++) {
+        if (k >= size && k < position.count - size && k % size !== 0 && k % size !== size - 1) continue
+        const key = position.getX(k) + ',' + position.getZ(k)
+        const values = [position.getY(k), normal.getX(k), normal.getY(k), normal.getZ(k),
+          color.getX(k), color.getY(k), color.getZ(k), uv.getX(k), uv.getY(k)]
+        if (edges.has(key)) {
+          expect(values, key).toEqual(edges.get(key))
+          pairs++
+        } else edges.set(key, values)
+      }
+    }
+    expect(pairs).toBeGreaterThan(1000)
+    terrain.dispose()
+  })
+
+  it('retains the mapped settlement after checking road and slope clearance', () => {
+    const mid = raw[Math.floor(raw.length / 2)]
+    const footprints = decodeBuildings(buildings, raw)
+    const built = buildBuildings(footprints, field, regionAt(mid.lat, mid.lon))
+    expect(built.count).toBeGreaterThan(footprints.length * 0.7)
+    // Mapped settlements are dressed: every vertex carries a surface pattern,
+    // and some walls get plaster, stone plinths, timber, roofs and balconies.
+    const patterns = new Set<number>()
+    for (const child of built.group.children) {
+      const surface = (child as THREE.Mesh).geometry.getAttribute('surface')
+      expect(surface).toBeDefined()
+      for (let i = 0; i < surface.count; i++) patterns.add(surface.getZ(i))
+    }
+    for (const pattern of [1, 2, 3, 6, 8]) expect(patterns).toContain(pattern)
+    expect(patterns.has(4) || patterns.has(5)).toBe(true)
+    disposeBuildings(built.group)
+  }, 20000)
+
+  it('fences gardens beside the houses, clear of the road, the houses and each other', () => {
+    const mid = raw[Math.floor(raw.length / 2)]
+    const built = buildBuildings(decodeBuildings(buildings, raw), field, regionAt(mid.lat, mid.lon))
+    const { gardens } = built
+    expect(gardens.length).toBeGreaterThan(40)
+    let trees = 0, hedges = 0, beds = 0
+    for (const g of gardens) {
+      const [A, B, C, D] = g.ring
+      // Points a little inside the plot, away from its own house's wall.
+      for (const [s, t] of [[0.05, 0.2], [0.95, 0.2], [0.05, 0.95], [0.95, 0.95], [0.5, 0.6]]) {
+        const x = A.x + (B.x - A.x) * s + (D.x - A.x) * t, z = A.z + (B.z - A.z) * s + (D.z - A.z) * t
+        expect(field.distanceToRoad(x, z, 20)).toBeGreaterThan(ROAD_HALF_WIDTH + 2)
+        expect(built.index.blocked(x, z)).toBe(false)
+        expect(gardens.filter((o) => o !== g && insideRing(o.ring, x, z))).toHaveLength(0)
+      }
+      expect(Math.hypot(C.x - B.x, C.z - B.z)).toBeGreaterThan(4)
+      for (const tree of g.trees) expect(insideRing(g.ring, tree.x, tree.z)).toBe(true)
+      expect(g.boundaries.some((b) => b.gate !== undefined)).toBe(true)
+      trees += g.trees.length
+      hedges += g.hedge.length
+      beds += g.beds.length
+    }
+    expect(trees).toBeGreaterThan(gardens.length)
+    expect(hedges).toBeGreaterThan(0)
+    expect(beds).toBeGreaterThan(0)
+    // Fences and vegetable beds are drawn with the houses' fine dressing.
+    const fine = built.group.children.filter((c) => c.userData.radius)
+    const soil = fine.some((c) => {
+      const surface = (c as THREE.Mesh).geometry.getAttribute('surface')
+      for (let i = 0; i < surface.count; i++) if (surface.getZ(i) === 9) return true
+      return false
+    })
+    expect(soil).toBe(true)
+
+    // The forest plants the fruit trees and hedges where the gardens put them.
+    const forest = new Forest(points, field, map, new Wind())
+    const planted = gardens.flatMap((g) => [
+      ...g.trees.map((t) => ({ ...t, kind: 'broadleaf' as const })),
+      ...g.hedge.map((h) => ({ ...h, kind: 'scrub' as const })),
+    ])
+    forest.setBuildings((x, z, m) => built.index.blocked(x, z, m), planted)
+    const camera = new THREE.PerspectiveCamera()
+    const at = new THREE.Vector3(), tangent = new THREE.Vector3()
+    path.sample(150, at, tangent)
+    camera.lookAt(tangent)
+    forest.update(150, camera)
+    const shown: [number, number][] = []
+    for (const name of ['broadleaf', 'scrub']) {
+      const mesh = forest.group.getObjectByName(name) as THREE.InstancedMesh
+      const m = new THREE.Matrix4()
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m)
+        shown.push([m.elements[12], m.elements[14]])
+      }
+    }
+    const near = planted.filter((p) => Math.hypot(p.x - at.x, p.z - at.z) < 90)
+    expect(near.length).toBeGreaterThan(5)
+    for (const p of near) expect(shown.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < 0.01)).toBe(true)
+    forest.dispose()
+    disposeBuildings(built.group)
+  }, 20000)
+
+  it('keeps individual tree geometry and scale across the former 74–110 m switch', () => {
+    const forest = new Forest(points, field, map, new Wind())
+    const camera = new THREE.PerspectiveCamera()
+    const at = new THREE.Vector3(), tangent = new THREE.Vector3()
+    function trees(d: number) {
+      path.sample(d, at, tangent)
+      camera.lookAt(tangent)
+      forest.update(d, camera)
+      const visible = new Map<string, { geometry: THREE.BufferGeometry, matrix: THREE.Matrix4, range: number }>()
+      for (const child of forest.group.children) {
+        const mesh = child as THREE.InstancedMesh
+        if (!(mesh.material instanceof THREE.MeshBasicMaterial) || mesh.name === 'scrub') continue
+        for (let i = 0; i < mesh.count; i++) {
+          const matrix = new THREE.Matrix4()
+          mesh.getMatrixAt(i, matrix)
+          const x = matrix.elements[12], z = matrix.elements[14]
+          const range = Math.hypot(x - at.x, z - at.z)
+          if (range < 150) visible.set(x + ',' + z, { geometry: mesh.geometry, matrix, range })
+        }
+      }
+      return visible
+    }
+    const far = trees(8000), near = trees(8100)
+    let crossings = 0
+    for (const [id, tree] of near) {
+      const previous = far.get(id)
+      if (!previous || previous.range <= 110 || tree.range >= 74) continue
+      expect(tree.geometry).toBe(previous.geometry)
+      expect(tree.matrix.equals(previous.matrix)).toBe(true)
+      crossings++
+    }
+    expect(crossings).toBeGreaterThan(10)
+    forest.dispose()
+  })
+
+  it('recreates identical trees after streaming out and returning', () => {
+    // Infinity: every cell in range, not just what fits in one frame's slice.
+    const forest = new Forest(points, field, map, new Wind())
+    const camera = new THREE.PerspectiveCamera()
+    const sample = (d: number) => {
+      forest.update(d, camera, Infinity)
+      return forest.group.children.map(o => {
+        const mesh = o as THREE.InstancedMesh
+        return [mesh.count, ...mesh.instanceMatrix.array.slice(0, Math.min(64, mesh.count * 16))]
+      })
+    }
+    const before = sample(8100)
+    expect(before[0][0]).toBeGreaterThan(30)
+    expect(sample(22140)[0][0]).toBe(0)
+    expect(sample(8100)).toEqual(before)
+    // Accelerated cache and instance stress. This exercises the placement code,
+    // not the render loop, at 100 m intervals over two complete climbs.
+    const counts: number[][] = []
+    for (let lap = 0; lap < 2; lap++) {
+      const series: number[] = []
+      for (let d = 0; d < path.length; d += 100) {
+        forest.update(d, camera, Infinity)
+        for (const o of forest.group.children) {
+          const mesh = o as THREE.InstancedMesh
+          if (mesh.count >= mesh.instanceMatrix.count) throw Error('Instance budget exhausted at ' + d)
+          series.push(mesh.count)
+        }
+      }
+      counts.push(series)
+    }
+    expect(counts[1]).toEqual(counts[0])
+    forest.dispose()
+  }, 60000)
+})

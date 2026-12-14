@@ -21,3 +21,34 @@ data, the next-coarser zoom is used.
 python3 scripts/gen-elevation.py --source terrain-tiles      # what the committed files use
 OPENTOPOGRAPHY_API_KEY=... python3 scripts/gen-elevation.py  # SRTM GL1 30 m (needs rasterio)
 ```
+
+## Stelvio landscape
+
+The optional landscape is separate from route geometry, gradients and the footprint database.
+The committed file works offline. To rebuild with Python 3, curl, NumPy, Pillow and rasterio installed, run
+`python3 scripts/gen-landscape.py` from the repository root. The first run downloads the WorldCover
+N45E009 GeoTIFF (about 107 MB) and Terrarium tiles into the ignored scripts cache.
+This script is configured for the Prato side of Stelvio. A different area needs its own WorldCover tile
+selection and signage. Never overwrite the route JSON with the resampled terrain.
+
+See [the Stelvio implementation report](../docs/alpine/prototype/README.md) for grid axes, attribution and verification.
+
+Run `python3 scripts/gen-relief.py` after baking the Stelvio JSON to regenerate the optional
+2048 × 2048 distant colour texture. It uses the same cache and dependencies, including the 48
+outer bands in the grid layout, and fetches additional zoom 12 Terrarium tiles if required.
+Use the same WorldCover coverage checks when preparing another area. The baked colours
+include inferred snow and surface variation. Source credits are in the prototype report.
+
+## Multiple world packages
+
+`python3 scripts/gen-world.py --all --dry-run` lists geographical coverage without downloads.
+`python3 scripts/gen-world.py --route alpe-dhuez flanders` builds changed packages into the ignored
+`scripts/.cache/worlds` staging directory. `--output-dir` chooses another folder. `--force` bypasses
+output reuse. `--publish` installs the generated package, while per-route enablement remains in
+`src/world/environment/profiles.json`. Terrain generation preserves existing route files.
+
+The low-level scripts accept `--route` and `--output-dir`. Their default still rebuilds Stelvio
+in the existing landscape folder. The batch wrapper is recommended for staged work.
+Land-cover tiles are selected per sampled coordinate and cached by tile ID, including source
+boundaries and negative longitudes. Version 2 packages contain full-route fingerprints and
+explicit relief bounds. See [the foundation report](../docs/alpine/foundation/README.md).

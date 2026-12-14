@@ -77,6 +77,8 @@ export default function AboutScreen() {
               Elevation: Terrain Tiles on AWS Open Data (Mapzen), from SRTM (NASA) and EU-DEM (produced using Copernicus data
               and information funded by the European Union); Open-Elevation for imported routes.
             </li>
+            <li>Stelvio land cover, resampled from ESA WorldCover 2021 v200 (CC BY 4.0).
+              © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</li>
             <li>Strava is a trademark of Strava, Inc. Switchback is not affiliated with or endorsed by Strava.</li>
             <li>React, React Router, three.js, Zustand and Electron: MIT licence.</li>
             <li>DM Sans, Space Grotesk and JetBrains Mono fonts: SIL Open Font Licence 1.1.</li>

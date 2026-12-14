@@ -55,9 +55,10 @@ export class RideEngine {
   /** Starts the loop. The clock and the recording start with the first pedal stroke. */
   start(): void {
     this.motion = initialMotion()
-    const points = RouteStore.getState().points
+    const { points, currentDistanceM } = RouteStore.getState()
     const lapM = points.length ? points[points.length - 1].distanceFromStartM : 0
-    this.laps = !PacerStore.getState().pacer && !WorkoutStore.getState().workout && lapM > 0 ? new LapRecorder(lapM) : null
+    // A partial demo lap cannot serve as a full-lap ghost.
+    this.laps = currentDistanceM === 0 && !PacerStore.getState().pacer && !WorkoutStore.getState().workout && lapM > 0 ? new LapRecorder(lapM) : null
     RideStore.getState().setStatus('waiting')
     this.lastTickMs = 0
     this.raf = requestAnimationFrame(this.loop)

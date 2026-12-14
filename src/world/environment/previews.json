@@ -1,0 +1,64 @@
+{
+  "stelvio": [
+    {
+      "m": 180,
+      "label": "Prato"
+    },
+    {
+      "m": 8100,
+      "label": "Forest"
+    },
+    {
+      "m": 16140,
+      "label": "Treeline"
+    },
+    {
+      "m": 22140,
+      "label": "High pass"
+    }
+  ],
+  "alpe-dhuez": [
+    {
+      "m": 180,
+      "label": "Valley approach"
+    },
+    {
+      "m": 2300,
+      "label": "Lower switchbacks"
+    },
+    {
+      "m": 7000,
+      "label": "Middle traverse"
+    },
+    {
+      "m": 10700,
+      "label": "Open upper traverse"
+    },
+    {
+      "m": 13200,
+      "label": "Resort approach"
+    }
+  ],
+  "flanders": [
+    {
+      "m": 180,
+      "label": "Village approach"
+    },
+    {
+      "m": 1700,
+      "label": "Kwaremont cobbles"
+    },
+    {
+      "m": 4300,
+      "label": "Concrete farm lane"
+    },
+    {
+      "m": 7000,
+      "label": "Farm lanes"
+    },
+    {
+      "m": 8500,
+      "label": "Koppenberg cobbles"
+    }
+  ]
+}

@@ -100,6 +100,15 @@ describe('what a footprint is', () => {
     expect(plan.wallM).toBeGreaterThan(17)
   })
 
+  it('builds Flemish houses low: mostly one storey under the roof, never three', () => {
+    const levels = Array.from({ length: 200 }, (_, seed) => planBuilding(...fp('house', 12, 9, { seed }), 'lowlands').levels)
+    expect(Math.max(...levels)).toBeLessThanOrEqual(2)
+    expect(levels.filter((n) => n === 1).length).toBeGreaterThan(100)
+    // A farm complex stays low too, unless mapped as flats.
+    expect(planBuilding(...fp('yes', 30, 20), 'lowlands').levels).toBeLessThanOrEqual(2)
+    expect(planBuilding(...fp('apartments', 30, 20), 'lowlands').levels).toBeGreaterThanOrEqual(3)
+  })
+
   it('is the same every ride (seeded by the building)', () => {
     expect(planBuilding(...fp('yes', 10, 8), 'mediterranean')).toEqual(planBuilding(...fp('yes', 10, 8), 'mediterranean'))
   })
@@ -143,5 +152,11 @@ describe('building the village', () => {
     expect(box.min.y).toBeGreaterThan(498)
     expect(box.max.y).toBeGreaterThan(503)
     expect(box.max.y).toBeLessThan(530)
+  })
+
+  it('keeps unmapped routes plain: no surface patterns or dressing', () => {
+    for (const chunk of built.group.children) {
+      expect((chunk as THREE.Mesh).geometry.getAttribute('surface')).toBeUndefined()
+    }
   })
 })

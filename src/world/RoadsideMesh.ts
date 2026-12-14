@@ -1,16 +1,20 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import type { TerrainField } from './TerrainMesh'
+import { masonry } from './surfaceTextures'
+import { rng } from './noise'
+import { ROAD_STEP_M as STEP_M } from './roadBends'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
 import type { RoutePath } from './RoutePath'
 import type { Barrier, Paint, Side, Sign } from './roadside'
 
 const CHUNK_M = 500 // the scene shows chunks near the rider, like the road's
-const STEP_M = 2.5
 const PIECE_M = 200 // long barriers are split so each piece belongs to one chunk
-const RAIL_OFFSET = ROAD_HALF_WIDTH + 0.7
-const WALL_OFFSET = ROAD_HALF_WIDTH + 0.5
+const RAIL_OFFSET = 0.7 // beyond the carriageway edge
+const WALL_OFFSET = 0.5
 const WALL_THICK = 0.45
-const SIGN_OFFSET = ROAD_HALF_WIDTH + 1.7
+const MAPPED_WALL_THICK = 0.85 // to just past the shoulder's ragged edge
+const SIGN_OFFSET = 1.7
 const PX_PER_M = 256
 
 interface Frame { pos: THREE.Vector3; fwd: THREE.Vector3; right: THREE.Vector3 }
@@ -24,6 +28,9 @@ function frameAt(path: RoutePath, d: number): Frame {
 }
 
 /** Distances from a to b every STEP_M, ends included. */
+/** Half the carriageway width at d: narrower on mapped lanes that say so. */
+const halfWidth = (field: TerrainField | undefined, d: number) => field?.landscape?.roadHalfWidth(d) ?? ROAD_HALF_WIDTH
+
 function steps(a: number, b: number): number[] {
   const out: number[] = []
   for (let d = a; d < b; d += STEP_M) out.push(d)
@@ -36,29 +43,38 @@ const hash = (x: number) => {
   return s - Math.floor(s)
 }
 
-/** Steel guard rail: a beam on posts every 4 m. */
-function railGeometry(path: RoutePath, a: number, b: number, side: Side): THREE.BufferGeometry {
-  const ds = steps(a, b)
+/** Join the folded beam and its supports at the same cross sections, including both ends. */
+function railGeometry(path: RoutePath, a: number, b: number, side: Side, field?: TerrainField): THREE.BufferGeometry {
+  const spans = Math.max(1, Math.ceil((b - a) / 4))
+  const profile = field ? [0.06, -0.045, 0.045, -0.045, 0.06] : [0, 0]
+  const n = profile.length
   const pos: number[] = []
   const idx: number[] = []
-  ds.forEach((d, i) => {
+  const parts: THREE.BufferGeometry[] = []
+  for (let i = 0; i <= spans * 2; i++) {
+    const d = a + (b - a) * i / (spans * 2)
     const f = frameAt(path, d)
-    const p = f.pos.clone().addScaledVector(f.right, side * RAIL_OFFSET)
-    pos.push(p.x, p.y + 0.5, p.z, p.x, p.y + 0.82, p.z)
-    if (i > 0) {
-      const k = (i - 1) * 2
-      idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3)
+    const edge = halfWidth(field, d) + RAIL_OFFSET
+    const at = (offset: number) => f.pos.clone().addScaledVector(f.right, side * (edge + offset))
+    profile.forEach((offset, j) => {
+      const p = at(offset)
+      pos.push(p.x, p.y + 0.5 + 0.32 * j / (n - 1), p.z)
+      if (i && j) {
+        const k = (i - 1) * n + j - 1
+        idx.push(k, k + n, k + 1, k + 1, k + n, k + n + 1)
+      }
+    })
+    if (i % 2 === 0) {
+      const p = at(field ? 0.08 : 0.04)
+      const foot = field ? Math.min(p.y - 0.3, field.surfaceAt(p.x, p.z) - 0.2) : p.y - 0.3
+      const top = p.y + 0.8
+      parts.push(new THREE.BoxGeometry(0.13, top - foot, 0.13).translate(p.x, (top + foot) / 2, p.z).toNonIndexed())
     }
-  })
+  }
   const beam = new THREE.BufferGeometry()
   beam.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   beam.setIndex(idx)
-  const parts = [beam.toNonIndexed()]
-  for (let d = a; d <= b; d += 4) {
-    const f = frameAt(path, d)
-    const p = f.pos.clone().addScaledVector(f.right, side * (RAIL_OFFSET + 0.12))
-    parts.push(new THREE.BoxGeometry(0.1, 0.9, 0.1).translate(p.x, p.y + 0.35, p.z).toNonIndexed())
-  }
+  parts.push(beam.toNonIndexed())
   for (const g of parts) g.deleteAttribute('uv')
   for (const g of parts) g.deleteAttribute('normal')
   const merged = mergeGeometries(parts)!
@@ -67,30 +83,62 @@ function railGeometry(path: RoutePath, a: number, b: number, side: Side): THREE.
 }
 
 /** Low dry-stone wall along a drop: inner face, top and a tall outer face down the slope. */
-function wallGeometry(path: RoutePath, a: number, b: number, side: Side): THREE.BufferGeometry {
+function wallGeometry(path: RoutePath, a: number, b: number, side: Side, mapped: boolean, field?: TerrainField): THREE.BufferGeometry {
   const ds = steps(a, b)
+  const feet: number[] = []
   const pos: number[] = []
   const col: number[] = []
+  const uv: number[] = []
   const idx: number[] = []
   const c = new THREE.Color()
   ds.forEach((d, i) => {
     const f = frameAt(path, d)
-    const inner = f.pos.clone().addScaledVector(f.right, side * WALL_OFFSET)
-    const outer = f.pos.clone().addScaledVector(f.right, side * (WALL_OFFSET + WALL_THICK))
+    const wallAt = halfWidth(field, d) + WALL_OFFSET
+    const inner = f.pos.clone().addScaledVector(f.right, side * wallAt)
+    // On mapped routes the coping covers the shoulder edge and the outer face is a
+    // battered retaining wall all the way down to the ground.
+    const thick = field ? MAPPED_WALL_THICK : WALL_THICK
+    const outer = f.pos.clone().addScaledVector(f.right, side * (wallAt + thick))
     const y = f.pos.y
-    // Five vertices across: inner foot, inner top, outer top, outer foot (well down the drop).
-    pos.push(inner.x, y - 0.3, inner.z, inner.x, y + 0.65, inner.z, outer.x, y + 0.65, outer.z, outer.x, y - 3, outer.z)
+    let foot = outer
+    let footY = y - 3
+    if (field) {
+      const drop = Math.max(3, y - field.surfaceAt(outer.x, outer.z))
+      foot = f.pos.clone().addScaledVector(f.right, side * (wallAt + thick + 0.1 * drop))
+      footY = field.surfaceAt(foot.x, foot.z) - 0.3
+    }
+    feet.push(footY)
+    // Four vertices across: inner foot, inner top, outer top, outer foot (well down the drop).
+    pos.push(inner.x, y - 0.3, inner.z, inner.x, y + 0.65, inner.z, outer.x, y + 0.65, outer.z, foot.x, footY, foot.z)
     const shade = 0.82 + hash(d) * 0.3
     c.setRGB(0.55 * shade, 0.53 * shade, 0.49 * shade)
-    for (let k = 0; k < 4; k++) col.push(c.r, c.g, c.b)
+    if (mapped) {
+      const u = d / 4
+      // Courses at the same scale on every face: half a unit per metre.
+      uv.push(u, 0, u, 0.475, u, 0.7, u, 0.7 + (y + 0.65 - footY) * 0.5)
+      col.push(0.52, 0.5, 0.47, 1, 1, 1, 1, 1, 1, 0.4, 0.39, 0.38)
+    } else for (let k = 0; k < 4; k++) col.push(c.r, c.g, c.b)
     if (i > 0) {
       const p0 = (i - 1) * 4
       const p1 = i * 4
       for (let s = 0; s < 3; s++) idx.push(p0 + s, p1 + s, p0 + s + 1, p0 + s + 1, p1 + s, p1 + s + 1)
     }
   })
+  if (mapped) {
+    // Close the visible cut ends with separate UVs so the courses wrap.
+    for (const offset of [0, (ds.length - 1) * 4]) {
+      const start = pos.length / 3
+      pos.push(...pos.slice(3 * offset, 3 * offset + 12))
+      col.push(...col.slice(3 * offset, 3 * offset + 12))
+      const end = offset / 4
+      const drop = pos[3 * offset + 4] - feet[end]
+      uv.push(0, 0, 0, 0.475, WALL_THICK / 4, 0.475, WALL_THICK / 4, 0.475 - drop * 0.5)
+      idx.push(start, start + 1, start + 2, start + 2, start + 3, start)
+    }
+  }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  if (mapped) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
   g.setIndex(idx)
   g.computeVertexNormals()
@@ -168,10 +216,10 @@ function signTexture(sign: Sign, st: SignStyle): THREE.CanvasTexture {
   return tex
 }
 
-function signObject(path: RoutePath, sign: Sign, postMat: THREE.Material): THREE.Group {
+function signObject(path: RoutePath, sign: Sign, postMat: THREE.Material, field?: TerrainField): THREE.Group {
   const st = signStyle(sign)
   const f = frameAt(path, sign.distanceM)
-  const at = f.pos.clone().addScaledVector(f.right, sign.side * SIGN_OFFSET)
+  const at = f.pos.clone().addScaledVector(f.right, sign.side * (halfWidth(field, sign.distanceM) + SIGN_OFFSET))
   const group = new THREE.Group()
   group.position.copy(at)
   group.lookAt(at.clone().sub(f.fwd)) // +z faces the oncoming rider
@@ -181,8 +229,9 @@ function signObject(path: RoutePath, sign: Sign, postMat: THREE.Material): THREE
   board.position.y = st.height
   const posts = st.w > 1.2 ? [-st.w * 0.35, st.w * 0.35] : [0]
   for (const x of posts) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, st.height + 0.3, 6), postMat)
-    post.position.set(x, (st.height - 0.3) / 2, -0.04)
+    const foot = field ? Math.min(-0.3, field.surfaceAt(at.x + x * f.right.x, at.z + x * f.right.z) - at.y - 0.2) : -0.3
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, st.height - foot, 6), postMat)
+    post.position.set(x, (st.height + foot) / 2, -0.04)
     post.castShadow = true
     group.add(post)
   }
@@ -205,18 +254,19 @@ function paintTexture(text: string): THREE.CanvasTexture {
   g.textAlign = 'center'
   g.textBaseline = 'middle'
   // Stretched along the road, as painted letters are, so they read from a low, shallow view.
-  fitFont(g, text, 300, 960, 800)
+  fitFont(g, text, 300, 920, 800)
   g.save()
   g.translate(512, 512)
-  g.scale(1, 5)
-  g.fillText(text, 0, 0)
+  const m = g.measureText(text)
+  g.scale(1, 760 / Math.max(1, m.actualBoundingBoxAscent + m.actualBoundingBoxDescent))
+  g.fillText(text, 0, (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2)
   g.restore()
-  // Worn patches.
+  const random = rng(text.length * 31 + text.charCodeAt(0))
   g.globalCompositeOperation = 'destination-out'
   for (let i = 0; i < 260; i++) {
-    g.fillStyle = `rgba(0,0,0,${0.15 + Math.random() * 0.4})`
+    g.fillStyle = `rgba(0,0,0,${0.15 + random() * 0.4})`
     g.beginPath()
-    g.arc(Math.random() * 1024, Math.random() * 1024, 2 + Math.random() * 9, 0, Math.PI * 2)
+    g.arc(random() * 1024, random() * 1024, 2 + random() * 9, 0, Math.PI * 2)
     g.fill()
   }
   const tex = new THREE.CanvasTexture(cv)
@@ -226,18 +276,38 @@ function paintTexture(text: string): THREE.CanvasTexture {
   return tex
 }
 
-function paintObject(path: RoutePath, paint: Paint): THREE.Mesh {
-  const f = frameAt(path, paint.distanceM)
-  const at = f.pos.clone().addScaledVector(f.right, 0.4)
-  at.y += 0.045
+function paintObject(path: RoutePath, paint: Paint, field?: TerrainField): THREE.Mesh {
+  const mapped = !!field
+  // Copy the road's cross sections and triangle diagonals. Transparent margins
+  // outside the right lane keep the lettering off the middle and edge lines.
+  const centre = Math.round(paint.distanceM / STEP_M) * STEP_M
+  const pos: number[] = [], uv: number[] = [], idx: number[] = []
+  for (let i = 0; i <= 4; i++) {
+    const d = centre + (i - 2) * STEP_M
+    const f = frameAt(path, d)
+    const chord = frameAt(path, d + STEP_M).pos.sub(frameAt(path, d - STEP_M).pos)
+    const right = new THREE.Vector3(-chord.z, 0, chord.x).normalize()
+    // Lettering fills the right lane, or the whole width of a narrow lane.
+    const half = halfWidth(field, d)
+    const lo = mapped && half < 3 ? -half : 0
+    for (const offset of [mapped ? lo : -ROAD_HALF_WIDTH, half]) {
+      const p = f.pos.clone().addScaledVector(right, offset)
+      pos.push(p.x, p.y + 0.025, p.z)
+      uv.push((offset - lo - 0.3) / (half - lo - 0.6), i / 4)
+    }
+    const a = i * 2
+    if (i < 4) idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geo.setIndex(idx)
+  geo.computeVertexNormals()
   const mat = new THREE.MeshStandardMaterial({
     map: paintTexture(paint.text), transparent: true, depthWrite: false, roughness: 0.85, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
   })
-  // Lies flat; the top of the lettering points along the road, so it reads while approaching.
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 12).rotateX(-Math.PI / 2), mat)
-  mesh.position.copy(at)
-  mesh.lookAt(at.clone().sub(f.fwd))
+  const mesh = new THREE.Mesh(geo, mat)
   mesh.receiveShadow = true
   return mesh
 }
@@ -246,7 +316,8 @@ function paintObject(path: RoutePath, paint: Paint): THREE.Mesh {
  * Rails, walls, signs and road paint, grouped in ~500 m chunks along the route (each with
  * `userData.center`), so the scene can hide the ones far from the rider like the road.
  */
-export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[], paint: Paint[]): THREE.Group {
+export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[], paint: Paint[], field?: TerrainField): THREE.Group {
+  const mapped = !!field
   const root = new THREE.Group()
   const chunks = new Map<number, THREE.Group>()
   const chunk = (d: number) => {
@@ -261,7 +332,7 @@ export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[
     return g
   }
   const railMat = new THREE.MeshStandardMaterial({ color: 0xb9bdc2, metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide })
-  const wallMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true })
+  const wallMat = new THREE.MeshLambertMaterial({ map: mapped ? masonry() : null, vertexColors: true, side: THREE.DoubleSide, flatShading: true })
   const postMat = new THREE.MeshStandardMaterial({ color: 0x8e9297, metalness: 0.5, roughness: 0.5 })
 
   for (const bar of barriers) {
@@ -269,14 +340,14 @@ export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[
       const b = Math.min(bar.toM, a + PIECE_M)
       if (b - a < STEP_M) continue
       const mesh = bar.kind === 'rail'
-        ? new THREE.Mesh(railGeometry(path, a, b, bar.side), railMat)
-        : new THREE.Mesh(wallGeometry(path, a, b, bar.side), wallMat)
+        ? new THREE.Mesh(railGeometry(path, a, b, bar.side, field), railMat)
+        : new THREE.Mesh(wallGeometry(path, a, b, bar.side, mapped, field), wallMat)
       mesh.castShadow = mesh.receiveShadow = true
       chunk((a + b) / 2).add(mesh)
     }
   }
-  for (const s of signs) chunk(s.distanceM).add(signObject(path, s, postMat))
-  for (const p of paint) chunk(p.distanceM).add(paintObject(path, p))
+  for (const s of signs) chunk(s.distanceM).add(signObject(path, s, postMat, field))
+  for (const p of paint) chunk(p.distanceM).add(paintObject(path, p, field))
   return root
 }
 

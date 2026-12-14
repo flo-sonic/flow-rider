@@ -1,0 +1,8 @@
+0 previous 22.28 ms
+0 current 22.04 ms
+1 previous 25.36 ms
+1 current 23.62 ms
+2 previous 22.57 ms
+2 current 23.06 ms
+previous     22.28 25.36 22.57 → 23.40 ms 42.7 FPS
+current      22.04 23.62 23.06 → 22.91 ms 43.7 FPS

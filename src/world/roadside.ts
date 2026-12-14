@@ -183,7 +183,7 @@ const TEXT = {
  * next kilometre's gradient), numbered hairpin signs, the summit, and the towns at either
  * end, read from a subtitle like "Le Bourg-d'Oisans → Alpe d'Huez (D211)".
  */
-export function placeSigns(points: RoutePoint[], hairpins: Hairpin[], routeName: string, subtitle: string, lang: Language): Sign[] {
+export function placeSigns(points: RoutePoint[], hairpins: Hairpin[], routeName: string, subtitle: string, lang: Language, hairpinLabel?: string): Sign[] {
   if (points.length < 3) return []
   const t = TEXT[lang]
   const end = points[points.length - 1].distanceFromStartM
@@ -198,7 +198,7 @@ export function placeSigns(points: RoutePoint[], hairpins: Hairpin[], routeName:
       signs.push({ distanceM: d, side: 1, kind: 'km', lines: [String(d / 1000)] })
     }
   }
-  for (const hp of hairpins.filter((x) => x.number > 0)) signs.push({ distanceM: Math.max(0, hp.distanceM - 30), side: hp.outside, kind: 'hairpin', lines: [t.hairpin, String(hp.number)] })
+  for (const hp of hairpins.filter((x) => x.number > 0)) signs.push({ distanceM: Math.max(0, hp.distanceM - 30), side: hp.outside, kind: 'hairpin', lines: [hairpinLabel ?? t.hairpin, String(hp.number)] })
   if (climb) signs.push({ distanceM: Math.max(0, topM - 15), side: 1, kind: 'summit', lines: [routeName, `${t.alt} ${Math.round(elevationM)} m`] })
 
   const [from, to] = endTowns(subtitle, routeName)

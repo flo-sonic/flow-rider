@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest'
+import { environmentStyle, roadHalfWidth, routeEnvironment } from '../../src/world/environment/Environment'
+import { PRESETS } from '../../src/route/presets'
+import { routeFingerprint, loadLandscape } from '../../src/world/Landscape'
+import hashes from './route-hashes.json'
+
+describe('regional environment migration', () => {
+  it('keeps new worlds behind per-route enablement and supplies valid climate ranges', async () => {
+    for (const route of PRESETS) {
+      const config = routeEnvironment(route.id)!
+      expect(config).toBeDefined()
+      expect(config.enabled).toBe(['stelvio', 'alpe-dhuez', 'flanders'].includes(route.id))
+      const style = environmentStyle(route.id)
+      for (const [low, high] of [[style.snowStart, style.snowFull], [style.bareStart, style.bareFull], [style.fractureStart, style.fractureFull]]) expect(high).toBeGreaterThan(low)
+      expect(await routeFingerprint(route.points)).toBe((hashes as Record<string, string>)[route.id])
+    }
+  })
+  it('rejects a route with matching midpoint but altered geometry before loading', async () => {
+    const route = PRESETS.find(p => p.id === 'stelvio')!
+    const changed = route.points.map((p, i) => i === 0 ? { ...p, lat: p.lat + 0.01 } : p)
+    expect(await loadLandscape('stelvio', changed)).toBeUndefined()
+    expect(await routeFingerprint(changed)).not.toBe(await routeFingerprint(route.points))
+  })
+  it('keeps lowlands and Mediterranean worlds snow free at their route elevations', () => {
+    for (const id of ['flanders', 'richmond-park', 'oosterschelde', 'chianti', 'sa-calobra', 'mont-ventoux']) {
+      expect(environmentStyle(id).snowStart).toBeGreaterThan(9000)
+    }
+    expect(environmentStyle('flanders').broadleafBelow).toBeGreaterThan(8000)
+  })
+  it('narrows the Flemish cobbled climbs and tapers smoothly, leaving other roads at 7 m', () => {
+    const flanders = routeEnvironment('flanders')
+    for (const id of ['stelvio', 'alpe-dhuez', 'zoncolan']) expect(roadHalfWidth(routeEnvironment(id), 5000)).toBe(3.5)
+    expect(roadHalfWidth({ ...flanders!, features: { ...flanders!.features, road: false } }, 8700)).toBe(3.5)
+    expect(roadHalfWidth(flanders, 8700)).toBeCloseTo(1.7, 6) // Koppenberg
+    expect(roadHalfWidth(flanders, 6000)).toBeCloseTo(2.75, 6)
+    expect(roadHalfWidth(flanders, 3572)).toBeCloseTo(1.75, 6) // Paterberg meets the concrete
+    let previous = roadHalfWidth(flanders, 0)
+    for (let d = 1; d < 9000; d++) {
+      const half = roadHalfWidth(flanders, d)
+      expect(Math.abs(half - previous)).toBeLessThan(0.11) // no step at interval ends
+      previous = half
+    }
+  })
+})

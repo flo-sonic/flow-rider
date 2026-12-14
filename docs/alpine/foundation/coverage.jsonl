@@ -1,0 +1,10 @@
+{"route": "stelvio", "cols": 642, "rows": 611, "coverTiles": ["N45E009"], "routeHash": "ecff6516f1517b1242d813bf87d96edaf72407c8bfe033833ee09e6bd5416312"}
+{"route": "alpe-dhuez", "cols": 302, "rows": 359, "coverTiles": ["N45E003", "N45E006"], "routeHash": "a6071e94cc6d12509f3c71acfc0346f528e0400012f4de3db2847f4e220b5745"}
+{"route": "zoncolan", "cols": 397, "rows": 292, "coverTiles": ["N45E012"], "routeHash": "c9f1c1d02238b5f456f8cd7842b2e89798ac886bf2bd236039589dbdc00f04c6"}
+{"route": "tourmalet", "cols": 711, "rows": 393, "coverTiles": ["N42W003", "N42E000"], "routeHash": "e42f55e1789f997334e3f24e717f51b3709f7d66524923c241b8859f34947fd5"}
+{"route": "mont-ventoux", "cols": 663, "rows": 484, "coverTiles": ["N42E003"], "routeHash": "2f569aa420c9233026fdce724158e1a0e0daa2b856083836ad0d1e3ad2be3792"}
+{"route": "chianti", "cols": 294, "rows": 890, "coverTiles": ["N42E009"], "routeHash": "a33a7d3eabd7c596645928edb8afb076e10e72cead0ea8a321b809bb109b0dcd"}
+{"route": "sa-calobra", "cols": 287, "rows": 313, "coverTiles": ["N39E000"], "routeHash": "e7bb77ad2342a6131a7cae6ef353686919281010e8bff844c70a8b00fe94f00f"}
+{"route": "flanders", "cols": 365, "rows": 370, "coverTiles": ["N48E003"], "routeHash": "f6ba1e82dcfc320d91e611045547b314e41debec120a85af5b410f226054ba19"}
+{"route": "oosterschelde", "cols": 540, "rows": 693, "coverTiles": ["N51E003"], "routeHash": "b3c50193f7aafc8207cab0e128cb88d332c036c088e16e664dc702b134edb7b6"}
+{"route": "richmond-park", "cols": 320, "rows": 350, "coverTiles": ["N51W003"], "routeHash": "339241d346444d66d14288ddea4054988aefffe4c789eeffe259c688f0eaf4f0"}

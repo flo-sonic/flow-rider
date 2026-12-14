@@ -1,0 +1,497 @@
+{
+  "version": 1,
+  "styles": {
+    "alpine": {
+      "architecture": "alpine",
+      "treeline": 2310,
+      "treelineFade": 170,
+      "broadleafBelow": 1140,
+      "larchStart": 1600,
+      "larchSpan": 1700,
+      "larchThreshold": 0.76,
+      "scrubLimit": 2360,
+      "outcropStart": 1700,
+      "fractureStart": 1760,
+      "fractureFull": 2000,
+      "bareStart": 2320,
+      "bareFull": 2750,
+      "snowStart": 2760,
+      "snowFull": 3040,
+      "dryStart": 1450,
+      "dryFull": 2480,
+      "lawnStart": 1750,
+      "lawnFull": 2000,
+      "rockColour": 10131600,
+      "grass": [
+        126,
+        123,
+        86
+      ],
+      "trees": [
+        69,
+        81,
+        62
+      ],
+      "stone": [
+        108,
+        104,
+        101
+      ],
+      "ice": [
+        231,
+        235,
+        239
+      ],
+      "snowAspect": 170,
+      "snowSlope": 390,
+      "snowBake": 2790,
+      "meadowColour": 11249253,
+      "nearRockColour": 11182224,
+      "faceDetail": 1,
+      "scatterRocks": true
+    },
+    "pyrenean": {
+      "architecture": "alpine",
+      "treeline": 2150,
+      "treelineFade": 170,
+      "broadleafBelow": 1140,
+      "larchStart": 1600,
+      "larchSpan": 1700,
+      "larchThreshold": 0.76,
+      "scrubLimit": 2360,
+      "outcropStart": 1700,
+      "fractureStart": 1760,
+      "fractureFull": 2000,
+      "bareStart": 2320,
+      "bareFull": 2750,
+      "snowStart": 2900,
+      "snowFull": 3300,
+      "dryStart": 1450,
+      "dryFull": 2480,
+      "lawnStart": 1750,
+      "lawnFull": 2000,
+      "rockColour": 10131600,
+      "grass": [
+        126,
+        123,
+        86
+      ],
+      "trees": [
+        69,
+        81,
+        62
+      ],
+      "stone": [
+        108,
+        104,
+        101
+      ],
+      "ice": [
+        231,
+        235,
+        239
+      ],
+      "snowAspect": 170,
+      "snowSlope": 390,
+      "snowBake": 3000,
+      "meadowColour": 11249253,
+      "nearRockColour": 11182224,
+      "faceDetail": 1,
+      "scatterRocks": true
+    },
+    "limestone": {
+      "architecture": "mediterranean",
+      "treeline": 1700,
+      "treelineFade": 170,
+      "broadleafBelow": 950,
+      "larchStart": 1600,
+      "larchSpan": 1700,
+      "larchThreshold": 2,
+      "scrubLimit": 2360,
+      "outcropStart": 1700,
+      "fractureStart": 1100,
+      "fractureFull": 1600,
+      "bareStart": 1450,
+      "bareFull": 1880,
+      "snowStart": 10000,
+      "snowFull": 11000,
+      "dryStart": 1450,
+      "dryFull": 2480,
+      "lawnStart": 1750,
+      "lawnFull": 2000,
+      "rockColour": 12367008,
+      "grass": [
+        126,
+        123,
+        86
+      ],
+      "trees": [
+        69,
+        81,
+        62
+      ],
+      "stone": [
+        157,
+        149,
+        131
+      ],
+      "ice": [
+        231,
+        235,
+        239
+      ],
+      "snowAspect": 170,
+      "snowSlope": 390,
+      "snowBake": 10000,
+      "meadowColour": 11905908,
+      "nearRockColour": 12367008,
+      "faceDetail": 1,
+      "scatterRocks": true
+    },
+    "mediterranean": {
+      "architecture": "mediterranean",
+      "treeline": 4000,
+      "treelineFade": 170,
+      "broadleafBelow": 4000,
+      "larchStart": 1600,
+      "larchSpan": 1700,
+      "larchThreshold": 2,
+      "scrubLimit": 4000,
+      "outcropStart": 250,
+      "fractureStart": 350,
+      "fractureFull": 650,
+      "bareStart": 4000,
+      "bareFull": 5000,
+      "snowStart": 10000,
+      "snowFull": 11000,
+      "dryStart": 0,
+      "dryFull": 450,
+      "lawnStart": 4000,
+      "lawnFull": 4500,
+      "rockColour": 10131600,
+      "grass": [
+        142,
+        133,
+        91
+      ],
+      "trees": [
+        69,
+        81,
+        62
+      ],
+      "stone": [
+        151,
+        141,
+        118
+      ],
+      "ice": [
+        231,
+        235,
+        239
+      ],
+      "snowAspect": 170,
+      "snowSlope": 390,
+      "snowBake": 10000,
+      "meadowColour": 11905908,
+      "nearRockColour": 10131600,
+      "faceDetail": 1,
+      "scatterRocks": true
+    },
+    "lowlands": {
+      "architecture": "lowlands",
+      "treeline": 9000,
+      "treelineFade": 170,
+      "broadleafBelow": 9000,
+      "larchStart": 1600,
+      "larchSpan": 1700,
+      "larchThreshold": 2,
+      "scrubLimit": 9000,
+      "outcropStart": 9000,
+      "fractureStart": 9000,
+      "fractureFull": 10000,
+      "bareStart": 9000,
+      "bareFull": 10000,
+      "snowStart": 10000,
+      "snowFull": 11000,
+      "dryStart": 2000,
+      "dryFull": 3000,
+      "lawnStart": 9000,
+      "lawnFull": 10000,
+      "rockColour": 10131600,
+      "grass": [
+        114,
+        128,
+        78
+      ],
+      "trees": [
+        69,
+        81,
+        62
+      ],
+      "stone": [
+        108,
+        104,
+        101
+      ],
+      "ice": [
+        231,
+        235,
+        239
+      ],
+      "snowAspect": 170,
+      "snowSlope": 390,
+      "snowBake": 10000,
+      "meadowColour": 10659439,
+      "nearRockColour": 10131600,
+      "faceDetail": 0.12,
+      "coverCodes": [
+        10,
+        50,
+        60,
+        30,
+        40
+      ],
+      "scatterRocks": false
+    },
+    "english": {
+      "architecture": "english",
+      "treeline": 9000,
+      "treelineFade": 170,
+      "broadleafBelow": 9000,
+      "larchStart": 1600,
+      "larchSpan": 1700,
+      "larchThreshold": 2,
+      "scrubLimit": 9000,
+      "outcropStart": 9000,
+      "fractureStart": 9000,
+      "fractureFull": 10000,
+      "bareStart": 9000,
+      "bareFull": 10000,
+      "snowStart": 10000,
+      "snowFull": 11000,
+      "dryStart": 2000,
+      "dryFull": 3000,
+      "lawnStart": 9000,
+      "lawnFull": 10000,
+      "rockColour": 10131600,
+      "grass": [
+        113,
+        128,
+        81
+      ],
+      "trees": [
+        69,
+        81,
+        62
+      ],
+      "stone": [
+        108,
+        104,
+        101
+      ],
+      "ice": [
+        231,
+        235,
+        239
+      ],
+      "snowAspect": 170,
+      "snowSlope": 390,
+      "snowBake": 10000,
+      "meadowColour": 10659439,
+      "nearRockColour": 10131600,
+      "faceDetail": 0.12,
+      "scatterRocks": false
+    },
+    "french-alps": {
+      "architecture": "french-alpine",
+      "treeline": 2310,
+      "treelineFade": 170,
+      "broadleafBelow": 1140,
+      "larchStart": 1600,
+      "larchSpan": 1700,
+      "larchThreshold": 0.76,
+      "scrubLimit": 2360,
+      "outcropStart": 1700,
+      "fractureStart": 1760,
+      "fractureFull": 2000,
+      "bareStart": 2320,
+      "bareFull": 2750,
+      "snowStart": 2760,
+      "snowFull": 3040,
+      "dryStart": 1450,
+      "dryFull": 2480,
+      "lawnStart": 1750,
+      "lawnFull": 2000,
+      "rockColour": 10131600,
+      "grass": [
+        126,
+        123,
+        86
+      ],
+      "trees": [
+        69,
+        81,
+        62
+      ],
+      "stone": [
+        108,
+        104,
+        101
+      ],
+      "ice": [
+        231,
+        235,
+        239
+      ],
+      "snowAspect": 170,
+      "snowSlope": 390,
+      "snowBake": 2790,
+      "meadowColour": 11249253,
+      "nearRockColour": 11182224,
+      "faceDetail": 1,
+      "scatterRocks": true
+    }
+  },
+  "routes": {
+    "stelvio": {
+      "style": "alpine",
+      "enabled": true,
+      "hairpinLabel": "Kehre / Tornante",
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "roundBends": true,
+        "atmosphere": true
+      }
+    },
+    "alpe-dhuez": {
+      "style": "french-alps",
+      "enabled": true,
+      "hairpinLabel": "Virage",
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "roundBends": true,
+        "atmosphere": true
+      },
+      "preview": true
+    },
+    "zoncolan": {
+      "style": "alpine",
+      "enabled": false,
+      "hairpinLabel": null,
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "roundBends": true,
+        "atmosphere": true
+      }
+    },
+    "tourmalet": {
+      "style": "pyrenean",
+      "enabled": false,
+      "hairpinLabel": null,
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "roundBends": true,
+        "atmosphere": true
+      }
+    },
+    "mont-ventoux": {
+      "style": "limestone",
+      "enabled": false,
+      "hairpinLabel": null,
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "roundBends": true,
+        "atmosphere": true
+      }
+    },
+    "chianti": {
+      "style": "mediterranean",
+      "enabled": false,
+      "hairpinLabel": null,
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "roundBends": false,
+        "atmosphere": true
+      }
+    },
+    "sa-calobra": {
+      "style": "mediterranean",
+      "enabled": false,
+      "hairpinLabel": null,
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "roundBends": false,
+        "atmosphere": true
+      }
+    },
+    "flanders": {
+      "style": "lowlands",
+      "enabled": true,
+      "hairpinLabel": null,
+      "roadWidthM": 5.5,
+      "roadWidths": [
+        [1019, 1838, 4.6],
+        [3206, 3572, 3.6],
+        [3572, 4431, 3.4],
+        [4488, 4866, 3.4],
+        [8410, 8978, 3.4]
+      ],
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "roundBends": false,
+        "atmosphere": true
+      },
+      "preview": true
+    },
+    "oosterschelde": {
+      "style": "lowlands",
+      "enabled": false,
+      "hairpinLabel": null,
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "roundBends": false,
+        "atmosphere": true
+      }
+    },
+    "richmond-park": {
+      "style": "english",
+      "enabled": false,
+      "hairpinLabel": null,
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "roundBends": false,
+        "atmosphere": true
+      }
+    }
+  }
+}

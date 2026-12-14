@@ -55,7 +55,7 @@ export function advanceTiming(t: Timing, segments: RouteSegment[], routeM: numbe
 interface SegmentTimerState extends Timing {
   segments: RouteSegment[]
   setSegments: (segments: RouteSegment[]) => void
-  reset: () => void
+  reset: (startM?: number) => void
   update: (routeM: number, nowS: number, routeEndM: number) => void
 }
 
@@ -63,7 +63,7 @@ export const SegmentTimer = create<SegmentTimerState>((set, get) => ({
   segments: [],
   ...initialTiming(),
   setSegments: (segments) => set({ segments, ...initialTiming() }),
-  reset: () => set(initialTiming()),
+  reset: (startM = 0) => set({ ...initialTiming(), lastM: startM }),
   update: (routeM, nowS, routeEndM) => {
     const { segments, ...timing } = get()
     if (segments.length) set(advanceTiming(timing, segments, routeM, nowS, routeEndM))

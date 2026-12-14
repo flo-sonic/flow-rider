@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switchback · The forest approach</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5ee;color:#153832;font:16px/1.5 system-ui}
+main{width:min(1200px,93%);margin:3vw auto}
+header,footer,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{border-top:2px solid;padding:14px 0}
+a{color:inherit;text-underline-offset:4px}
+small,header,footer,.tag{font:600 12px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.07em}
+h1,h2{font:normal clamp(40px,6.6vw,82px)/1.1 Georgia;letter-spacing:-.05em;margin:28px 0 12px}
+h2{font-size:clamp(32px,4vw,48px)}
+p{max-width:76ch;margin:12px 0 24px}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+button{color:inherit;background:transparent;text-align:left;border:none;border-top:3px solid #becac1;cursor:pointer;padding:12px 0;font:inherit}
+button[aria-pressed=true]{color:#a5391e;border-color:currentColor;font-weight:650}
+small{display:block;color:#a5391e}
+#scene{position:relative;overflow:hidden;background:#d9e3df;aspect-ratio:2880/1694;touch-action:pan-y;cursor:ew-resize}
+img,video{display:block;width:100%}
+#old{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+.tag{position:absolute;top:3%;left:2%;background:#10231ee8;color:white;padding:5px 9px}
+.tag+span{left:auto;right:2%}
+#bar{position:absolute;left:var(--cut);top:0;bottom:0;background:white;width:2px;box-shadow:0 0 3px #222}
+#bar:after{content:'↔';position:absolute;top:50%;left:1px;transform:translate(-50%,-50%);background:white;border-radius:50%;height:38px;width:38px;text-align:center;line-height:36px;font-size:23px}
+input{width:100%;margin:16px 0 12px;accent-color:#ad4025}
+section{margin:48px 0}
+@media(max-width:680px){nav{grid-template-columns:repeat(2,1fr)}header,footer,small,.tag{font-size:10px}.row{font-size:14px}}
+</style>
+<main>
+<header><span>Switchback / SS38</span><span>Prato allo Stelvio → Passo dello Stelvio</span></header>
+<h1>The forest approach</h1>
+<p>8.10 km on the climb from Prato. Drag the divider to compare the latest scene on the right with a reference on the left. The simulator captures share the same camera and daylight settings.</p>
+<nav aria-label="Left image"></nav>
+<div id="scene" style="--cut:40%">
+  <img src="standard.jpg" alt="New forest in standard mode">
+  <img id="old" src="previous.jpg" alt="First prototype">
+  <span id="label" class="tag">First prototype</span><span class="tag">New standard</span><div id="bar"></div>
+</div>
+<input aria-label="Percentage of reference visible" type="range" min="0" max="100" step="0.1" value="40">
+<div class="row"><a id="left">Open reference ↗</a><a href="standard.jpg">Open new standard ↗</a></div>
+<p id="note"></p>
+<section><small>7 seconds • Performance mode</small><h2>Into the bend</h2>
+<p>Offline replay starting at 8.10 km, riding at 8 m/s. Playback at 25 FPS illustrates the scene in motion. Live frame timings are in the report.</p>
+<video controls muted loop playsinline poster="performance.jpg" preload="none" src="approach.mp4"></video>
+</section>
+<footer><a href="README.md">Measurements &amp; method</a><a href="../board.html">Reference photographs</a></footer>
+</main>
+<script>
+const stations=[
+ ['previous.jpg','First prototype','The tree in the foreground and the distant forest now use the same branch construction. Look at the mountains above the retaining wall and the light across the verge.'],
+ ['performance.jpg','Performance','Both modes use 2880 × 1694 pixels here. Inspect the painted line and the tree shadows at full size to see what changes with multisampling disabled and a smaller shadow map.'],
+ ['../concept.jpg','Concept art','This generated study sets the mood. The peak shapes, openings in the forest and road alignment in the simulation follow geographic data.'],
+ ['../prototype/before/8100-view.jpg','Original app','The original scene before either environment pass. The road follows the same alignment across all three versions.']
+]
+const $=s=>document.querySelector(s)
+const scene=$('#scene'), slider=$('input')
+function move(){scene.style.setProperty('--cut',slider.value+'%')}
+slider.oninput=move
+function drag(e){
+  const box=scene.getBoundingClientRect()
+  slider.value=(e.clientX-box.left)/box.width*100
+  move()
+}
+scene.onpointerdown=e=>{scene.setPointerCapture(e.pointerId);drag(e)}
+scene.onpointermove=e=>{if(scene.hasPointerCapture(e.pointerId))drag(e)}
+for(const [file,title,note] of stations){
+  const button=document.createElement('button')
+  button.textContent=title
+  button.onclick=()=>{
+    for(const b of $('nav').children)b.setAttribute('aria-pressed',String(b===button))
+    $('#old').src=$('#left').href=file
+    $('#old').alt=$('#label').textContent=title
+    $('#note').textContent=note
+  }
+  $('nav').append(button)
+}
+$('nav').children[0].click()
+</script>
+</html>

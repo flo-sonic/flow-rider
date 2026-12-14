@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import type { TerrainField } from './TerrainMesh'
+import { groundGrain, passAsphalt, shoulder } from './surfaceTextures'
+import { valueNoise } from './noise'
 import type { RoutePoint } from '../route/RouteBuilder'
 import type { Surface, SurfaceRun } from '../route/RouteStore'
 
@@ -122,7 +125,7 @@ const CHUNK_POINTS = 200 // ~500 m per chunk at 2.5 m spacing
  * The road is split into ~500 m chunks so the scene can hide the parts beyond the streamed
  * terrain (otherwise distant switchbacks float, fogged, against the sky).
  */
-export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [], stride = 1): THREE.Group {
+export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [], stride = 1, field?: TerrainField): THREE.Group {
   const pts = points.filter((_, i) => i % stride === 0 || i === points.length - 1)
   // Polygon offset keeps the road on top of terrain that comes close to it.
   const surfaceMat = (params: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({
@@ -131,17 +134,28 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
   // In SURFACES order; a texture is only drawn when the route has that surface.
   const used = new Set(surfaces.map((r) => r.surface))
   const cobbles = used.has('cobbles') ? cobbleTextures() : null
+  // The pass asphalt tile spans 32 m; the cobble and concrete tiles keep TEXTURE_LENGTH_M.
+  const asphalt = field ? passAsphalt() : null
+  asphalt?.repeat.set(1, TEXTURE_LENGTH_M / 32)
   const roadMat = [
-    surfaceMat({ map: tarmacTexture(), roughness: 0.92 }),
+    asphalt
+      ? new THREE.MeshLambertMaterial({ map: asphalt, vertexColors: true, side: THREE.DoubleSide })
+      : surfaceMat({ map: tarmacTexture(), roughness: 0.92 }),
     surfaceMat(cobbles ? { map: cobbles.map, bumpMap: cobbles.bump, bumpScale: 3, roughness: 0.8 } : {}),
     surfaceMat(used.has('concrete') ? { map: concreteTexture(), roughness: 0.95 } : {}),
   ]
   const vergeMat = new THREE.MeshLambertMaterial({
-    color: 0x8b8a6a, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    color: field ? 0xffffff : 0x8b8a6a, map: field ? shoulder() : null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  })
+  // Earth and rock where the ground falls away beside the shoulder, tiled in metres.
+  const map = field?.landscape
+  const bankMat = field && new THREE.MeshLambertMaterial({
+    map: groundGrain(), side: THREE.DoubleSide,
+    color: map?.style.architecture === 'lowlands' ? map.meadowColour.clone().multiplyScalar(0.92) : map?.rockColour.clone().multiplyScalar(1.12) ?? 0x8a8378,
   })
   const group = new THREE.Group()
   for (let start = 0; start < pts.length - 1; start += CHUNK_POINTS) {
-    const chunk = buildChunk(pts, start, Math.min(pts.length - 1, start + CHUNK_POINTS), surfaces, roadMat, vergeMat)
+    const chunk = buildChunk(pts, start, Math.min(pts.length - 1, start + CHUNK_POINTS), surfaces, roadMat, vergeMat, field, bankMat)
     const mid = pts[Math.min(pts.length - 1, start + CHUNK_POINTS / 2)]
     chunk.userData.center = new THREE.Vector3(mid.x, mid.elevationM, -mid.z)
     group.add(chunk)
@@ -150,13 +164,21 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
 }
 
 function buildChunk(
-  all: RoutePoint[], from: number, to: number, surfaces: SurfaceRun[], roadMat: THREE.Material[], vergeMat: THREE.Material,
+  all: RoutePoint[], from: number, to: number, surfaces: SurfaceRun[], roadMat: THREE.Material[], vergeMat: THREE.Material, field?: TerrainField,
+  bankMat?: THREE.Material,
 ): THREE.Group {
   const pts = all.slice(from, to + 1)
   const n = pts.length
-  const road = new Float32Array(n * 2 * 3)
-  const roadUv = new Float32Array(n * 2 * 2)
+  // A vertex on the centre line keeps the dashes from zigzagging across tight turns.
+  const columns = field ? 3 : 2
+  const road = new Float32Array(n * columns * 3)
+  const roadUv = new Float32Array(n * columns * 2)
   const verge = new Float32Array(n * 4 * 3)
+  const tint = field && new Float32Array(n * columns * 3)
+  const gravel = field && new Float32Array(n * 8)
+  // Per row: top and foot of the bank on the left, then on the right.
+  const bank = field && new Float32Array(n * 4 * 3)
+  const bankUv = field && new Float32Array(n * 4 * 2)
 
   for (let i = 0; i < n; i++) {
     // Neighbours from the full route, so chunk seams line up exactly.
@@ -180,24 +202,56 @@ function buildChunk(
       arr[k * 3 + 1] = yy
       arr[k * 3 + 2] = pz + nz * off
     }
-    set(road, i * 2, -ROAD_HALF_WIDTH, y)
-    set(road, i * 2 + 1, ROAD_HALF_WIDTH, y)
     const v = p.distanceFromStartM / TEXTURE_LENGTH_M
-    roadUv.set([0, v, 1, v], i * 4)
+    // Narrow lanes keep the texture scale: they show the middle of the 7 m tile.
+    const half = field?.landscape?.roadHalfWidth(p.distanceFromStartM) ?? ROAD_HALF_WIDTH
+    for (let j = 0; j < columns; j++) {
+      const k = i * columns + j
+      const u = j / (columns - 1)
+      set(road, k, (2 * u - 1) * half, y)
+      roadUv.set([0.5 + (u - 0.5) * half / ROAD_HALF_WIDTH, v], k * 2)
+      if (tint) {
+        const tone = 1 + 0.13 * valueNoise(p.distanceFromStartM / 14, u, 7)
+        tint.fill(tone, 3 * k, 3 * k + 3)
+      }
+    }
 
-    const outer = ROAD_HALF_WIDTH + VERGE_WIDTH
-    set(verge, i * 4, -outer, y - 0.12)
-    set(verge, i * 4 + 1, -ROAD_HALF_WIDTH, y - 0.01)
-    set(verge, i * 4 + 2, ROAD_HALF_WIDTH, y - 0.01)
-    set(verge, i * 4 + 3, outer, y - 0.12)
+    const outer = half + Math.min(VERGE_WIDTH, 0.3 * half) // a thinner shoulder on narrow lanes
+    // Extend into the rendered triangles. Sample the identical path and field on
+    // both sides of each chunk boundary to avoid cracks in the gravel ribbon.
+    const edge = (side: number) => {
+      const offset = side * (outer + (field ? 0.16 + 0.11 * valueNoise(p.distanceFromStartM / 7, side) : 0))
+      const ground = field ? field.surfaceAt(px + nx * offset, pz + nz * offset) - 0.07 : y - 0.12
+      // The shoulder stays near road level; a bank (or a wall) drops to the ground.
+      const top = Math.max(ground, y - 0.35)
+      set(verge, i * 4 + (side < 0 ? 0 : 3), offset, top)
+      if (bank && bankUv) {
+        const k = i * 4 + (side < 0 ? 0 : 2)
+        set(bank, k, offset, top)
+        set(bank, k + 1, offset, ground)
+        const along = p.distanceFromStartM / 4
+        bankUv.set([along, 0, along, (top - ground) / 4], k * 2)
+      }
+    }
+    edge(-1)
+    set(verge, i * 4 + 1, -half, y - 0.01)
+    set(verge, i * 4 + 2, half, y - 0.01)
+    edge(1)
+    if (gravel) {
+      const along = p.distanceFromStartM / 6
+      gravel.set([1, along, 0, along, 0, along, 1, along], i * 8)
+    }
   }
 
   const roadIdx: number[][] = SURFACES.map(() => []) // per surface (material)
   const vergeIdx: number[] = []
   for (let i = 0; i < n - 1; i++) {
-    const a = i * 2
     const mid = (pts[i].distanceFromStartM + pts[i + 1].distanceFromStartM) / 2
-    roadIdx[SURFACES.indexOf(surfaceAt(surfaces, mid))].push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+    const indices = roadIdx[SURFACES.indexOf(surfaceAt(surfaces, mid))]
+    for (let j = 0; j < columns - 1; j++) {
+      const a = i * columns + j
+      indices.push(a, a + 1, a + columns, a + 1, a + columns + 1, a + columns)
+    }
     for (const s of [0, 2]) {
       const b = i * 4 + s
       vergeIdx.push(b, b + 1, b + 4, b + 1, b + 5, b + 4)
@@ -207,6 +261,7 @@ function buildChunk(
   const roadGeo = new THREE.BufferGeometry()
   roadGeo.setAttribute('position', new THREE.BufferAttribute(road, 3))
   roadGeo.setAttribute('uv', new THREE.BufferAttribute(roadUv, 2))
+  if (tint) roadGeo.setAttribute('color', new THREE.BufferAttribute(tint, 3))
   roadGeo.setIndex(roadIdx.flat())
   let offset = 0
   roadIdx.forEach((idx, material) => {
@@ -217,6 +272,7 @@ function buildChunk(
 
   const vergeGeo = new THREE.BufferGeometry()
   vergeGeo.setAttribute('position', new THREE.BufferAttribute(verge, 3))
+  if (gravel) vergeGeo.setAttribute('uv', new THREE.BufferAttribute(gravel, 2))
   vergeGeo.setIndex(vergeIdx)
   vergeGeo.computeVertexNormals()
 
@@ -225,5 +281,22 @@ function buildChunk(
   const vergeMesh = new THREE.Mesh(vergeGeo, vergeMat)
   roadMesh.receiveShadow = vergeMesh.receiveShadow = true
   group.add(roadMesh, vergeMesh)
+  if (bank && bankUv && bankMat) {
+    const bankIdx: number[] = []
+    for (let i = 0; i < n - 1; i++)
+      for (const s of [0, 2]) {
+        const b = i * 4 + s
+        bankIdx.push(b, b + 1, b + 4, b + 1, b + 5, b + 4)
+      }
+    const bankGeo = new THREE.BufferGeometry()
+    bankGeo.setAttribute('position', new THREE.BufferAttribute(bank, 3))
+    bankGeo.setAttribute('uv', new THREE.BufferAttribute(bankUv, 2))
+    bankGeo.setIndex(bankIdx)
+    bankGeo.computeVertexNormals()
+    const bankMesh = new THREE.Mesh(bankGeo, bankMat)
+    bankMesh.name = 'bank'
+    bankMesh.receiveShadow = true
+    group.add(bankMesh)
+  }
   return group
 }
