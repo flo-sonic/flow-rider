@@ -5,6 +5,7 @@ import type { RoutePoint } from '../route/RouteBuilder'
 import type { RouteMeta } from '../route/RouteStore'
 import type { Settings } from '../settings/SettingsStore'
 import { computeLighting } from '../world/lighting'
+import { loadBuildings } from '../world/buildings'
 import { loadSkyline } from '../world/skyline'
 import { sunPosition } from '../world/sun'
 import { WorldScene } from '../world/WorldScene'
@@ -59,6 +60,8 @@ export async function renderFlyover(input: FlyoverInput, onProgress: (done: numb
   try {
     encoder.configure({ codec, width: VIDEO_WIDTH, height: VIDEO_HEIGHT, bitrate: BITRATE, framerate: FPS, avc: { format: 'avc' } })
     world.setRoute(route.points, { name: route.name, ...route.meta })
+    const buildings = await loadBuildings(route.meta.id)
+    if (buildings) world.setBuildings(buildings)
     const grid = await loadSkyline(route.points, route.meta.id)
     if (grid) world.setSkyline(grid, route.points)
     if (input.liveWorld) {

@@ -19,6 +19,7 @@ import {
 } from '../workout/WorkoutStore'
 import { WeatherStore } from '../weather/WeatherStore'
 import { computeLighting } from '../world/lighting'
+import { loadBuildings } from '../world/buildings'
 import { loadSkyline } from '../world/skyline'
 import { sunPosition } from '../world/sun'
 import { WorldScene } from '../world/WorldScene'
@@ -77,6 +78,7 @@ function Ride() {
     world.setGhost(PacerStore.getState().pacer !== null)
     let alive = true
     void loadSkyline(route.points, route.meta.id).then((grid) => { if (alive && grid) world.setSkyline(grid, route.points) })
+    void loadBuildings(route.meta.id).then((file) => { if (alive && file) world.setBuildings(file) })
     const stopLiveWorld = SettingsStore.getState().liveWorld ? startLiveWorld(world, route.points[0]) : () => {}
     engine.start()
     const stopRadio = startRaceRadio(() => engine.debug.speedMs)

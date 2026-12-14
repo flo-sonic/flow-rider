@@ -3,7 +3,10 @@ import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
 import type { RouteMeta } from '../route/RouteStore'
 import type { Precipitation as PrecipitationKind } from '../weather/weather'
 import { BikeLights, bikeLightLevel } from './BikeLights'
+import { Animals, placeHerds } from './Animals'
 import { Birds } from './Birds'
+import { buildBuildings, disposeBuildings } from './BuildingMesh'
+import { type BuildingFile, decodeBuildings, regionAt } from './buildings'
 import { Confetti } from './Confetti'
 import { buildFinishLine } from './FinishLine'
 import { GroundDetail } from './GroundDetail'
@@ -107,6 +110,9 @@ export class WorldScene {
   private scenery: ScenerySpawner | null = null
   private road: THREE.Group | null = null
   private roadside: THREE.Group | null = null
+  private buildings: THREE.Group | null = null
+  private animals: Animals | null = null
+  private routePoints: RoutePoint[] = [] // as given: the frame buildings are projected into
   private ground: GroundDetail | null = null
   private resizeObserver: ResizeObserver | null = null
   private frameTimes: number[] = []
@@ -168,6 +174,7 @@ export class WorldScene {
 
   setRoute(points: RoutePoint[], info: { name?: string } & RouteMeta = {}) {
     this.disposeRoute()
+    this.routePoints = points
     // The whole world (road, terrain, scenery, rider line) uses the same rounded geometry.
     this.points = smoothRoutePoints(points)
     this.path = new RoutePath(this.points)
@@ -195,6 +202,7 @@ export class WorldScene {
     this.ground = new GroundDetail(this.points, field, this.wind)
     this.birds.reset()
     this.world.add(this.terrain.group, this.road, this.scenery.group, this.roadside, this.ground.group, this.birds.group)
+    this.placeAnimals(null)
     // Build the tiles around the start up front so the first frame is complete.
     const start = this.points[0]
     this.terrain.update(start.x, -start.z, 400) // ms budget
@@ -285,11 +293,12 @@ export class WorldScene {
     this.wind.update(dt)
     const field = this.terrain?.field
     if (field) this.birds.update(dt, riderPos, this.heading(d), frame.speedMs, (x, z) => field.heightAt(x, z))
+    this.animals?.update(dt, riderPos)
 
     this.terrain?.update(riderPos.x, riderPos.z, mode === 'flyover' ? Infinity : undefined)
     this.scenery?.update(d)
     this.ground?.update(d)
-    for (const chunk of [...(this.road?.children ?? []), ...(this.roadside?.children ?? [])]) {
+    for (const chunk of [...(this.road?.children ?? []), ...(this.roadside?.children ?? []), ...(this.buildings?.children ?? [])]) {
       const c = chunk.userData.center as THREE.Vector3
       chunk.visible = Math.hypot(c.x - riderPos.x, c.z - riderPos.z) < ROAD_VISIBLE_RADIUS
     }
@@ -337,6 +346,46 @@ export class WorldScene {
     cam.updateProjectionMatrix()
     r.shadowMap.needsUpdate = true
     r.render(this.scene, cam)
+  }
+
+  /** The real buildings along the route (preset routes), once they have loaded. */
+  setBuildings(file: BuildingFile) {
+    const field = this.terrain?.field
+    if (!field || !this.routePoints.length) return
+    this.removeBuildings()
+    const mid = this.routePoints[Math.floor(this.routePoints.length / 2)]
+    const built = buildBuildings(decodeBuildings(file, this.routePoints), field, regionAt(mid.lat, mid.lon))
+    this.buildings = built.group
+    this.world.add(built.group)
+    const blocked = (x: number, z: number, margin: number) => built.index.blocked(x, z, margin)
+    this.scenery?.setBuildings(blocked)
+    this.ground?.setBuildings(blocked)
+    this.placeAnimals(blocked)
+  }
+
+  /** Herds in the meadows along the route, clear of the buildings once they're known. */
+  private placeAnimals(blocked: ((x: number, z: number, margin: number) => boolean) | null) {
+    this.removeAnimals()
+    const field = this.terrain?.field
+    if (!field || !this.path) return
+    const mid = this.routePoints[Math.floor(this.routePoints.length / 2)]
+    const seed = Math.round(this.path.length)
+    this.animals = new Animals(placeHerds(this.points, field, regionAt(mid.lat, mid.lon), blocked, seed), field, seed)
+    this.world.add(this.animals.group)
+  }
+
+  private removeAnimals() {
+    if (!this.animals) return
+    this.world.remove(this.animals.group)
+    this.animals.dispose()
+    this.animals = null
+  }
+
+  private removeBuildings() {
+    if (!this.buildings) return
+    this.world.remove(this.buildings)
+    disposeBuildings(this.buildings)
+    this.buildings = null
   }
 
   /** Real far terrain (35 km past the route), once it has loaded. */
@@ -489,6 +538,8 @@ export class WorldScene {
 
   private disposeRoute() {
     this.removeSkyline()
+    this.removeBuildings()
+    this.removeAnimals()
     this.path = null
     this.terrain?.dispose()
     this.scenery?.dispose()
