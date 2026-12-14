@@ -107,6 +107,7 @@ export class ScenerySpawner {
   readonly group = new THREE.Group()
   private meshes: THREE.InstancedMesh[]
   private lastSlot = Number.NaN
+  private blocked: ((x: number, z: number, margin: number) => boolean) | null = null
   private cache = new Map<number, Placement[]>()
   private q = new THREE.Quaternion()
   private up = new THREE.Vector3(0, 1, 0)
@@ -131,6 +132,13 @@ export class ScenerySpawner {
       return mesh
     })
     this.group.add(...this.meshes)
+  }
+
+  /** Keeps clear of the buildings (true where one stands): placements are made again. */
+  setBuildings(blocked: ((x: number, z: number, margin: number) => boolean) | null) {
+    this.blocked = blocked
+    this.cache.clear()
+    this.lastSlot = Number.NaN
   }
 
   update(distanceM: number) {
@@ -198,6 +206,7 @@ export class ScenerySpawner {
           const density = forestDensity(x, z)
           if (keep > 0.06 + 0.94 * density * density) continue
           if (this.field.distanceToRoad(x, z) < ROAD_HALF_WIDTH + 3) continue // never on any road
+          if (this.blocked?.(x, z, 1.5)) continue // nor in a house
           const y = this.field.heightAt(x, z)
           const kind = r < 0.06 ? 'rock' : pickKind(y, r, j)
 

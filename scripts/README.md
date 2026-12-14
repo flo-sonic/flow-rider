@@ -5,6 +5,7 @@
 | `dev-electron.mjs` | Starts Electron for `npm run dev` through `open`, so macOS lets it use Bluetooth (see the README). |
 | `gen-elevation.py` | Builds the preset routes, `src/route/presets/*.json` (below). |
 | `gen-surface.py` | Bakes the real road surface (cobbles, concrete) from OpenStreetMap into the presets: `python3 scripts/gen-surface.py`. Run it again after `gen-elevation.py`. |
+| `gen-buildings.py` | Bakes the real buildings within 220 m of the road from OpenStreetMap into `src/route/presets/buildings/<id>.json`: `python3 scripts/gen-buildings.py [id ...]`. |
 | `gen-skyline.py` | Bakes the far-terrain skyline into the presets: `python3 scripts/gen-skyline.py` (needs Pillow). |
 
 ## Preset routes

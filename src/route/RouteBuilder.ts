@@ -83,6 +83,19 @@ export function buildRoute(waypoints: Waypoint[], smoothRadius = 2): RoutePoint[
   })
 }
 
+/**
+ * The projection buildRoute used for `points` (anchored at their middle point), for placing
+ * other things (buildings) in the same x/z frame.
+ */
+export function routeProjection(points: RoutePoint[]): (lat: number, lon: number) => { x: number; z: number } {
+  const ref = points[0]
+  const cosLat0 = Math.cos(toRad(points[Math.floor(points.length / 2)].lat))
+  return (lat, lon) => ({
+    x: ref.x + EARTH_RADIUS_M * toRad(lon - ref.lon) * cosLat0,
+    z: ref.z + EARTH_RADIUS_M * toRad(lat - ref.lat),
+  })
+}
+
 /** Evenly re-space waypoints (custom OSM routes have very uneven node spacing). */
 export function resampleWaypoints(waypoints: Waypoint[], spacingM: number): Waypoint[] {
   const out: Waypoint[] = [waypoints[0]]
