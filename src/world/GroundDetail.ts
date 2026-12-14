@@ -72,6 +72,7 @@ export class GroundDetail {
   readonly group = new THREE.Group()
   private meshes: THREE.InstancedMesh[]
   private lastSlot = Number.NaN
+  private blocked: ((x: number, z: number, margin: number) => boolean) | null = null
   private cache = new Map<number, Placement[]>()
   private q = new THREE.Quaternion()
   private e = new THREE.Euler()
@@ -97,6 +98,13 @@ export class GroundDetail {
       return mesh
     })
     this.group.add(...this.meshes)
+  }
+
+  /** Keeps clear of the buildings (true where one stands): placements are made again. */
+  setBuildings(blocked: ((x: number, z: number, margin: number) => boolean) | null) {
+    this.blocked = blocked
+    this.cache.clear()
+    this.lastSlot = Number.NaN
   }
 
   update(distanceM: number) {
@@ -166,6 +174,7 @@ export class GroundDetail {
           const forest = forestDensity(x, z)
           if (keep > 0.75 - 0.35 * forest) continue // the forest floor is darker and barer
           if (this.field.distanceToRoad(x, z, 30) < NEAR) continue // not on any road (hairpins)
+          if (this.blocked?.(x, z, 0.3)) continue // nor in a house
           const y = this.field.heightAt(x, z)
           const kind = this.pick(y, forest, r)
           if (!kind) continue
