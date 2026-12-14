@@ -3,6 +3,7 @@ import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
 import type { RouteMeta } from '../route/RouteStore'
 import type { Precipitation as PrecipitationKind } from '../weather/weather'
 import { BikeLights, bikeLightLevel } from './BikeLights'
+import { Birds } from './Birds'
 import { Confetti } from './Confetti'
 import { buildFinishLine } from './FinishLine'
 import { GroundDetail } from './GroundDetail'
@@ -18,6 +19,7 @@ import { Cornering } from './cornering'
 import { RoutePath, smoothRoutePoints } from './RoutePath'
 import { ScenerySpawner } from './ScenerySpawner'
 import { HORIZON_COLOR, SUN_DIRECTION, buildSkyDome } from './SkyDome'
+import { Wind } from './sway'
 import { TerrainField, TerrainMesh } from './TerrainMesh'
 
 // Third-person follow camera, in metres relative to the rider.
@@ -64,6 +66,7 @@ const SHADOW_HALF_M = 80
 const SHADOW_AHEAD_M = 45
 const SHADOW_MAP = 4096
 const SUN_DISTANCE = 150
+const BIRDS_SUN_ELEVATION = -0.05 // sin of the sun's elevation below which no birds fly (dusk)
 
 export interface WorldFrame {
   distanceM: number
@@ -123,6 +126,8 @@ export class WorldScene {
   private ghost: RiderAvatar | null = null
   private ghostLastM: number | null = null
   private ghostCornering: Cornering | null = null
+  private wind = new Wind()
+  private birds = new Birds()
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly options: WorldSceneOptions = {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -174,7 +179,7 @@ export class WorldScene {
     // Terrain follows the smooth path itself (not the 10 m chords), so it stays under the road.
     const field = new TerrainField(this.path.densify(TERRAIN_STEP_M, ROAD_EXTEND_M))
     this.terrain = new TerrainMesh(field)
-    this.scenery = new ScenerySpawner(this.points, field)
+    this.scenery = new ScenerySpawner(this.points, field, this.wind)
     this.road = buildRoadMesh(this.path.densify(ROAD_STEP_M, ROAD_EXTEND_M), info.surfaces)
     // Roadside furniture from the route as given (the smoothing keeps distances, so it lines up).
     const lang = signLanguage(points[0].lat, points[0].lon)
@@ -187,8 +192,9 @@ export class WorldScene {
     )
     // Shown and hidden with the roadside chunks near it, and disposed with them.
     this.roadside.add(buildFinishLine(this.path, this.path.length, lang))
-    this.ground = new GroundDetail(this.points, field)
-    this.world.add(this.terrain.group, this.road, this.scenery.group, this.roadside, this.ground.group)
+    this.ground = new GroundDetail(this.points, field, this.wind)
+    this.birds.reset()
+    this.world.add(this.terrain.group, this.road, this.scenery.group, this.roadside, this.ground.group, this.birds.group)
     // Build the tiles around the start up front so the first frame is complete.
     const start = this.points[0]
     this.terrain.update(start.x, -start.z, 400) // ms budget
@@ -276,6 +282,9 @@ export class WorldScene {
     if (this.celebrate) this.confetti.burst(this.heading(d))
     this.celebrate = false
     this.confetti.update(dt, this.velocity)
+    this.wind.update(dt)
+    const field = this.terrain?.field
+    if (field) this.birds.update(dt, riderPos, this.heading(d), frame.speedMs, (x, z) => field.heightAt(x, z))
 
     this.terrain?.update(riderPos.x, riderPos.z, mode === 'flyover' ? Infinity : undefined)
     this.scenery?.update(d)
@@ -424,6 +433,12 @@ export class WorldScene {
     this.precipitation.set(kind, mmH)
   }
 
+  /** The wind the trees and grass bend in; null: a light breeze. */
+  setWind(wind: { windSpeedMs: number; windFromDeg: number } | null) {
+    if (wind) this.wind.set(wind.windSpeedMs, wind.windFromDeg)
+    else this.wind.clear()
+  }
+
   private easeLighting(dt: number) {
     const cur = this.lighting
     const to = this.lightingTarget
@@ -455,6 +470,7 @@ export class WorldScene {
     this.ambient.intensity = l.ambient
     this.renderer.toneMappingExposure = l.exposure
     this.lights.setLevel(bikeLightLevel(THREE.MathUtils.radToDeg(Math.asin(l.skyDir.y))))
+    this.birds.setDaylight(l.skyDir.y > BIRDS_SUN_ELEVATION)
   }
 
   get fps(): number {
@@ -499,6 +515,7 @@ export class WorldScene {
     this.setGhost(false)
     this.precipitation.dispose()
     this.confetti.dispose()
+    this.birds.dispose()
     this.lights.dispose()
     this.rider.dispose()
     this.sky.geometry.dispose()

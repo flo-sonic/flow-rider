@@ -4,6 +4,7 @@ import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
 import { fbm, rng } from './noise'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
 import { edgeScale, slotCentres, slotsNear } from './slotWindow'
+import type { Wind } from './sway'
 import type { TerrainField } from './TerrainMesh'
 
 const SLOT_M = 10 // one placement slot per 10 m of route
@@ -54,6 +55,8 @@ function blobs(parts: [number, number, number, number][], color: number, squash 
 // Order matters: it is the index used by placements.
 const KINDS = ['spruce', 'fir', 'larch', 'broadleaf', 'shrub', 'rock'] as const
 type Kind = (typeof KINDS)[number]
+// How far the top moves in a strong wind (m): conifers are stiffer than leafy crowns; rocks don't move.
+const SWAY_M: Record<Kind, number> = { spruce: 0.35, fir: 0.4, larch: 0.4, broadleaf: 0.5, shrub: 0.08, rock: 0 }
 
 function kindGeometry(kind: Kind): THREE.BufferGeometry {
   switch (kind) {
@@ -97,7 +100,8 @@ interface Placement { kind: number; matrix: THREE.Matrix4; color: THREE.Color }
  * the road edge are kept according to a forest-density noise (clusters of forest between
  * open meadows), never on any road (hairpins included). The species follows the altitude
  * and every instance gets a slight colour variation. Only the slots within RADIUS_M of the
- * rider are instanced; instances are recycled as the rider advances.
+ * rider are instanced; instances are recycled as the rider advances. With a `wind`, the plants
+ * bend in it.
  */
 export class ScenerySpawner {
   readonly group = new THREE.Group()
@@ -110,17 +114,20 @@ export class ScenerySpawner {
   private matrix = new THREE.Matrix4()
   private grow = new THREE.Matrix4()
 
-  constructor(private readonly points: RoutePoint[], private readonly field: TerrainField) {
+  constructor(private readonly points: RoutePoint[], private readonly field: TerrainField, wind?: Wind) {
     this.centres = slotCentres(points, SLOT_M)
     this.meshes = KINDS.map((kind) => {
+      const geometry = kindGeometry(kind)
       const mesh = new THREE.InstancedMesh(
-        kindGeometry(kind),
+        geometry,
         new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
         MAX_PER_KIND,
       )
       mesh.setColorAt(0, new THREE.Color()) // allocates instanceColor (multiplies the vertex colours)
       mesh.count = 0
       mesh.castShadow = mesh.receiveShadow = true
+      geometry.computeBoundingBox()
+      if (wind && SWAY_M[kind] > 0) wind.sway(mesh, geometry.boundingBox!.max.y, SWAY_M[kind])
       return mesh
     })
     this.group.add(...this.meshes)
@@ -211,6 +218,7 @@ export class ScenerySpawner {
     for (const mesh of this.meshes) {
       mesh.geometry.dispose()
       ;(mesh.material as THREE.Material).dispose()
+      mesh.customDepthMaterial?.dispose()
       mesh.dispose()
     }
   }
