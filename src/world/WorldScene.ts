@@ -20,7 +20,8 @@ import type { Lighting } from './lighting'
 import { Precipitation } from './Precipitation'
 import { RiderAvatar } from './RiderAvatar'
 import { buildRoadMesh, ROAD_HALF_WIDTH } from './RoadMesh'
-import { Cornering } from './cornering'
+import { Cornering, swingToward } from './cornering'
+import { LanePacing } from './lanePacing'
 import { ROAD_STEP_M, roundRoadBends } from './roadBends'
 import { RoutePath, smoothRoutePoints } from './RoutePath'
 import { Forest } from './Forest'
@@ -113,6 +114,7 @@ export class WorldScene {
   private points: RoutePoint[] = []
   private path: RoutePath | null = null
   private cornering: Cornering | null = null
+  private pacing: LanePacing | null = null // where on the path to draw a rider at a route distance
   private camOffset = new THREE.Vector3() // camera position relative to the rider (smoothed)
   private camTarget = new THREE.Vector3() // look-at point relative to the rider (smoothed)
   private camReady = false
@@ -202,12 +204,14 @@ export class WorldScene {
     this.path = new RoutePath(this.points)
     this.camReady = false
     this.lastDistanceM = startM
-    this.cornering = new Cornering(this.path)
-    this.cornering.reset(startM)
-    this.ghostCornering = null
     // Terrain follows the smooth path itself (not the 10 m chords), so it stays under the road.
     const field = new TerrainField(this.path.densify(TERRAIN_STEP_M, ROAD_EXTEND_M), landscape)
     this.terrain = new TerrainMesh(field)
+    // After the terrain: the rider's lane narrows with the landscape's road.
+    this.pacing = new LanePacing((p, out) => out.copy(this.lanePoint(p)), this.path.length)
+    this.cornering = new Cornering(this.path)
+    this.cornering.reset(this.pacing.at(startM))
+    this.ghostCornering = null
     this.scenery = landscape?.environment.features.vegetation ? new Forest(this.points, field, landscape, this.wind, this.options.performanceMode ? 54 : 72) : new ScenerySpawner(this.points, field, this.wind)
     if (this.scenery instanceof Forest) this.scenery.applyTextures()
     this.road = buildRoadMesh(this.path.densify(ROAD_STEP_M, ROAD_EXTEND_M), info.surfaces, 1, landscape?.environment.features.road ? field : undefined)
@@ -255,7 +259,7 @@ export class WorldScene {
     }
     this.placeAnimals(null)
     // Build the tiles around the start up front so the first frame is complete.
-    const start = this.lanePoint(startM)
+    const start = this.lanePoint(this.pacing!.at(startM))
     this.terrain.update(start.x, start.z, 400) // ms budget
   }
 
@@ -283,7 +287,7 @@ export class WorldScene {
     if (!alive()) return
     if (file) this.setBuildings(file)
     // Terrain: all tiles within reach of the start, nearest first, ~40 ms per frame.
-    const start = this.lanePoint(startM)
+    const start = this.lanePoint(this.pacing!.at(startM))
     const total = Math.max(1, this.terrain?.remaining(start.x, start.z) ?? 0)
     for (;;) {
       const left = this.terrain?.remaining(start.x, start.z) ?? 0
@@ -344,21 +348,25 @@ export class WorldScene {
 
     const d = frame.distanceM
     const dt = Math.min(dtMs / 1000, 0.1)
-    const riderPos = this.lanePoint(d)
+    // Drawn where the rider's lane has covered the distance ridden, so the rider keeps their pace
+    // round a hairpin instead of crawling through the corner the path cuts.
+    const pacing = this.pacing!
+    const p = pacing.at(d)
+    const riderPos = this.lanePoint(p)
     // Back at the bottom for the next lap: build the terrain there up front, as at the start.
     if (d < this.lastDistanceM - 100) {
       this.terrain?.update(riderPos.x, riderPos.z, 400)
-      this.cornering!.reset(d)
+      this.cornering!.reset(p)
     }
     this.lastDistanceM = d
     this.world.position.copy(riderPos).negate()
 
     // Turn and lean into the corner, eased so a sharp bend at speed never whips the bike round.
     const cornering = this.cornering!
-    cornering.step(dt, d, frame.speedMs)
+    cornering.step(dt, p, frame.speedMs)
     this.rider.group.position.set(0, 0, 0)
     // Nose up on a climb, down on a descent (-x pitches the bike's +z nose up), wheels on the road.
-    this.rider.group.rotation.set(-cornering.pitchAt(d), cornering.heading, 0, 'YXZ')
+    this.rider.group.rotation.set(-cornering.pitchAt(p), cornering.heading, 0, 'YXZ')
     // The unclamped step (the engine caps it at 250 ms): clamping would turn the cranks slower than
     // the ridden cadence whenever the frame rate drops below 10 fps.
     this.rider.update(dtMs / 1000, frame.speedMs, frame.cadence, sampleRoute(this.routePoints, d).gradientPercent, cornering.lean, frame.standing, frame.effort)
@@ -366,21 +374,24 @@ export class WorldScene {
     if (mode === 'flyover') {
       this.droneCamera(d, riderPos, dt)
     } else {
-      // Chase camera: behind the rider on the road, its offset eased so it swings round corners
+      // Chase camera: behind the rider on their lane, its offset eased so it swings round corners
       // instead of snapping, and banking a little with the rider. Both follow only part of the
       // road's height change (relative to the rider), so the slope shows instead of being levelled out.
-      const wantOffset = this.lanePoint(d - CAMERA_BACK).sub(riderPos)
+      // Measured along the lane, not in route distance, which a cut corner shortens on screen.
+      const wantOffset = this.lanePoint(pacing.along(p, -CAMERA_BACK)).sub(riderPos)
       wantOffset.y = wantOffset.y * CAMERA_SLOPE_FOLLOW + CAMERA_UP
-      const wantTarget = this.lanePoint(d + LOOK_AHEAD).sub(riderPos)
+      const wantTarget = this.lanePoint(pacing.along(p, LOOK_AHEAD)).sub(riderPos)
       wantTarget.y = wantTarget.y * CAMERA_SLOPE_FOLLOW + 0.9
       if (!this.camReady || this.camOffset.distanceTo(wantOffset) > 10) {
         this.camOffset.copy(wantOffset)
         this.camTarget.copy(wantTarget)
         this.camReady = true
       } else {
+        // Swung round the rider rather than lerped straight across, which cut inside the arc of a
+        // hairpin and pulled the camera in onto the rider's back.
         const k = 1 - Math.exp(-dt / CAMERA_TAU_S)
-        this.camOffset.lerp(wantOffset, k)
-        this.camTarget.lerp(wantTarget, k)
+        swingToward(this.camOffset, wantOffset, k)
+        swingToward(this.camTarget, wantTarget, k)
       }
       this.camera.position.copy(this.camOffset)
       this.camera.lookAt(this.camTarget)
@@ -604,13 +615,15 @@ export class WorldScene {
     // Turns, leans and pitches like the rider; put straight on the road when it appears or starts a new lap.
     if (!this.ghostCornering || this.ghostLastM === null || Math.abs(d - this.ghostLastM) > 100) {
       this.ghostCornering = new Cornering(this.path!)
-      this.ghostCornering.reset(d)
+      this.ghostCornering.reset(this.pacing!.at(d))
     }
     this.ghostLastM = d
     const cornering = this.ghostCornering
-    cornering.step(dt, d, speed)
-    ghost.group.position.copy(this.lanePoint(d, 0, GHOST_LANE_OFFSET)).sub(riderPos)
-    ghost.group.rotation.set(-cornering.pitchAt(d), cornering.heading, 0, 'YXZ')
+    // Paced along the rider's lane like the rider, so the two stay in step through corners.
+    const p = this.pacing!.at(d)
+    cornering.step(dt, p, speed)
+    ghost.group.position.copy(this.lanePoint(p, 0, GHOST_LANE_OFFSET)).sub(riderPos)
+    ghost.group.rotation.set(-cornering.pitchAt(p), cornering.heading, 0, 'YXZ')
     ghost.update(dt, speed, speed > 0.5 ? GHOST_CADENCE : 0, sampleRoute(this.routePoints, d).gradientPercent, cornering.lean)
   }
 
@@ -698,6 +711,7 @@ export class WorldScene {
     this.removeBuildings()
     this.removeAnimals()
     this.path = null
+    this.pacing = null
     this.terrain?.dispose()
     this.scenery?.dispose()
     this.ground?.dispose()

@@ -68,3 +68,15 @@ export class Cornering {
     return this.leanS.x
   }
 }
+
+/**
+ * Eases `v` (an offset from the rider) towards `want` by the fraction k, turning it round the
+ * vertical axis and easing its length and height apart: a chase camera keeps its distance while
+ * it swings round a corner, where a straight lerp would cut across and close in on the rider.
+ */
+export function swingToward(v: THREE.Vector3, want: THREE.Vector3, k: number): THREE.Vector3 {
+  const from = Math.atan2(v.x, v.z)
+  const angle = from + wrap(Math.atan2(want.x, want.z) - from) * k
+  const r = THREE.MathUtils.lerp(Math.hypot(v.x, v.z), Math.hypot(want.x, want.z), k)
+  return v.set(r * Math.sin(angle), THREE.MathUtils.lerp(v.y, want.y, k), r * Math.cos(angle))
+}
