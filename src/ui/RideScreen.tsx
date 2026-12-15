@@ -237,22 +237,24 @@ function Ride({ landscape }: { landscape?: Landscape }) {
       <canvas ref={canvasRef} className="world-canvas" />
       {loading && <LoadingScreen step={loading.step} done={loading.done} leaving={loading.leaving} />}
       <ErrorBoundary fallback={<div className="ride-warnings"><span className="ride-warning">The ride display hit an error. Your ride is still recording; end it with Esc.</span></div>}>
-        <HUD />
+        {/* Banners and the finish card go below the training panel, not over it. */}
+        <HUD>
+          {status === 'waiting' && !confirmEnd && (
+            <div className="ride-banner">
+              <strong>Start pedalling to begin</strong>
+              <span>The clock starts with your first pedal stroke.</span>
+            </div>
+          )}
+          {finish && !confirmEnd && <FinishCard {...finish} />}
+          {status === 'autopaused' && !confirmEnd && !finish && (
+            <div className="ride-banner">
+              <strong>Auto-paused</strong>
+              <span>Pedal to carry on.</span>
+            </div>
+          )}
+        </HUD>
       </ErrorBoundary>
       <DeviceWarnings />
-      {status === 'waiting' && !confirmEnd && (
-        <div className="ride-banner">
-          <strong>Start pedalling to begin</strong>
-          <span>The clock starts with your first pedal stroke.</span>
-        </div>
-      )}
-      {finish && !confirmEnd && <FinishCard {...finish} />}
-      {status === 'autopaused' && !confirmEnd && !finish && (
-        <div className="ride-banner">
-          <strong>Auto-paused</strong>
-          <span>Pedal to carry on.</span>
-        </div>
-      )}
       <button
         className={`ride-control ride-panel-toggle ${showControls ? 'visible' : ''}`}
         onClick={() => setPanelOpen((v) => !v)}

@@ -21,7 +21,7 @@ export interface Settings {
   firstRunDone: boolean // the welcome flow has been completed or skipped
   raceRadio: boolean // a team director's announcements during rides
   radioVoice: string // speech voice for the race radio; '' = the most natural one installed
-  showClock: boolean // rides: the HUD shows the time ridden instead of the next milestone
+  showClock: boolean // rides: the HUD shows the time ridden (top left)
   weeklyGoal: WeeklyGoal | null
 }
 

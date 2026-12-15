@@ -36,8 +36,8 @@ test('first launch, a demo ride and its summary', async () => {
   // The ride: the world renders and the simulated rider gets going.
   await expect(page.locator('canvas.world-canvas')).toBeVisible()
   await expect(page.getByText('Start pedalling to begin')).toBeHidden({ timeout: 20_000 })
-  // The HUD shows the next milestone until T brings the clock back.
-  await expect(page.locator('.hud-top-item .hud-label', { hasText: /^Next · / })).toBeVisible()
+  // The ride clock is off until T brings it up, top left.
+  await expect(page.locator('.hud-top-item', { hasText: 'Time' })).toBeHidden()
   await page.keyboard.press('t')
   await expect.poll(() => rideSeconds(page), { timeout: 20_000 }).toBeGreaterThanOrEqual(5)
   const fps = await page.evaluate(() => new Promise<number>((resolve) => {
