@@ -28,7 +28,8 @@ import { SNAPSHOT_INTERVAL_MS, saveRideSnapshot } from '../ride/recovery'
 import { ScreenshotStore, nextAutoShotS } from '../ride/screenshots'
 import ErrorBoundary from './ErrorBoundary'
 import { hasLandscape, loadLandscape, type Landscape } from '../world/Landscape'
-import HUD from './HUD'
+import HUD, { ElapsedTime, ElevationGain, RouteProgress } from './HUD'
+import RouteMap from './RouteMap'
 
 export default function RideScreen() {
   const hasRoute = RouteStore((s) => s.points.length > 1)
@@ -291,12 +292,20 @@ function Ride({ landscape }: { landscape?: Landscape }) {
       {debug && <DebugOverlay engine={engineRef} world={worldRef} />}
       {paused && !confirmEnd && (
         <div className="overlay-center">
-          <div className="overlay-card">
-            <h2>Paused</h2>
-            <p>The clock is stopped.</p>
-            <div className="modal-actions">
-              <button className="ghost-button" onClick={() => setConfirmEnd(true)}>End ride</button>
-              <button className="primary-button" onClick={togglePause}>Resume (Space)</button>
+          <div className="overlay-card pause-card">
+            <RouteMap />
+            <div className="pause-side">
+              <h2>Paused</h2>
+              <p>The clock is stopped.</p>
+              <div className="pause-stats">
+                <ElapsedTime />
+                <RouteProgress />
+                <ElevationGain />
+              </div>
+              <div className="modal-actions">
+                <button className="ghost-button" onClick={() => setConfirmEnd(true)}>End ride</button>
+                <button className="primary-button" onClick={togglePause}>Resume (Space)</button>
+              </div>
             </div>
           </div>
         </div>
