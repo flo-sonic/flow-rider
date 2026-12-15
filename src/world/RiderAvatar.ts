@@ -18,6 +18,7 @@ const SHIN = 0.45
 const UPPER_ARM = 0.29
 const FOREARM = 0.27
 const SHOULDER_HALF_WIDTH = 0.155
+const HIP_HALF_WIDTH = 0.088 // hip joints either side of the pelvis centre
 const HOOD_X = 0.185 // narrow, modern bar width at the hoods
 // Foot on the pedal, in a frame that turns with the foot (toe down = +angle about x): the ball
 // of the foot over the axle, the ankle above and behind it.
@@ -71,6 +72,9 @@ const bx = new THREE.Vector3()
 const by = new THREE.Vector3()
 const bz = new THREE.Vector3()
 const basis = new THREE.Matrix4()
+
+/** Smooth hump of width w centred on c: 1 at c, ~0 two widths away. */
+const bump = (v: number, c: number, w: number) => Math.exp(-(((v - c) / w) ** 2))
 
 const smoothstep = (a: number, b: number, v: number) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)))
@@ -160,6 +164,8 @@ interface TubeSpec {
   breaks?: number[]
   fabric?: (s: number) => number
   zone?: number
+  /** Radius multiplier at distance s in direction (cx, cz): muscle and anatomy the profile alone can't give. */
+  shape?: (s: number, cx: number, cz: number) => number
 }
 
 /** A closed, smoothly skinned tube along a chain of bones (bones are returned unparented). */
@@ -199,8 +205,9 @@ function skinnedTube(spec: TubeSpec, material: THREE.Material): { mesh: THREE.Sk
       const cz = Math.sin(th)
       // Broad cloth folds and shaped muscle sections stay in the skinning mesh.
       const cloth = spec.fabric?.(s) ?? 1
-      const fold = cloth * 0.0032 * Math.sin(s * 83 + cx * 3) * Math.sin(s * 29 + cz * 4)
-      pos.push(cx * (rx + fold), s, cz * (rz + fold))
+      const fold = cloth * 0.0022 * Math.sin(s * 83 + cx * 3) * Math.sin(s * 29 + cz * 4)
+      const m = spec.shape?.(s, cx, cz) ?? 1
+      pos.push(cx * (rx * m + fold), s, cz * (rz * m + fold))
       uv.push(q / segs, s * 8)
       fabric.push(cloth)
       zone.push(spec.zone ?? 0)
@@ -282,7 +289,7 @@ function buildHelmet(mat: Record<string, THREE.Material>): THREE.Group {
   // Rim band along the lower edge of the shell.
   const edgeR = Math.sin(HELMET_EDGE)
   const rim = new THREE.Mesh(
-    deform(new THREE.TorusGeometry(edgeR, 0.045, 6, 64).rotateX(Math.PI / 2).scale(1, 1.6, 1).translate(0, Math.cos(HELMET_EDGE) + 0.03, 0)),
+    deform(new THREE.TorusGeometry(edgeR, 0.028, 6, 64).rotateX(Math.PI / 2).scale(1, 1.6, 1).translate(0, Math.cos(HELMET_EDGE) + 0.03, 0)),
     mat.helmetDark,
   )
   helmet.add(shell, rim)
@@ -298,7 +305,7 @@ function buildHelmet(mat: Record<string, THREE.Material>): THREE.Group {
     [-0.1, 0.8, 0.007, 0.03], [0.1, 0.8, 0.007, 0.03], [-0.38, 0.7, 0.007, 0.026], [0.38, 0.7, 0.007, 0.026],
     [-0.44, 0.18, 0.009, 0.047], [0.44, 0.18, 0.009, 0.047],
     [-0.16, -0.22, 0.008, 0.042], [0.16, -0.22, 0.008, 0.042],
-    [-0.28, -0.8, 0.008, 0.018], [0.28, -0.8, 0.008, 0.018], [0, -0.88, 0.012, 0.012],
+    [-0.24, -0.76, 0.006, 0.028], [0.24, -0.76, 0.006, 0.028],
   ]
   for (const [ux, uz, w, l] of vents) {
     const { pos, normal } = helmetSurface(ux, uz, 0.001)
@@ -380,7 +387,7 @@ function buildEyewear(mat: Record<string, THREE.Material>): THREE.Group {
   for (const side of [-1, 1]) {
     const a = (side * span) / 2
     const start = new THREE.Vector3(Math.sin(a) * R.x * 1.01, H / 2 - height(a) * 0.8, Math.cos(a) * R.z * 1.01)
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6).translate(0, 0.5, 0), mat.eyewearFrame)
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6).translate(0, 0.5, 0), mat.helmetDark)
     placeTube(arm, start, new THREE.Vector3(side * 0.08, -0.055, -0.045)) // under the helmet rim, over the ear
     arm.scale.x = arm.scale.z = 1.4
     glasses.add(arm)
@@ -389,12 +396,12 @@ function buildEyewear(mat: Record<string, THREE.Material>): THREE.Group {
 }
 
 const c = (hex: number) => new THREE.Color(hex)
-// Minimal premium kit: pale-blue jersey with iron-grey side panels and cuffs, iron-grey bibs
-// with dark leg grippers, tall white socks. Deliberately no logos or wordmarks.
+// Minimal kit: plain sky-blue jersey (side panels, pocket trims, collar and cuffs only a shade
+// deeper), black bibs with leg grippers, white socks. Deliberately no logos or wordmarks.
 const KIT = {
-  jersey: c(0xa7bfcf), pocket: c(0x98b1c2), panel: c(0x4a4e54), collar: c(0x2c2f34),
-  bibs: c(0x26323e), gripper: c(0x1f2124), skin: c(0xc98f6b), glove: c(0x2c2f34),
-  sock: c(0xf1f1ee), sockBand: c(0x4a4e54),
+  jersey: c(0x94b9d6), pocket: c(0x8aafcc), panel: c(0x86abc8), collar: c(0x7c9fbc),
+  bibs: c(0x1b1c1f), gripper: c(0x111214), skin: c(0xa97556), glove: c(0x2c2f34),
+  sock: c(0xf1f1ee),
 }
 
 interface Leg {
@@ -466,12 +473,13 @@ export class RiderAvatar {
       spoke: new THREE.LineBasicMaterial({ color: 0x2a2c30 }),
       chain: new THREE.LineBasicMaterial({ color: 0x6d7177 }),
       bottle: new THREE.MeshStandardMaterial({ color: 0xe9eef2, roughness: 0.4 }),
-      body: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }),
+      // Lycra sheen (fabric only, see the shader below) shows the form of the dark bibs.
+      body: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.72, sheen: 1, sheenRoughness: 0.5, sheenColor: 0x5c6670 }),
       skin: new THREE.MeshStandardMaterial({ color: KIT.skin, roughness: 0.65 }),
       shoe: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }),
-      helmet: new THREE.MeshStandardMaterial({ color: 0xe7e9e7, roughness: 0.42, metalness: 0.02 }), // silver-smoke shell
+      helmet: new THREE.MeshStandardMaterial({ color: 0xeeefed, roughness: 0.38, metalness: 0.02 }), // white shell
       helmetRidge: new THREE.MeshStandardMaterial({ color: 0x8a8f95, roughness: 0.35, metalness: 0.35 }),
-      helmetDark: new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.7 }), // vents, EPS rim, straps
+      helmetDark: new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.7 }), // vents, EPS rim, straps
       lens: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.1, clearcoat: 1, side: THREE.DoubleSide }),
       eyewearFrame: new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.3 }),
     }
@@ -481,7 +489,8 @@ export class RiderAvatar {
     mat.body.onBeforeCompile = shader => {
       shader.vertexShader = 'attribute float fabric; attribute float garmentZone; varying float vFabric; varying vec3 vTailor;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFabric = fabric; vTailor = vec3(uv, garmentZone);')
       shader.fragmentShader = 'varying float vFabric; varying vec3 vTailor;\n' + shader.fragmentShader
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.57, 0.88, vFabric);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.55, 0.78, vFabric);')
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.sheenColor *= vFabric;')
         .replace('#include <color_fragment>', `
           #include <color_fragment>
           if (vTailor.z < 0.5) {
@@ -497,14 +506,14 @@ export class RiderAvatar {
 
     this.buildBike(mat)
 
-    // Torso: hips → lower back → shoulders, wide and flat, bibs below the waist, a dark hem,
+    // Torso: hips → lower back → shoulders, tapering to the waist, bibs below it, a dark hem,
     // contrast side panels, rear pockets and collar on the jersey.
     const mid = this.torsoMid(HIP, SHOULDER)
     const lowerBack = mid.distanceTo(HIP)
     const L = lowerBack + SHOULDER.distanceTo(mid)
     const torsoProfile: [number, number, number][] = (
-      [[0, 0, 0], [0.025, 0.1, 0.075], [0.08, 0.15, 0.115], [0.14, 0.165, 0.125], [0.32, 0.15, 0.11], [0.55, 0.14, 0.1],
-        [0.78, 0.17, 0.11], [0.94, 0.19, 0.11], [1.02, 0.17, 0.1], [1.1, 0.1, 0.07], [1.14, 0, 0]] as const
+      [[-0.12, 0, 0], [-0.1, 0.08, 0.065], [-0.05, 0.128, 0.096], [0, 0.142, 0.106], [0.08, 0.144, 0.108], [0.15, 0.14, 0.106], [0.32, 0.13, 0.098], [0.5, 0.126, 0.096],
+        [0.72, 0.148, 0.104], [0.9, 0.172, 0.106], [1.0, 0.166, 0.098], [1.07, 0.11, 0.072], [1.12, 0.05, 0.045], [1.14, 0, 0]] as const
     ).map(([f, x, z]) => [f * L, x, z])
     const waist = 0.3 * L
     const hem = waist + 0.014
@@ -515,8 +524,16 @@ export class RiderAvatar {
       breaks: [waist, hem, waist + 0.025, waist + 0.115, waist + 0.121, collar],
       fabric: () => 1,
       // Bone +z points to the chest, so the back (what the camera sees) is -z.
-      color: (s, cx, cz) => s < waist ? KIT.bibs
-        : s < hem || s > collar ? KIT.collar
+      // Back (-z): a shallow spine groove, shoulder blades, glutes on the saddle. The seat reaches
+      // below the hip joints so it covers the tops of the thighs.
+      shape: (s, cx, cz) => {
+        const f = s / L, back = Math.max(0, -cz)
+        return 1 - 0.06 * back ** 4 * bump(cx, 0, 0.22) * smoothstep(0.35, 0.5, f) * (1 - smoothstep(0.88, 1, f))
+          + 0.06 * back * bump(Math.abs(cx), 0.45, 0.22) * bump(f, 0.84, 0.1)
+          + 0.06 * back * bump(Math.abs(cx), 0.5, 0.3) * bump(f, 0.02, 0.08)
+      },
+      color: (s, cx, cz) => s < hem ? (s < waist ? KIT.bibs : KIT.gripper)
+        : s > collar ? KIT.collar
         : Math.abs(cx) > 0.96 ? KIT.panel
         : cz < -0.55 && s < waist + 0.12 && s > waist + 0.025
           ? (s > waist + 0.113 || Math.abs(Math.abs(cx) - 0.35) < 0.065 ? KIT.panel : KIT.pocket)
@@ -559,29 +576,39 @@ export class RiderAvatar {
           [0.36, 0.042, 0.04], [wrist, 0.026, 0.021], [wrist + 0.04, 0.034, 0.02], [wrist + 0.08, 0.028, 0.017], [wrist + 0.1, 0, 0]],
         breaks: [cuff, sleeveEnd, wrist],
         zone: 1,
+        // Deltoid on the outside of the shoulder, biceps (+z) and triceps, the forearm full below the elbow.
+        shape: (s, cx, cz) => 1 + 0.1 * bump(s, 0.02, 0.05) * Math.max(0, cx * side)
+          + 0.07 * bump(s, 0.15, 0.06) * Math.max(0, cz) + 0.05 * bump(s, 0.12, 0.07) * Math.max(0, -cz)
+          + 0.1 * bump(s, 0.35, 0.045),
         fabric: s => s < sleeveEnd || s >= wrist ? 1 : 0,
-        color: (s) => (s < cuff ? KIT.jersey : s < sleeveEnd ? KIT.panel : s < wrist ? KIT.skin : KIT.glove),
+        color: (s) => (s < cuff ? KIT.jersey : s < sleeveEnd ? KIT.collar : s < wrist ? KIT.skin : KIT.glove),
       }, mat.body)
       this.arms.push({ side, bones: arm.bones, from: 'hoods', to: 'hoods', t: 1 })
       this.addSkinned(arm)
     }
 
-    // Legs: bibs to just above the knee with a gripper band, bare skin, tall white socks.
+    // Legs: bibs to just above the knee with a gripper band, bare skin, white socks.
     const gripper = 0.355
     const bibsEnd = 0.38
     const sockStart = 0.76
-    const sockBand = [0.785, 0.8]
     for (const side of [-1, 1]) {
       const leg = skinnedTube({
         lengths: [THIGH, SHIN + 0.03],
         // Starts inside the pelvis: the top of the thigh rounds into the seat of the bibs.
-        profile: [[-0.065, 0, 0], [-0.05, 0.06, 0.065], [-0.015, 0.084, 0.087], [0.06, 0.088, 0.09], [0.2, 0.084, 0.087], [0.36, 0.066, 0.068], [THIGH, 0.05, 0.054],
-          [0.53, 0.054, 0.058], [0.62, 0.056, 0.062], [0.74, 0.044, 0.046], [0.86, 0.033, 0.034], [0.91, 0.032, 0.033], [0.93, 0, 0]],
-        breaks: [gripper, bibsEnd, sockStart, ...sockBand],
+        profile: [[-0.06, 0, 0], [-0.048, 0.05, 0.055], [-0.015, 0.07, 0.077], [0.06, 0.076, 0.083], [0.2, 0.071, 0.078], [0.36, 0.055, 0.06], [THIGH, 0.046, 0.051],
+          [0.53, 0.048, 0.052], [0.62, 0.049, 0.053], [0.74, 0.041, 0.043], [0.86, 0.031, 0.032], [0.91, 0.03, 0.031], [0.93, 0, 0]],
+        breaks: [gripper, bibsEnd, sockStart],
         zone: 2,
+        // Bone +z is the back of the leg. Quads on top of the thigh with the teardrop above the
+        // inside of the knee, kneecap, flat shin, and a calf fuller on its inner side.
+        shape: (s, cx, cz) => {
+          const inside = Math.max(0, -cx * side), front = Math.max(0, -cz), back = Math.max(0, cz)
+          return 1 + 0.08 * bump(s, 0.16, 0.12) * front + 0.14 * bump(s, 0.36, 0.05) * Math.max(0, 0.7 * inside + 0.7 * front)
+            + 0.08 * bump(s, 0.455, 0.025) * front ** 3 - 0.07 * bump(s, 0.68, 0.1) * front ** 2
+            + 0.2 * bump(s, 0.59, 0.08) * back ** 1.5 * (1 + 0.35 * inside)
+        },
         fabric: s => s < bibsEnd || s >= sockStart ? 1 : 0,
-        color: (s) => s < gripper ? KIT.bibs : s < bibsEnd ? KIT.gripper : s < sockStart ? KIT.skin
-          : s > sockBand[0] && s < sockBand[1] ? KIT.sockBand : KIT.sock,
+        color: (s) => s < gripper ? KIT.bibs : s < bibsEnd ? KIT.gripper : s < sockStart ? KIT.skin : KIT.sock,
       }, mat.body)
       // Shoe: rounded, longer than wide; turned with the foot on the pedal every frame.
       const shoe = new THREE.Mesh(cyclingShoe(), mat.shoe)
@@ -982,7 +1009,7 @@ export class RiderAvatar {
     // Never further from a pedal than the leg reaches: the hips settle onto the straight leg.
     this.legs.forEach(({ side }, i) => {
       const ankle = feet[i].ankle
-      const flat = Math.hypot(hip.x + 0.095 * side - ankle.x, hip.z - ankle.z)
+      const flat = Math.hypot(hip.x + HIP_HALF_WIDTH * side - ankle.x, hip.z - ankle.z)
       if (flat < LEG_REACH) hip.y = Math.min(hip.y, ankle.y + Math.sqrt(LEG_REACH ** 2 - flat ** 2))
     })
 
@@ -1042,7 +1069,7 @@ export class RiderAvatar {
       pedal.quaternion.copy(turn)
       shoe.position.copy(SHOE_OFFSET).applyQuaternion(turn).add(axle).setX(0.115 * side)
       shoe.quaternion.copy(turn)
-      const legHip = hip.clone().setX(hip.x + 0.095 * side)
+      const legHip = hip.clone().setX(hip.x + HIP_HALF_WIDTH * side)
       const knee = solveJoint(legHip, ankle, THIGH, SHIN, new THREE.Vector3(0.05 * side, 0, 1))
       orient(bones[0], legHip, knee)
       orient(bones[1], knee, ankle)
