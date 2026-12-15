@@ -189,6 +189,44 @@ a { color: inherit; text-decoration: none; }
 .overlay-card h2 { margin: 0 0 var(--space-2); }
 .overlay-card p { margin: 0; font-size: var(--text-sm); }
 .overlay-card .modal-actions { justify-content: center; margin-top: var(--space-5); }
+/* Pause card: the route map beside the HUD's next goal, distance left and climbing */
+.pause-card { display: grid; grid-template-columns: 400px 240px; gap: var(--space-6); padding: var(--space-6); text-align: left; }
+.pause-side { display: flex; flex-direction: column; }
+.pause-side h2 { margin-top: 2px; }
+.pause-stats { display: grid; gap: var(--space-4); margin-top: var(--space-5); }
+.pause-stats .hud-top-item { align-items: flex-start; }
+.pause-stats .hud-value { font-size: var(--text-2xl); }
+.overlay-card.pause-card .modal-actions { justify-content: flex-end; margin-top: auto; padding-top: var(--space-5); }
+@media (max-width: 760px) {
+  .pause-card { grid-template-columns: minmax(0, 320px); }
+}
+.route-map { display: block; width: 100%; aspect-ratio: 1; background: var(--neutral-850); border: 1px solid var(--border-default); border-radius: var(--radius-md); font-family: var(--font-body); }
+.route-map-road path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.route-map-road .casing { stroke: rgba(0, 0, 0, 0.6); stroke-width: 9; }
+.route-map-road .ahead { stroke: rgba(242, 242, 245, 0.32); stroke-width: 4; }
+.route-map-road .ridden { stroke: var(--accent-500); stroke-width: 4.5; }
+.route-map-road.thin .ahead, .route-map-road.thin .ridden { stroke-width: 2; }
+.route-map-hairpin circle { fill: var(--neutral-850); stroke: var(--fg-1); stroke-width: 1.2; }
+.route-map-hairpin text { fill: var(--fg-1); font-size: 9.5px; font-weight: var(--weight-semibold); text-anchor: middle; }
+.route-map-hairpin.next circle { fill: var(--fg-1); stroke: none; }
+.route-map-hairpin.next text { fill: var(--neutral-900); }
+.route-map-hairpin.passed circle { stroke: rgba(242, 242, 245, 0.25); }
+.route-map-hairpin.passed text { fill: rgba(242, 242, 245, 0.35); }
+.route-map-summit path { fill: var(--fg-1); stroke: var(--neutral-850); stroke-width: 1.5; }
+.route-map-summit text { fill: var(--fg-1); font-size: 11px; font-weight: var(--weight-semibold); }
+.route-map text { paint-order: stroke; stroke: var(--neutral-850); stroke-width: 3px; stroke-linejoin: round; }
+.route-map-hairpin text { stroke: none; }
+.route-map-rider { fill: var(--fg-1); stroke: var(--accent-500); stroke-width: 3; }
+.route-map-rider-pulse { fill: var(--accent-500); transform-box: fill-box; transform-origin: center; animation: route-map-pulse 1.8s ease-out infinite; }
+@keyframes route-map-pulse { from { opacity: 0.7; transform: scale(1); } to { opacity: 0; transform: scale(3); } }
+@media (prefers-reduced-motion: reduce) { .route-map-rider-pulse { animation: none; opacity: 0; } }
+.route-map-scale path { fill: none; stroke: var(--fg-2); stroke-width: 1.5; }
+.route-map-scale text, .route-map-north text { fill: var(--fg-2); font-size: 10px; }
+.route-map-north text { font-size: 11px; font-weight: var(--weight-semibold); text-anchor: middle; }
+.route-map-north path { fill: var(--fg-2); }
+.route-map-inset > rect { fill: var(--neutral-900); stroke: var(--border-strong); }
+.route-map-inset .route-map-window { fill: none; stroke: var(--fg-1); stroke-width: 1; }
+.route-map-inset-rider { fill: var(--fg-1); }
 .debug-overlay { position: absolute; top: 100px; left: var(--space-6); background: rgba(14, 14, 16, 0.85); backdrop-filter: blur(12px); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); font: var(--text-xs) / 1.7 var(--font-mono); min-width: 340px; }
 .debug-overlay div { display: flex; justify-content: space-between; gap: var(--space-4); }
 .debug-overlay span { color: var(--fg-2); }

@@ -26,12 +26,12 @@ import WorkoutChart from './WorkoutChart'
 // Every value is its own Zustand subscription with a rounded selector, so a component
 // only re-renders when its displayed number changes.
 
-function ElapsedTime() {
+export function ElapsedTime() {
   const s = RideStore((st) => Math.floor(st.elapsedS))
   return <div className="hud-top-item"><span className="hud-label">Time</span><span className="hud-value">{fmtDuration(s)}</span></div>
 }
 
-function RouteProgress() {
+export function RouteProgress() {
   const name = RouteStore((s) => s.name)
   const lap = RouteStore((s) => s.lap)
   const units = SettingsStore((s) => s.units)
@@ -50,7 +50,7 @@ function RouteProgress() {
 
 const MIN_ROUTE_CLIMB_M = 10 // flatter routes show no climbing share
 
-function ElevationGain() {
+export function ElevationGain() {
   const units = SettingsStore((s) => s.units)
   const gain = RideStore((s) => Math.round(fmtElevation(s.elevationGainM, units)))
   const points = RouteStore((s) => s.points)
