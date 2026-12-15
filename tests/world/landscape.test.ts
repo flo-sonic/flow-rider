@@ -376,6 +376,46 @@ describe('Stelvio corridor', () => {
     forest.dispose()
   })
 
+  it('adds newly generated distant trees without waiting for the whole queue or rider movement', () => {
+    const forest = new Forest(points, field, map, new Wind())
+    const camera = new THREE.PerspectiveCamera()
+    forest.update(8100, camera, 0)
+    const count = () => forest.group.children
+      .filter(o => ['spruce', 'larch', 'broadleaf'].includes(o.name))
+      .reduce((n, o) => n + (o as THREE.InstancedMesh).count, 0)
+    const before = count()
+    let now = 0
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now += 0.1)
+    try {
+      forest.update(8100, camera, 1)
+      expect(count()).toBeGreaterThan(before)
+    } finally {
+      clock.mockRestore()
+      forest.dispose()
+    }
+  })
+
+  it('preloads terrain beyond the visible edge with room for forward travel', () => {
+    const terrain = new TerrainMesh(field)
+    const at = new THREE.Vector3(), tangent = new THREE.Vector3()
+    path.sample(8100, at, tangent)
+    terrain.update(at.x, at.z, Infinity)
+    const centres = terrain.group.children.map(o => {
+      const mesh = o as THREE.Mesh
+      mesh.geometry.computeBoundingBox()
+      return mesh.geometry.boundingBox!.getCenter(new THREE.Vector3())
+    })
+    // Any 200 m tile touching the 900 m transition must already exist,
+    // even after 80 m of travel in any direction before streaming catches up.
+    for (let dx = -1000; dx <= 1000; dx += 200) for (let dz = -1000; dz <= 1000; dz += 200) {
+      const x = (Math.floor(at.x / 200) + Math.round(dx / 200) + 0.5) * 200
+      const z = (Math.floor(at.z / 200) + Math.round(dz / 200) + 0.5) * 200
+      if (Math.hypot(x - at.x, z - at.z) > 900 + Math.SQRT2 * 100 + 80) continue
+      expect(centres.some(c => c.x === x && c.z === z)).toBe(true)
+    }
+    terrain.dispose()
+  })
+
   it('recreates identical trees after streaming out and returning', () => {
     // Infinity: every cell in range, not just what fits in one frame's slice.
     const forest = new Forest(points, field, map, new Wind())

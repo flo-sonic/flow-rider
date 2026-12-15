@@ -204,8 +204,9 @@ const smoothstep = (a: number, b: number, v: number) => {
 
 const TILE = 200 // m
 const RES = 5 // m between vertices
-const LOAD_RADIUS = 700
-const UNLOAD_RADIUS = 900
+// Fully build tiles before even their nearest corner enters the visible transition.
+const LOAD_RADIUS = 1150
+const UNLOAD_RADIUS = 1400
 
 const PASTURE = new THREE.Color(0xb9a870)
 const TIMBER = new THREE.Color(0x858448)
@@ -297,6 +298,23 @@ export class TerrainMesh {
         }
       }
       filterShadows(this.material)
+      // Reveal local relief gradually over the permanent skyline. The world is
+      // translated by -riderPos, so this follows the rider on every draw.
+      const surface = this.material.onBeforeCompile
+      this.material.onBeforeCompile = function (shader, renderer) {
+        surface.call(this, shader, renderer)
+        shader.vertexShader = 'varying vec2 vTerrainRange;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+          #include <begin_vertex>
+          vTerrainRange = position.xz + modelMatrix[3].xz;
+        `)
+        shader.fragmentShader = 'varying vec2 vTerrainRange;\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
+          #include <clipping_planes_fragment>
+          float coverage = 1.0 - smoothstep(650.0, 900.0, length(vTerrainRange));
+          // Ordered coverage keeps depth writes and avoids transparent tile sorting.
+          float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          if (coverage <= dither) discard;
+        `)
+      }
     }
   }
 

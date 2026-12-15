@@ -17,9 +17,10 @@ const CELL = 60
 const GRID = 7
 // Trees reach across the valley. Each has its own horizon in the last FADE
 // metres, so the forest thins with distance rather than growing in as a band.
-const RADIUS = 650
+const RADIUS = 1000
+const PRELOAD_RADIUS = 1200
 const STEP = 5
-const FADE = 130
+const FADE = 300
 // Cells nearer than this are generated at once; farther ones (and those behind
 // the rider, ready for the next hairpin) in slices of SLICE_MS per frame.
 const SYNC = 240
@@ -157,7 +158,7 @@ export class Forest {
         mat.userData.canopyExposure = exposure
       }
       if (mat instanceof THREE.MeshBasicMaterial) this.crowns.push(mat)
-      const mesh = new THREE.InstancedMesh(geo, mat, tree ? 10000 : 2500)
+      const mesh = new THREE.InstancedMesh(geo, mat, tree ? 24000 : 2500)
       mesh.name = kind
       mesh.renderOrder = tree ? 3 : 1
       mesh.count = 0
@@ -232,7 +233,7 @@ export class Forest {
             vec2 relative = instanceMatrix[3].xz + modelMatrix[3].xz;
             vec2 seed = mod(floor(instanceMatrix[3].xz), 997.0);
             float horizon = ${RADIUS - FADE}.0 + ${FADE}.0 * fract(sin(dot(seed, vec2(12.9898, 78.233))) * 43758.5453);
-            transformed *= 1.0 - smoothstep(horizon - 25.0, horizon, length(relative));
+            transformed *= 1.0 - smoothstep(horizon - 140.0, horizon, length(relative));
             ${NEAR_SHARE}
             if (vNear > 0.999) transformed *= 0.0;
           `)
@@ -466,7 +467,7 @@ export class Forest {
       this.cells.set(key, this.cell(i, j))
       if (view) fresh++
     }
-    if (fresh && !this.queue[0]?.view) this.last = NaN
+    if (fresh) this.last = NaN
   }
 
   /** `budgetMs` bounds the time spent generating distant cells; Infinity generates every cell in range. */
@@ -484,10 +485,11 @@ export class Forest {
     const active: { list: Entry[]; range: number }[] = []
     const horizontal = Math.abs(this.view.y) < 0.3
     this.queue.length = 0
-    for (let i = cx - 12; i <= cx + 12; i++) for (let j = cz - 12; j <= cz + 12; j++) {
+    const reach = Math.ceil((PRELOAD_RADIUS + HALF_DIAGONAL) / CELL)
+    for (let i = cx - reach; i <= cx + reach; i++) for (let j = cz - reach; j <= cz + reach; j++) {
       const x = (i + 0.5) * CELL - at.x, z = (j + 0.5) * CELL + at.z
       const range = Math.hypot(x, z) - HALF_DIAGONAL
-      if (range > RADIUS + STEP + 1) continue
+      if (range > PRELOAD_RADIUS) continue
       const key = i * 65536 + j
       keep.add(key)
       const view = !(range > SHADOW_RANGE && horizontal &&
@@ -495,7 +497,7 @@ export class Forest {
       let list = this.cells.get(key)
       if (!list && (range < SYNC || budgetMs === Infinity)) this.cells.set(key, list = this.cell(i, j))
       if (!list) this.queue.push({ i, j, view, range })
-      else if (view) active.push({ list, range })
+      else if (view && range < RADIUS + STEP + 1) active.push({ list, range })
     }
     this.queue.sort((a, b) => Number(b.view) - Number(a.view) || a.range - b.range)
     // Front-to-back also helps reject fragments behind nearer branches.

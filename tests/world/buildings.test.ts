@@ -160,3 +160,33 @@ describe('building the village', () => {
     }
   })
 })
+
+
+describe('finished roofs', () => {
+  it.each(['lowlands', 'alpine'] as const)('closes an irregular flat roof and gives it a visible edge in %s', (region) => {
+    // An L-shaped house used to have only a zero-thickness lid at wall height.
+    const x = route[0].x + 200
+    const ring = [[0, 0], [12, 0], [12, 4], [4, 4], [4, 12], [0, 12]]
+      .map(([dx, dz]) => ({ x: x + dx, z: -30 - dz }))
+    const fp: Footprint = { tag: 'house', levels: 2, heightM: 0, roof: 'flat', lat: 45, lon: 6, ring, seed: 42 }
+    const shape = footprintShape(ring)
+    const plan = planBuilding(fp, shape, region)
+    const field = new TerrainField(route)
+    const ground = ring.reduce((sum, p) => sum + field.surfaceAt(p.x, p.z), 0) / ring.length
+    const eave = ground + plan.wallM
+    const built = buildBuildings([fp], field, region)
+    expect(built.count).toBe(1)
+    built.group.updateMatrixWorld(true)
+    for (const [dx, dz] of [[2, 2], [10, 2], [2, 10]]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(x + dx, eave + 10, -30 - dz), new THREE.Vector3(0, -1, 0))
+      const hits = ray.intersectObjects(built.group.children)
+      expect(hits.length).toBeGreaterThan(0)
+      expect(hits[0].point.y).toBeCloseTo(eave + 0.22, 3)
+      expect(hits[0].face!.normal.y).toBeGreaterThan(0.99)
+    }
+    const bounds = new THREE.Box3().setFromObject(built.group)
+    expect(bounds.max.y).toBeCloseTo(eave + 0.47, 3)
+    const notch = new THREE.Raycaster(new THREE.Vector3(x + 9, eave + 10, -39), new THREE.Vector3(0, -1, 0))
+    expect(notch.intersectObjects(built.group.children)).toHaveLength(0)
+  })
+})
