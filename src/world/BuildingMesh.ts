@@ -483,8 +483,20 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
   // Roof.
   if (plan.roof === 'flat') {
     const contour = ring.map((p) => new THREE.Vector2(p.x, p.z))
+    const top = eave + 0.22
+    const roofing = { id: Pattern.Slate, o: v(shape.centre.x, top, shape.centre.z), u: v(1, 0, 0), v: v(0, 0, 1) }
     for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, [])) {
-      b.tri(v(ring[i].x, eave, ring[i].z), v(ring[j].x, eave, ring[j].z), v(ring[k].x, eave, ring[k].z), plan.roofColor, shade, UP)
+      b.tri(v(ring[i].x, top, ring[i].z), v(ring[j].x, top, ring[j].z), v(ring[k].x, top, ring[k].z), plan.roofColor, shade, UP, roofing)
+    }
+    // A flat roof still needs a finished edge: a slab fascia and raised coping
+    // make the cap visible from the street, including on irregular footprints.
+    for (let i = 0; i < ring.length; i++) {
+      const p = ring[i], q = ring[(i + 1) % ring.length]
+      const len = Math.hypot(q.x - p.x, q.z - p.z)
+      if (len < 0.01) continue
+      const out = v((q.z - p.z) / len, 0, (p.x - q.x) / len).multiplyScalar(ccw ? 1 : -1)
+      const inset = (r: XZ) => ({ x: r.x - out.x * 0.18, z: r.z - out.z * 0.18 })
+      b.box([p, q, inset(q), inset(p)], eave, top + 0.25, plan.roofColor, shade)
     }
     return
   }
