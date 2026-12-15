@@ -52,3 +52,37 @@ in the existing landscape folder. The batch wrapper is recommended for staged wo
 Land-cover tiles are selected per sampled coordinate and cached by tile ID, including source
 boundaries and negative longitudes. Version 2 packages contain full-route fingerprints and
 explicit relief bounds. See [the foundation report](../docs/alpine/foundation/README.md).
+
+## Surface scans and ridge detail
+
+`python3 scripts/gen-material-detail.py` reproduces the packed turf/stone lookup from two
+checksummed Poly Haven CC0 albedo JPEGs. Source URLs and licensing are recorded in
+`src/world/assets/CREDITS.md`. The app uses the committed packed PNG offline.
+
+Route configuration can set `ridgeStepM` to 60 or 90 and `reliefSize` to 2048 or 3072.
+The offline generator keeps its signed-height payload, route hash and projection contract.
+Only Stelvio currently opts into the denser ridge sampling and larger colour map.
+Regional `scannedSurface` and `surfaceReliefM` settings control the nearby material.
+
+## Natural fir canopy
+
+Run `python3 scripts/prepare-fir-source.py` with Pillow, then `node scripts/bake-fir.mjs`.
+The first command downloads and verifies the required Poly Haven source byte range and
+textures into the ignored cache. The second renders eight canopy views using a temporary
+Electron build. Only the 1024² `fir-views.png`, its dimensions and conservative canopy
+envelope JSON, and the 512² `fir-twig.png` ship. Each canopy view occupies 256 × 512 pixels.
+See `src/world/assets/CREDITS.md`. Regional `naturalConifers` enables this representation.
+
+## Broadleaf canopy views
+
+Run `node scripts/bake-broadleaf.mjs` to bake the existing deterministic broadleaf
+branch and foliage model into eight views. This needs no downloads. Its 1024²
+atlas and envelope metadata use the same camera-facing rendering, angular blend,
+wind and shadow system as the fir. `naturalBroadleaf` enables it per regional style.
+Alpe's French Alpine style enables the fir upgrade, as on Stelvio. Its broadleaf
+trees retain their previous rendering. Flanders' lowland style enables
+the broadleaf views and leaves conifer loading off. The branch/foliage source is
+procedural and is not a scanned or botanically surveyed tree asset. Nearby trees
+retain the existing branch and leaf geometry and use the new baked crown core.
+The shared runtime envelope uses four conservative bands (eight triangles),
+enclosing the bake's finer silhouette profile to reduce vertex work.

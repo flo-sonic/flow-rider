@@ -1,0 +1,10 @@
+0 painted 23.50 ms building triangles 366678
+0 natural 26.15 ms building triangles 366678
+1 painted 27.39 ms building triangles 366678
+1 natural 26.59 ms building triangles 366678
+2 painted 26.50 ms building triangles 366678
+2 natural 27.15 ms building triangles 366678
+3 painted 26.88 ms building triangles 366678
+3 natural 26.97 ms building triangles 366678
+painted      23.5 27.39 26.5 26.88 → 26.07 ms 38.4 FPS
+natural      26.15 26.59 27.15 26.97 → 26.71 ms 37.4 FPS

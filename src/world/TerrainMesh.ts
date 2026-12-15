@@ -233,10 +233,12 @@ export class TerrainMesh {
 
   constructor(readonly field: TerrainField) {
     if (field.landscape) {
-      this.material.map = groundGrain()
+      this.material.map = field.landscape.surfaceMap ?? groundGrain()
       const relief = field.landscape.reliefMap
       if (relief) {
         this.material.onBeforeCompile = shader => {
+          shader.uniforms.scannedSurface = { value: Number(!!field.landscape!.surfaceMap) }
+          shader.uniforms.surfaceRelief = { value: field.landscape!.style.surfaceReliefM }
           shader.uniforms.faceMap = { value: field.landscape!.faceMap }
           shader.uniforms.faceStrength = { value: field.landscape!.style.faceDetail }
           shader.uniforms.reliefMap = { value: relief }
@@ -255,7 +257,7 @@ export class TerrainMesh {
                 vColor.rgb = mix(vColor.rgb, textureLod(reliefMap, vec2(uvRegion.x, 1.0 - uvRegion.y), 0.0).rgb, region);
               }
             `)
-          shader.fragmentShader = 'uniform float faceStrength; uniform sampler2D faceMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
+          shader.fragmentShader = 'uniform float scannedSurface; uniform float surfaceRelief; uniform float faceStrength; uniform sampler2D faceMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
             shader.fragmentShader.replace('#include <map_fragment>', `
               // The grain is projected from above; on cut faces and cliffs that
               // stretches it into streaks. Project it from the side there instead.
@@ -269,7 +271,23 @@ export class TerrainMesh {
                 vec4 side = mix(textureGrad(map, sideZ, gxZ, gyZ), textureGrad(map, sideX, gxX, gyX), facing);
                 sampledDiffuseColor = mix(sampledDiffuseColor, side, wall);
               }
+              if (scannedSurface > 0.5) {
+                float stone = max(wall, smoothstep(2100.0 / 13.0, 2460.0 / 13.0, vSide.y));
+                float albedo = mix(sampledDiffuseColor.r, sampledDiffuseColor.g, stone);
+                sampledDiffuseColor = vec4(vec3(albedo), 1.0);
+              }
               diffuseColor *= sampledDiffuseColor;
+            `).replace('#include <normal_fragment_maps>', `
+              #include <normal_fragment_maps>
+              // Reuse the filtered albedo height. Derivatives supply a small
+              // surface slope without another texture fetch or displacement.
+              if (surfaceRelief > 0.0) {
+              vec3 dp0 = dFdx(-vViewPosition), dp1 = dFdy(-vViewPosition);
+              vec3 r0 = cross(dp1, normal), r1 = cross(normal, dp0);
+              float determinant = dot(dp0, r0);
+              vec3 gradient = dFdx(sampledDiffuseColor.r) * r0 + dFdy(sampledDiffuseColor.r) * r1;
+              normal = normalize(abs(determinant) * normal - sign(determinant) * surfaceRelief * (1.0 - vFace.z) * gradient);
+              }
             `).replace('#include <color_fragment>', `
               float detail = texture2D(faceMap, vFace.xy).r - 0.5;
               float green = smoothstep(0.0, 0.02, vColor.g - max(vColor.r, vColor.b));
@@ -445,8 +463,9 @@ export class TerrainMesh {
   dispose() {
     for (const mesh of this.tiles.values()) mesh.geometry.dispose()
     this.tiles.clear()
+    const shared = this.field.landscape?.surfaceMap
     this.field.landscape?.disposeRelief()
-    this.material.map?.dispose()
+    if (this.material.map !== shared) this.material.map?.dispose()
     this.material.dispose()
   }
 }

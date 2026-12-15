@@ -1,3 +1,4 @@
+import { riderEnvironment } from './riderEnvironment'
 import { architecture } from './environment/Environment'
 import * as THREE from 'three'
 import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
@@ -107,6 +108,7 @@ export class WorldScene {
   private world = new THREE.Group()
   private sky = buildSkyDome()
   private rider = new RiderAvatar()
+  private riderProbe?: THREE.WebGLRenderTarget
   private lights = new BikeLights()
   private points: RoutePoint[] = []
   private path: RoutePath | null = null
@@ -246,6 +248,10 @@ export class WorldScene {
     } else {
       this.sky.layers.set(SKY_LAYER)
       this.sky.renderOrder = -1
+    }
+    if (!this.riderProbe) {
+      this.riderProbe = riderEnvironment(this.renderer)
+      this.rider.setEnvironment(this.riderProbe.texture)
     }
     this.placeAnimals(null)
     // Build the tiles around the start up front so the first frame is complete.
@@ -667,6 +673,7 @@ export class WorldScene {
     this.hemi.groundColor.copy(l.hemiGround)
     this.hemi.intensity = l.hemiIntensity
     this.ambient.intensity = l.ambient
+    this.rider.setEnvironmentIntensity(Math.min(0.7, l.lightIntensity * 0.08 + l.hemiIntensity * 0.2 + l.ambient * 0.2))
     this.renderer.toneMappingExposure = l.exposure
     this.lights.setLevel(bikeLightLevel(THREE.MathUtils.radToDeg(Math.asin(l.skyDir.y))))
     this.birds.setDaylight(l.skyDir.y > BIRDS_SUN_ELEVATION)
@@ -728,6 +735,7 @@ export class WorldScene {
     this.birds.dispose()
     this.lights.dispose()
     this.rider.dispose()
+    this.riderProbe?.dispose()
     setClouds(this.sky, false)
     this.sky.geometry.dispose()
     this.structureDepth.dispose()

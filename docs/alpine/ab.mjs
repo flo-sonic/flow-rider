@@ -54,6 +54,23 @@ window.unplant = () => {
   const f = window.auditWorld.scenery
   window.planted ??= [...f.planted.values()].flat()
   f.setBuildings(f.blocked, [])
+}
+// Reuse the same landscape, placement, lighting and renderer for alternating
+// comparisons of the painted and baked canopies. Used only in this temporary build.
+window.useFir = (name) => {
+  const w = window.auditWorld, current = w.scenery
+  const cache = (window.firVariants ??= { natural: current })
+  if (!cache[name]) {
+    const map = Object.assign(Object.create(Object.getPrototypeOf(current.map)), current.map, { firViews: undefined, firTwig: undefined, broadleafViews: undefined })
+    const f = new Forest(w.points, w.terrain.field, map, w.wind, current.frameRange)
+    f.applyTextures()
+    f.setBuildings(current.blocked, [...current.planted.values()].flat())
+    f.setLight(current.crowns.find(m => !m.userData.canopyExposure).color.r)
+    cache[name] = f
+  }
+  w.world.remove(current.group)
+  w.scenery = cache[name]
+  w.world.add(w.scenery.group)
 }`
         }
         if (id.endsWith('/route/RouteStore.ts')) return code + '\nwindow.auditRoute = RouteStore'
@@ -99,9 +116,13 @@ window.unplant = () => {
   const start = Number(process.env.FROM ?? selected?.[0] ?? plan[0]?.m ?? 0)
   await p.evaluate(d => { const r = window.auditRoute.getState(); r.advance(d - r.currentDistanceM) }, start)
   await p.waitForTimeout(5000)
+  if (process.env.PREPARE) {
+    await p.evaluate(code => new Function(code)(), process.env.PREPARE)
+    await p.waitForTimeout(5000)
+  }
   const results = {}
   for (let round = 0; round < rounds; round++) for (const name of Object.keys(configs)) {
-    const [frames, tris] = await p.evaluate(async ([code, d, duration]) => {
+    const [frames, tris, gpu] = await p.evaluate(async ([code, d, duration]) => {
       const w = window.auditWorld, f = w.scenery
       f.nearRange.value = f.frameRange; f.contact.visible = true; window.useBuildings('dressed'); w.buildings.visible = true
       if (window.planted && !f.planted.size) f.setBuildings(f.blocked, window.planted)
@@ -109,6 +130,18 @@ window.unplant = () => {
       if (window.composeOff) { window.composeOff = false; f.cells.clear(); f.last = NaN }
       new Function('w', 'f', code)(w, f)
       const render = w.tick.bind(w)
+      const draw = w.render.bind(w), gl = w.renderer.getContext()
+      const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2')
+      const pending = [], gpu = []
+      let drawn = 0
+      w.render = () => {
+        if (!timer || ++drawn % 6) return draw()
+        const query = gl.createQuery()
+        gl.beginQuery(timer.TIME_ELAPSED_EXT, query)
+        draw()
+        gl.endQuery(timer.TIME_ELAPSED_EXT)
+        pending.push(query)
+      }
       const pos = w.lanePoint(d)
       w.terrain.update(pos.x, pos.z, Infinity)
       w.cornering.reset(d); w.lastDistanceM = d; w.camReady = false
@@ -121,9 +154,16 @@ window.unplant = () => {
           last = now
           const t = (now - t0) / 1000
           render(dt, { ...frame, distanceM: d + 10 * t, speedMs: 10 })
+          while (pending.length && gl.getQueryParameter(pending[0], gl.QUERY_RESULT_AVAILABLE)) {
+            const query = pending.shift()
+            if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) gpu.push(gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6)
+            gl.deleteQuery(query)
+          }
           if (t > duration) {
             w.tick = render
-            resolve([times, w.buildings.children.reduce((n, c) => n + c.geometry.getAttribute('position').count / 3, 0)])
+            w.render = draw
+            pending.forEach(query => gl.deleteQuery(query))
+            resolve([times, w.buildings.children.reduce((n, c) => n + c.geometry.getAttribute('position').count / 3, 0), gpu])
           }
         }
       })
@@ -131,7 +171,8 @@ window.unplant = () => {
     const warm = frames.slice(20)
     const mean = warm.reduce((a, b) => a + b, 0) / warm.length
     ;(results[name] ??= []).push(+mean.toFixed(2))
-    console.log(round, name, mean.toFixed(2), 'ms', 'building triangles', tris)
+    gpu.sort((a, b) => a - b)
+    console.log(round, name, mean.toFixed(2), 'ms', 'GPU p50', gpu.length ? gpu[Math.floor(gpu.length / 2)].toFixed(2) : 'unavailable', 'ms', gpu.length, 'queries', 'building triangles', tris)
   }
   for (const [name, list] of Object.entries(results)) {
     const avg = list.reduce((a, b) => a + b, 0) / list.length

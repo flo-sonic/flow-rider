@@ -422,14 +422,15 @@ export function spray(species: 'spruce' | 'larch' | 'broadleaf') {
 }
 
 /** Near-crown atlas: the painted crown on the left half, one spray top right. */
-export function nearAtlas(species: 'spruce' | 'larch' | 'broadleaf') {
+export function nearAtlas(species: 'spruce' | 'larch' | 'broadleaf', canopy?: HTMLImageElement, photoTwig?: HTMLImageElement) {
   const painted = crown(species), twig = spray(species)
   const c = document.createElement('canvas')
   c.width = 1024
   c.height = 1024
   const g = c.getContext('2d')!
-  g.drawImage(painted.image as HTMLCanvasElement, 0, 0, 512, 1024)
-  g.drawImage(twig.image as HTMLCanvasElement, 512, 0, 512, 512)
+  if (canopy) g.drawImage(canopy, 0, 0, canopy.width / 4, canopy.height / 2, 0, 0, 512, 1024)
+  else g.drawImage(painted.image as HTMLCanvasElement, 0, 0, 512, 1024)
+  g.drawImage(photoTwig ?? twig.image as HTMLCanvasElement, 512, 0, 512, 512)
   painted.dispose()
   twig.dispose()
   const map = new THREE.CanvasTexture(c)

@@ -27,7 +27,7 @@ const KINDS = ['tuft', 'flower', 'boulder'] as const
 type Kind = (typeof KINDS)[number]
 const SWAY_M: Record<Kind, number> = { tuft: 0.14, flower: 0.08, boulder: 0 } // tip movement in a strong wind
 
-const FLOWER_COLOURS = [0xf5f2ea, 0xf3d23a, 0xb57ad8, 0xe0484a, 0x6f8fe8, 0xf0a0c0]
+const FLOWER_COLOURS = [0xf5f2ea, 0xf3d23a, 0xb57ad8, 0xc78da0, 0x7f94bb, 0xf0a0c0]
 
 function withColor(geo: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo
@@ -57,6 +57,7 @@ function kindGeometry(kind: Kind, mapped: boolean): THREE.BufferGeometry {
       return mergeGeometries(blades)!
     }
     case 'flower': { // white heads (tinted per instance) on short green stems
+      if (mapped) return meadowFlowers()
       const parts: THREE.BufferGeometry[] = []
       for (let i = 0; i < (mapped ? 3 : 6); i++) {
         const x = (r() - 0.5) * 0.4
@@ -71,6 +72,38 @@ function kindGeometry(kind: Kind, mapped: boolean): THREE.BufferGeometry {
       if (mapped) return schist()
       return withColor(new THREE.DodecahedronGeometry(0.5, 0), 0x8f8a80)
   }
+}
+
+function meadowFlowers() {
+  const positions: number[] = [], colors: number[] = [], masks: number[] = []
+  const random = rng(407)
+  const tri = (a: number[], b: number[], c: number[], hex: number, petal: number) => {
+    const color = new THREE.Color(hex)
+    for (const p of [a, b, c]) { positions.push(...p); colors.push(color.r, color.g, color.b); masks.push(petal) }
+  }
+  for (let plant = 0; plant < 3; plant++) {
+    const x = (random() - 0.5) * 0.3, z = (random() - 0.5) * 0.3, h = 0.16 + random() * 0.14
+    for (let side = 0; side < 3; side++) {
+      const a = side * Math.PI * 2 / 3, b = (side + 1) * Math.PI * 2 / 3
+      const p = [x + 0.003 * Math.cos(a), 0, z + 0.003 * Math.sin(a)]
+      const q = [x + 0.003 * Math.cos(b), 0, z + 0.003 * Math.sin(b)]
+      tri(p, q, [q[0], h, q[2]], 0x54733b, 0); tri(p, [q[0], h, q[2]], [p[0], h, p[2]], 0x54733b, 0)
+    }
+    for (const sign of [-1, 1]) tri([x, h * 0.32, z], [x + sign * 0.045, h * 0.48, z + 0.012], [x + sign * 0.018, h * 0.46, z - 0.012], 0x638445, 0)
+    for (let petal = 0; petal < 6; petal++) {
+      const a = petal * Math.PI / 3
+      const point = (angle: number, r: number, y: number) => [x + Math.cos(angle) * r, y, z + Math.sin(angle) * r]
+      tri([x, h, z], point(a - 0.17, 0.027, h + 0.007), point(a, 0.034, h + 0.003), 0xf0eee4, 1)
+      tri([x, h, z], point(a, 0.034, h + 0.003), point(a + 0.17, 0.027, h + 0.007), 0xf0eee4, 1)
+      tri([x, h + 0.002, z], point(a, 0.006, h + 0.003), point(a + Math.PI / 3, 0.006, h + 0.003), 0xcbb45b, 0)
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('petalMask', new THREE.Float32BufferAttribute(masks, 1))
+  geometry.computeVertexNormals()
+  return geometry
 }
 
 interface Placement { kind: number; matrix: THREE.Matrix4; color: THREE.Color }
@@ -100,6 +133,17 @@ export class GroundDetail {
       )
       mesh.setColorAt(0, new THREE.Color())
       mesh.count = 0
+      if (kind === 'flower' && field.landscape) {
+        const material = mesh.material as THREE.MeshLambertMaterial
+        material.onBeforeCompile = shader => {
+          shader.vertexShader = 'attribute float petalMask;\n' + shader.vertexShader.replace('#include <color_vertex>', `
+            #include <color_vertex>
+            #ifdef USE_INSTANCING_COLOR
+              vColor.xyz = color * mix(vec3(1.0), instanceColor, petalMask);
+            #endif
+          `)
+        }
+      }
       mesh.castShadow = kind === 'boulder' // thousands of blades casting shadows would cost too much
       mesh.receiveShadow = true
       geometry.computeBoundingBox()
