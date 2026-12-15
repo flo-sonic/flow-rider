@@ -119,7 +119,8 @@ try {
     return { gpu: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
       shadowSize: w.sun.shadow.mapSize.x, timer: !!gl.getExtension('EXT_disjoint_timer_query_webgl2'), dpr: devicePixelRatio,
       size: [gl.drawingBufferWidth, gl.drawingBufferHeight], samples: gl.getParameter(gl.SAMPLES),
-      finish: w.points.at(-1), liveLighting: !!w.lighting, ua: navigator.userAgent }
+      finish: w.points.at(-1), liveLighting: !!w.lighting, ua: navigator.userAgent,
+      canopies: { fir: !!w.terrain.field.landscape?.firViews, broadleaf: !!w.terrain.field.landscape?.broadleafViews } }
   }, { diagnostic, trace })
   Object.assign(setup, { routeId, worldMode, stations: selected ?? plan.map(s => s.m) }); console.log(setup)
   await writeFile(join(out, 'setup.json'), JSON.stringify(setup, null, 2))
@@ -146,7 +147,8 @@ try {
     const results = { before, after, frames, gpu }
     await writeFile(join(out, metres + '.json'), JSON.stringify(results))
     console.log('frames', frames.length, frames.at(-1))
-    await p.screenshot({path:join(out, metres + '.jpg'), quality:92})
+    const canvasJpg = await p.evaluate(() => window.auditWorld.renderer.domElement.toDataURL('image/jpeg', 0.92).split(',')[1])
+    await writeFile(join(out, metres + '.jpg'), Buffer.from(canvasJpg, 'base64'))
     if (diagnostic && !process.argv.includes('--timing-only')) {
       // Separate, offline camera comparison. Replay identical positions with a 2s lead-in.
       const station = routeId === 'stelvio' && !selected ? [180, 8100, 16140, 22140][[0, 8000, 16100, 22100].indexOf(metres)] : metres + 100

@@ -1,0 +1,28 @@
+window.encodeRiderClip = async (distance) => {
+  const w = window.auditWorld, render = w.tick.bind(w)
+  const target = new ClipTarget()
+  const width = 1440, height = 848, fps = 30
+  const muxer = new ClipMuxer({ target, video: { codec: 'avc', width, height }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' })
+  const encoder = new VideoEncoder({ output: (chunk, metadata) => muxer.addVideoChunk(chunk, metadata), error: error => { throw error } })
+  encoder.configure({ codec: 'avc1.420028', width, height, bitrate: 5000000, framerate: fps, avc: { format: 'avc' } })
+  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
+  const ctx = canvas.getContext('2d')
+  w.tick = () => {}
+  try {
+    const pos = w.lanePoint(distance - 16)
+    w.terrain.update(pos.x, pos.z, Infinity)
+    w.cornering.reset(distance - 16); w.camReady = false; w.lastDistanceM = distance - 16
+    for (let i = -60; i < 0; i++) render(1000 / fps, { distanceM: distance + i * 8 / fps, speedMs: 8, cadence: 85 })
+    for (let i = 0; i < 180; i++) {
+      render(1000 / fps, { distanceM: distance + i * 8 / fps, speedMs: 8, cadence: 85 })
+      ctx.drawImage(w.renderer.domElement, 0, 0, width, height)
+      const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) })
+      encoder.encode(frame, { keyFrame: i % 60 === 0 }); frame.close()
+      if (encoder.encodeQueueSize > 6) await new Promise(resolve => encoder.addEventListener('dequeue', resolve, { once: true }))
+    }
+    await encoder.flush(); muxer.finalize()
+    const bytes = new Uint8Array(target.buffer), parts = []
+    for (let i = 0; i < bytes.length; i += 0x8000) parts.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)))
+    return btoa(parts.join(''))
+  } finally { encoder.close(); w.tick = render }
+}

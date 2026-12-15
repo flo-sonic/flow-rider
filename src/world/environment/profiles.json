@@ -48,7 +48,11 @@
       "meadowColour": 11249253,
       "nearRockColour": 11182224,
       "faceDetail": 1,
-      "scatterRocks": true
+      "scatterRocks": true,
+      "surfaceReliefM": 0.028,
+      "scannedSurface": true,
+      "naturalConifers": true,
+      "naturalBroadleaf": false
     },
     "pyrenean": {
       "architecture": "alpine",
@@ -97,7 +101,11 @@
       "meadowColour": 11249253,
       "nearRockColour": 11182224,
       "faceDetail": 1,
-      "scatterRocks": true
+      "scatterRocks": true,
+      "surfaceReliefM": 0,
+      "scannedSurface": false,
+      "naturalConifers": false,
+      "naturalBroadleaf": false
     },
     "limestone": {
       "architecture": "mediterranean",
@@ -146,7 +154,11 @@
       "meadowColour": 11905908,
       "nearRockColour": 12367008,
       "faceDetail": 1,
-      "scatterRocks": true
+      "scatterRocks": true,
+      "surfaceReliefM": 0,
+      "scannedSurface": false,
+      "naturalConifers": false,
+      "naturalBroadleaf": false
     },
     "mediterranean": {
       "architecture": "mediterranean",
@@ -195,7 +207,11 @@
       "meadowColour": 11905908,
       "nearRockColour": 10131600,
       "faceDetail": 1,
-      "scatterRocks": true
+      "scatterRocks": true,
+      "surfaceReliefM": 0,
+      "scannedSurface": false,
+      "naturalConifers": false,
+      "naturalBroadleaf": false
     },
     "lowlands": {
       "architecture": "lowlands",
@@ -251,7 +267,11 @@
         30,
         40
       ],
-      "scatterRocks": false
+      "scatterRocks": false,
+      "surfaceReliefM": 0,
+      "scannedSurface": false,
+      "naturalConifers": false,
+      "naturalBroadleaf": true
     },
     "english": {
       "architecture": "english",
@@ -300,7 +320,11 @@
       "meadowColour": 10659439,
       "nearRockColour": 10131600,
       "faceDetail": 0.12,
-      "scatterRocks": false
+      "scatterRocks": false,
+      "surfaceReliefM": 0,
+      "scannedSurface": false,
+      "naturalConifers": false,
+      "naturalBroadleaf": false
     },
     "french-alps": {
       "architecture": "french-alpine",
@@ -349,7 +373,11 @@
       "meadowColour": 11249253,
       "nearRockColour": 11182224,
       "faceDetail": 1,
-      "scatterRocks": true
+      "scatterRocks": true,
+      "surfaceReliefM": 0,
+      "scannedSurface": false,
+      "naturalConifers": true,
+      "naturalBroadleaf": false
     }
   },
   "routes": {
@@ -364,7 +392,9 @@
         "road": true,
         "roundBends": true,
         "atmosphere": true
-      }
+      },
+      "ridgeStepM": 60,
+      "reliefSize": 3072
     },
     "alpe-dhuez": {
       "style": "french-alps",
@@ -451,11 +481,31 @@
       "hairpinLabel": null,
       "roadWidthM": 5.5,
       "roadWidths": [
-        [1019, 1838, 4.6],
-        [3206, 3572, 3.6],
-        [3572, 4431, 3.4],
-        [4488, 4866, 3.4],
-        [8410, 8978, 3.4]
+        [
+          1019,
+          1838,
+          4.6
+        ],
+        [
+          3206,
+          3572,
+          3.6
+        ],
+        [
+          3572,
+          4431,
+          3.4
+        ],
+        [
+          4488,
+          4866,
+          3.4
+        ],
+        [
+          8410,
+          8978,
+          3.4
+        ]
       ],
       "features": {
         "terrain": true,

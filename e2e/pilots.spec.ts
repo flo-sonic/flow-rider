@@ -11,6 +11,11 @@ for (const [name, checkpoint] of [["Alpe d'Huez", 'Preview lower switchbacks'], 
     try {
       const page = await app.firstWindow()
       const issues: string[] = []
+      const canopies = new Set<string>()
+      page.on('response', response => {
+        const asset = /\/(fir|broadleaf)-views[^/]*\.png/.exec(response.url())
+        if (asset && response.ok()) canopies.add(asset[1])
+      })
       page.on('pageerror', e => issues.push(e.message))
       page.on('console', m => { if (/using procedural terrain|using elevation colours|shader error|context lost/i.test(m.text())) issues.push(m.text()) })
       await page.getByRole('button', { name: 'Skip setup' }).click()
@@ -35,6 +40,8 @@ for (const [name, checkpoint] of [["Alpe d'Huez", 'Preview lower switchbacks'], 
       await page.keyboard.press('d')
       await expect(page.locator('.debug-overlay')).toContainText(/m \/ \d+/)
       expect(issues).toEqual([])
+      expect(canopies.has('broadleaf')).toBe(name === 'Flemish Ardennes')
+      expect(canopies.has('fir')).toBe(name === "Alpe d'Huez")
     } finally {
       await app.close()
       await rm(profile, { recursive: true, force: true })

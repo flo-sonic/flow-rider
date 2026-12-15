@@ -1,3 +1,6 @@
+import { canopyImpostor } from './canopyImpostor'
+import firDimensions from './assets/fir-views.json'
+import broadleafDimensions from './assets/broadleaf-views.json'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { sampleRoute, type RoutePoint } from '../route/RouteBuilder'
@@ -101,6 +104,23 @@ function shape(kind: Kind) {
   return mergeGeometries(panels)!
 }
 
+/** Trim transparent sky and lower trunk space using the offline canopy envelope. */
+function canopyShape(data: { dimensions: number[]; outline: number[] }) {
+  const width = data.dimensions[0] * 11 / data.dimensions[1]
+  const rows = (data.outline.length - 1) / 2
+  const geometry = new THREE.PlaneGeometry(width, 11, 1, rows).translate(0, 5.5, 0)
+  const { position, uv } = geometry.attributes
+  for (let i = 0; i < position.count; i++) {
+    const row = Math.floor(i / 2) * 2
+    // Both ends of each larger band enclose its full source envelope.
+    // This halves vertex work while retaining every opaque canopy pixel.
+    const extent = Math.max(...data.outline.slice(Math.max(0, row - 1), row + 2))
+    position.setX(i, position.getX(i) * extent)
+    uv.setX(i, 0.5 + (uv.getX(i) - 0.5) * extent)
+  }
+  return geometry
+}
+
 export class Forest {
   readonly group = new THREE.Group()
   private crowns: THREE.MeshBasicMaterial[] = []
@@ -122,11 +142,20 @@ export class Forest {
   constructor(private points: RoutePoint[], private field: TerrainField, private map: Landscape, wind: Wind, private frameRange = 72) {
     this.nearRange = { value: frameRange }
     for (const kind of kinds) {
-      const geo = shape(kind)
+      const natural = !!this.canopy(kind)
+      const geo = natural ? canopyShape(kind === 'spruce' ? firDimensions : broadleafDimensions) : shape(kind)
       const tree = kind === 'broadleaf' || kind === 'spruce' || kind === 'larch'
       const mat = tree || kind === 'scrub'
         ? new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, alphaTest: 0.32 })
         : new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: kind === 'stone' })
+      if (natural) {
+        mat.alphaTest = 0.2
+        // The views already include canopy shade. Compensate for the legacy
+        // per-instance canopy darkening when matching these baked images.
+        const exposure = kind === 'spruce' ? 3.5 : 2
+        mat.color.setScalar(exposure)
+        mat.userData.canopyExposure = exposure
+      }
       if (mat instanceof THREE.MeshBasicMaterial) this.crowns.push(mat)
       const mesh = new THREE.InstancedMesh(geo, mat, tree ? 10000 : 2500)
       mesh.name = kind
@@ -154,12 +183,13 @@ export class Forest {
         // planes. Both use the same matrices; a screen-space dither swaps them
         // over a 20 m band so no tree changes shape at a single distance.
         const wood = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
-        const detail = new THREE.InstancedMesh(treeFrame(kind), wood, 512)
+        const detail = new THREE.InstancedMesh(treeFrame(kind, undefined, natural), wood, 512)
         detail.name = kind + '-frame'
         detail.receiveShadow = true
         // Lit sprays: brighter albedo to match the painted crowns' baked light.
         const foliage = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.42, color: new THREE.Color().setScalar(NEAR_ALBEDO[kind]) })
-        const near = new THREE.InstancedMesh(crownCards(kind), foliage, 512)
+        if (natural && kind === 'spruce') foliage.alphaTest = 0.28
+        const near = new THREE.InstancedMesh(crownCards(kind, natural), foliage, 512)
         near.name = kind + '-near'
         for (const [part, material] of [[detail, wood], [near, foliage]] as const) {
           part.setColorAt(0, new THREE.Color())
@@ -210,6 +240,7 @@ export class Forest {
             .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\nif (vNear > 0.0 && dissolve() < vNear) discard;')
         }
       }
+      if (natural) canopyImpostor(mesh)
       this.meshes.set(kind, mesh)
       this.group.add(mesh)
     }
@@ -245,14 +276,23 @@ export class Forest {
       }
       if (kind === 'stone' || kind === 'log') continue
       const mat = mesh.material as THREE.MeshBasicMaterial
-      mat.map ??= crown(kind)
+      const canopy = this.canopy(kind)
+      if (canopy) {
+        mat.map ??= new THREE.Texture(canopy)
+        mat.map.colorSpace = THREE.SRGBColorSpace
+        mat.map.needsUpdate = true
+      } else mat.map ??= crown(kind)
       const near = this.near.get(kind)!.material as THREE.MeshLambertMaterial
-      near.map ??= nearAtlas(kind)
+      near.map ??= nearAtlas(kind, canopy, kind === 'spruce' ? this.map.firTwig : undefined)
     }
   }
 
+  private canopy(kind: Kind) {
+    return kind === 'spruce' ? this.map.firViews : kind === 'broadleaf' ? this.map.broadleafViews : undefined
+  }
+
   setLight(intensity: number) {
-    for (const mat of this.crowns) mat.color.setScalar(intensity)
+    for (const mat of this.crowns) mat.color.setScalar(intensity * (mat.userData.canopyExposure ?? 1))
   }
 
   setBuildings(blocked: typeof this.blocked, planted: Planted[] = []) {

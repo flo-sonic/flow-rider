@@ -171,7 +171,10 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
     // Shared vertex buffers and normals. Separate indices and bounds let Three
     // skip entire ridges behind the camera without duplicating edge samples.
     const group = new THREE.Group()
-    const size = 48
+    // Keep batches about 4.3 km wide as the offline source grid gets denser.
+    // This preserves the former draw-call footprint for 60 m ridge packages.
+    const step = landscape.east[49] - landscape.east[48]
+    const size = Math.max(24, Math.min(96, Math.round(4320 / step)))
     const point = new THREE.Vector3()
     for (let r = 0; r < rows - 1; r += size) for (let c = 0; c < cols - 1; c += size) {
       const endR = Math.min(rows - 1, r + size), endC = Math.min(cols - 1, c + size)

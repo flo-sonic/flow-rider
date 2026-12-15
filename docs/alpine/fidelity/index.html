@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switchback · Stelvio · Rider and landscape detail</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5ee;color:#153832;font:16px/1.5 system-ui}
+main{width:min(1200px,93%);margin:3vw auto}
+header,footer,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{border-top:2px solid;padding:14px 0}
+a{color:inherit;text-underline-offset:4px}
+small,header,footer,.tag{font:600 12px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.07em}
+h1,h2{font:normal clamp(40px,6.6vw,82px)/1.1 Georgia;letter-spacing:-.05em;margin:28px 0 12px}
+h2{font-size:clamp(32px,4vw,48px)}
+p{max-width:76ch;margin:12px 0 24px}
+nav{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:12px}
+button{color:inherit;background:transparent;text-align:left;border:none;border-top:3px solid #becac1;cursor:pointer;padding:12px 0;font:inherit}
+button[aria-pressed=true]{color:#a5391e;border-color:currentColor;font-weight:650}
+small{display:block;color:#a5391e}
+#scene{position:relative;overflow:hidden;background:#d9e3df;aspect-ratio:2880/1694;touch-action:pan-y;cursor:ew-resize}
+img,video{display:block;width:100%}
+#old{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+.tag{position:absolute;top:3%;left:2%;background:#10231ee8;color:white;padding:5px 9px}
+.tag+span{left:auto;right:2%}
+#bar{position:absolute;left:var(--cut);top:0;bottom:0;background:white;width:2px;box-shadow:0 0 3px #222}
+#bar:after{content:'↔';position:absolute;top:50%;left:1px;transform:translate(-50%,-50%);background:white;border-radius:50%;height:38px;width:38px;text-align:center;line-height:36px;font-size:23px}
+input{width:100%;margin:16px 0 12px;accent-color:#ad4025}
+section{margin:48px 0}
+@media(max-width:680px){nav{grid-template-columns:repeat(2,1fr)}header,footer,small,.tag{font-size:10px}.row{font-size:14px}}
+</style>
+<main>
+<header><span>Switchback / SS38</span><span>Prato allo Stelvio → Passo dello Stelvio</span></header>
+<h1>Stelvio · Rider and landscape detail</h1>
+<p>Compare the previous implementation with this pass at the same route stations and camera settings. The rider view uses a fixed pose. The source concept is an artistic reference.</p><p><a href="../concept.jpg">Open the original concept</a> · <a href="README.md">Changes, measurements and limitations</a></p>
+<nav aria-label="Route station"></nav>
+<div id="scene" style="--cut:40%">
+  <img id="new" src="batched/8100-view.jpg" alt="Updated forest">
+  <img id="old" src="before/8100-view.jpg" alt="Forest before">
+  <span id="label" class="tag">Before</span><span class="tag">After</span><div id="bar"></div>
+</div>
+<input aria-label="Percentage of reference visible" type="range" min="0" max="100" step="0.1" value="40">
+<div class="row"><a id="left">Open reference ↗</a><a id="right">Open updated view ↗</a></div>
+<p id="note"></p>
+<section><small>Six seconds · offline capture at 30 FPS</small><h2>Ride through the forest</h2><p>Captured from the simulator. Playback rate does not represent live performance.</p><video controls muted loop playsinline poster="batched/8100-view.jpg" preload="none" src="motion/ride.mp4"></video>
+</section>
+<footer><a href="README.md">Measurements &amp; method</a><a href="../board.html">Reference photographs</a></footer>
+</main>
+<script>
+const stations=[
+ ['8100-view','Forest · 8.10 km','Compare the nearby grass and the distant ridgeline.'],
+ ['16200-view','Treeline · 16.20 km','Compare the ridge definition and geological surface detail.'],
+ ['22200-view','Upper pass · 22.20 km','Look at the exposed slope on the left and the light on the rider.'],
+ ['180-view','Prato · 0.18 km','This control view retains the existing village and route layout.'],
+ ['rider','Rider close-up','Compare helmet, pockets, kit response and bike detail. Both views use a controlled pedal phase.']
+]
+const $=s=>document.querySelector(s)
+const scene=$('#scene'), slider=$('input')
+function move(){scene.style.setProperty('--cut',slider.value+'%')}
+slider.oninput=move
+function drag(e){
+  const box=scene.getBoundingClientRect()
+  slider.value=(e.clientX-box.left)/box.width*100
+  move()
+}
+scene.onpointerdown=e=>{scene.setPointerCapture(e.pointerId);drag(e)}
+scene.onpointermove=e=>{if(scene.hasPointerCapture(e.pointerId))drag(e)}
+for(const [file,title,note] of stations){
+  const button=document.createElement('button')
+  button.textContent=title
+  button.onclick=()=>{
+    for(const b of $('nav').children)b.setAttribute('aria-pressed',String(b===button))
+    $('#old').src=$('#left').href=file==='rider'?'rider-base-matched/8100.jpg':'before/'+file+'.jpg'
+    $('#new').src=$('#right').href=file==='rider'?'rider-matched/8100.jpg':'batched/'+file+'.jpg'
+    $('#old').alt=title+' before'
+    $('#new').alt=title+' after'
+    $('#note').textContent=note
+  }
+  $('nav').append(button)
+}
+$('nav').children[0].click()
+</script>
+</html>

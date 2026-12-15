@@ -15,7 +15,9 @@ folder = geo['ARGS'].output_dir
 route = geo['ARGS'].route
 style = geo['STYLE']
 profile = json.loads((folder / f'{route}.json').read_text())
-size = 2048
+size = geo['CONFIG']['routes'][route].get('reliefSize', 2048)
+if size not in (2048, 3072):
+    raise ValueError('Unsupported relief texture size')
 axis = lambda key: np.linspace(profile[key][48], profile[key][-49], size)
 x, z = axis('east'), axis('south')
 lat = profile['lat'] - z / geo['DEG']

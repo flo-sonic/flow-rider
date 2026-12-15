@@ -3,7 +3,9 @@ import profiles from './profiles.json'
 import type { Region } from '../buildings'
 
 export type EnvironmentStyle = typeof profiles.styles.alpine
-export type RouteEnvironment = Omit<typeof profiles.routes.stelvio, 'hairpinLabel'> & {
+export type RouteEnvironment = Omit<typeof profiles.routes.stelvio, 'hairpinLabel' | 'ridgeStepM' | 'reliefSize'> & {
+  ridgeStepM?: number
+  reliefSize?: number
   hairpinLabel: string | null
   preview?: boolean
   /** Carriageway width (m) where no interval applies; 7 m when absent. */

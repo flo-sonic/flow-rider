@@ -1,0 +1,6 @@
+0 natural 40.64 ms GPU p50 17.96 ms 32 queries building triangles 428166
+0 painted 40.69 ms GPU p50 17.31 ms 32 queries building triangles 428166
+1 natural 40.18 ms GPU p50 15.48 ms 32 queries building triangles 428166
+1 painted 39.58 ms GPU p50 14.91 ms 33 queries building triangles 428166
+natural      40.64 40.18 → 40.41 ms 24.7 FPS
+painted      40.69 39.58 → 40.13 ms 24.9 FPS

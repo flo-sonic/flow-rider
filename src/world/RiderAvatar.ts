@@ -1,3 +1,4 @@
+import { anatomicalHead, batchRigid, cyclingShoe, knitNormal } from './riderAppearance'
 import * as THREE from 'three'
 
 // Rider on a road bike. The bike is built from primitives; the body (torso, arms, legs) is
@@ -157,11 +158,13 @@ interface TubeSpec {
   color: (s: number, cx: number, cz: number) => THREE.Color
   /** Distances where the colour changes: extra rings there keep the edge crisp. */
   breaks?: number[]
+  fabric?: (s: number) => number
+  zone?: number
 }
 
 /** A closed, smoothly skinned tube along a chain of bones (bones are returned unparented). */
 function skinnedTube(spec: TubeSpec, material: THREE.Material): { mesh: THREE.SkinnedMesh; bones: THREE.Bone[] } {
-  const segs = 18
+  const segs = 24
   const { lengths, profile, color, breaks = [] } = spec
   const end = profile[profile.length - 1][0]
   const ringSet = new Set<number>(profile.map((p) => p[0]))
@@ -175,6 +178,7 @@ function skinnedTube(spec: TubeSpec, material: THREE.Material): { mesh: THREE.Sk
 
   const pos: number[] = []
   const col: number[] = []
+  const uv: number[] = [], fabric: number[] = [], zone: number[] = []
   const skinIndex: number[] = []
   const skinWeight: number[] = []
   for (const s of rings) {
@@ -189,11 +193,17 @@ function skinnedTube(spec: TubeSpec, material: THREE.Material): { mesh: THREE.Sk
     let j = 0
     for (let i = 1; i < joints.length; i++) if (Math.abs(s - joints[i]) < Math.abs(s - joints[j])) j = i
     const t = joints.length ? smoothstep(joints[j] - BLEND, joints[j] + BLEND, s) : 0
-    for (let q = 0; q < segs; q++) {
+    for (let q = 0; q <= segs; q++) {
       const th = (q / segs) * Math.PI * 2
       const cx = Math.cos(th)
       const cz = Math.sin(th)
-      pos.push(cx * rx, s, cz * rz)
+      // Broad cloth folds and shaped muscle sections stay in the skinning mesh.
+      const cloth = spec.fabric?.(s) ?? 1
+      const fold = cloth * 0.0032 * Math.sin(s * 83 + cx * 3) * Math.sin(s * 29 + cz * 4)
+      pos.push(cx * (rx + fold), s, cz * (rz + fold))
+      uv.push(q / segs, s * 8)
+      fabric.push(cloth)
+      zone.push(spec.zone ?? 0)
       const c = color(s, cx, cz)
       col.push(c.r, c.g, c.b)
       skinIndex.push(j, Math.min(j + 1, lengths.length - 1), 0, 0)
@@ -203,18 +213,27 @@ function skinnedTube(spec: TubeSpec, material: THREE.Material): { mesh: THREE.Sk
   const index: number[] = []
   for (let r = 0; r < rings.length - 1; r++)
     for (let q = 0; q < segs; q++) {
-      const a = r * segs + q
-      const b = r * segs + ((q + 1) % segs)
-      index.push(a, a + segs, b, b, a + segs, b + segs)
+      const a = r * (segs + 1) + q
+      const b = a + 1
+      index.push(a, a + segs + 1, b, b, a + segs + 1, b + segs + 1)
     }
 
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geo.setAttribute('garmentZone', new THREE.Float32BufferAttribute(zone, 1))
+  geo.setAttribute('fabric', new THREE.Float32BufferAttribute(fabric, 1))
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4))
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4))
   geo.setIndex(index)
   geo.computeVertexNormals()
+  const normals = geo.getAttribute('normal'), seam = new THREE.Vector3()
+  for (let r = 0; r < rings.length; r++) {
+    const a = r * (segs + 1), b = a + segs
+    seam.fromBufferAttribute(normals, a).add(tmp.fromBufferAttribute(normals, b)).normalize()
+    normals.setXYZ(a, seam.x, seam.y, seam.z); normals.setXYZ(b, seam.x, seam.y, seam.z)
+  }
 
   const bones = lengths.map(() => new THREE.Bone())
   const inverses = starts.map((s) => new THREE.Matrix4().makeTranslation(0, -s, 0))
@@ -228,12 +247,12 @@ function skinnedTube(spec: TubeSpec, material: THREE.Material): { mesh: THREE.Sk
 // Sits on the forehead in front (edge well above the eyes) and lower at the back.
 const HELMET_POS = new THREE.Vector3(0, 0.035, 0.02)
 const HELMET_TILT = new THREE.Euler(-0.35, 0, 0)
-const HELMET_R = new THREE.Vector3(0.092, 0.1, 0.125) // shell half-extents
+const HELMET_R = new THREE.Vector3(0.095, 0.083, 0.128) // shell half-extents
 const HELMET_EDGE = 0.58 * Math.PI // polar angle of the shell's lower edge
 
 /** Helmet surface in unit-sphere terms, with a short aero tail stretched out at the back. */
 function helmetUnit(u: THREE.Vector3): THREE.Vector3 {
-  if (u.z < 0) u.z *= 1 + 0.14 * -u.z
+  if (u.z < 0) u.z *= 1 + 0.06 * -u.z
   return u
 }
 
@@ -277,6 +296,8 @@ function buildHelmet(mat: Record<string, THREE.Material>): THREE.Group {
   const ventGeo = new THREE.SphereGeometry(1, 16, 8)
   const vents: [number, number, number, number][] = [ // ux, uz, half-width, half-length
     [-0.1, 0.8, 0.007, 0.03], [0.1, 0.8, 0.007, 0.03], [-0.38, 0.7, 0.007, 0.026], [0.38, 0.7, 0.007, 0.026],
+    [-0.44, 0.18, 0.009, 0.047], [0.44, 0.18, 0.009, 0.047],
+    [-0.16, -0.22, 0.008, 0.042], [0.16, -0.22, 0.008, 0.042],
     [-0.28, -0.8, 0.008, 0.018], [0.28, -0.8, 0.008, 0.018], [0, -0.88, 0.012, 0.012],
   ]
   for (const [ux, uz, w, l] of vents) {
@@ -300,6 +321,7 @@ function buildHelmet(mat: Record<string, THREE.Material>): THREE.Group {
     }
   }
   const group = new THREE.Group()
+  group.name = 'rider-helmet'
   group.add(helmet, straps)
   return group
 }
@@ -371,7 +393,7 @@ const c = (hex: number) => new THREE.Color(hex)
 // with dark leg grippers, tall white socks. Deliberately no logos or wordmarks.
 const KIT = {
   jersey: c(0xa7bfcf), pocket: c(0x98b1c2), panel: c(0x4a4e54), collar: c(0x2c2f34),
-  bibs: c(0x3e4247), gripper: c(0x1f2124), skin: c(0xc98f6b), glove: c(0x2c2f34),
+  bibs: c(0x26323e), gripper: c(0x1f2124), skin: c(0xc98f6b), glove: c(0x2c2f34),
   sock: c(0xf1f1ee), sockBand: c(0x4a4e54),
 }
 
@@ -423,6 +445,7 @@ export class RiderAvatar {
   private glance: Glance | null = null
   private nextGlanceS = rand(...GLANCE_EVERY_S)
   private skeletons: THREE.Skeleton[] = []
+  private environmentMaterials = new Set<THREE.MeshStandardMaterial>()
   private bottle!: THREE.Mesh
   private cagePos = new THREE.Vector3()
   private cageQuat = new THREE.Quaternion()
@@ -445,12 +468,31 @@ export class RiderAvatar {
       bottle: new THREE.MeshStandardMaterial({ color: 0xe9eef2, roughness: 0.4 }),
       body: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }),
       skin: new THREE.MeshStandardMaterial({ color: KIT.skin, roughness: 0.65 }),
-      shoe: new THREE.MeshStandardMaterial({ color: 0xf1f1f1, roughness: 0.5 }),
-      helmet: new THREE.MeshStandardMaterial({ color: 0xb4b8bd, roughness: 0.3, metalness: 0.35 }), // silver-smoke shell
+      shoe: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }),
+      helmet: new THREE.MeshStandardMaterial({ color: 0xe7e9e7, roughness: 0.42, metalness: 0.02 }), // silver-smoke shell
       helmetRidge: new THREE.MeshStandardMaterial({ color: 0x8a8f95, roughness: 0.35, metalness: 0.35 }),
       helmetDark: new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.7 }), // vents, EPS rim, straps
       lens: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.1, clearcoat: 1, side: THREE.DoubleSide }),
       eyewearFrame: new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.3 }),
+    }
+
+    mat.body.normalMap = knitNormal()
+    mat.body.normalScale.set(0.35, 0.35)
+    mat.body.onBeforeCompile = shader => {
+      shader.vertexShader = 'attribute float fabric; attribute float garmentZone; varying float vFabric; varying vec3 vTailor;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFabric = fabric; vTailor = vec3(uv, garmentZone);')
+      shader.fragmentShader = 'varying float vFabric; varying vec3 vTailor;\n' + shader.fragmentShader
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.57, 0.88, vFabric);')
+        .replace('#include <color_fragment>', `
+          #include <color_fragment>
+          if (vTailor.z < 0.5) {
+            float s = vTailor.y / 8.0, x = cos(vTailor.x * 6.2831853), back = step(sin(vTailor.x * 6.2831853), -0.6);
+            float pocket = smoothstep(${waist + 0.02}, ${waist + 0.027}, s) * (1.0 - smoothstep(${waist + 0.116}, ${waist + 0.123}, s));
+            float seam = 1.0 - smoothstep(0.015, 0.038, abs(abs(x) - 0.36));
+            float lip = 1.0 - smoothstep(0.001, 0.0035, abs(s - ${waist + 0.116}));
+            diffuseColor.rgb *= 1.0 - back * pocket * max(seam * 0.22, lip * 0.32);
+          }
+        `)
+        .replace('#include <normal_fragment_maps>', 'vec3 untexturedNormal = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(untexturedNormal, normal, vFabric));')
     }
 
     this.buildBike(mat)
@@ -470,22 +512,38 @@ export class RiderAvatar {
     const torso = skinnedTube({
       lengths: [lowerBack, L - lowerBack + 0.2 * L],
       profile: torsoProfile,
-      breaks: [waist, hem, collar],
+      breaks: [waist, hem, waist + 0.025, waist + 0.115, waist + 0.121, collar],
+      fabric: () => 1,
       // Bone +z points to the chest, so the back (what the camera sees) is -z.
       color: (s, cx, cz) => s < waist ? KIT.bibs
         : s < hem || s > collar ? KIT.collar
         : Math.abs(cx) > 0.96 ? KIT.panel
-        : cz < -0.55 && s < waist + 0.11 ? KIT.pocket
+        : cz < -0.55 && s < waist + 0.12 && s > waist + 0.025
+          ? (s > waist + 0.113 || Math.abs(Math.abs(cx) - 0.35) < 0.065 ? KIT.panel : KIT.pocket)
         : KIT.jersey,
     }, mat.body)
+    const back = torso.mesh.geometry.getAttribute('position')
+    for (let i = 0; i < back.count; i++) {
+      const y = back.getY(i), z = back.getZ(i)
+      if (z < -0.04 && y > waist + 0.025 && y < waist + 0.12) {
+        const bulge = Math.sin(Math.PI * (y - waist - 0.025) / 0.095)
+        back.setZ(i, z - 0.007 * bulge)
+      }
+    }
+    torso.mesh.geometry.computeVertexNormals()
+    const torsoNormals = torso.mesh.geometry.getAttribute('normal'), seamNormal = new THREE.Vector3(), otherNormal = new THREE.Vector3()
+    for (let i = 0; i < back.count; i += 25) {
+      seamNormal.fromBufferAttribute(torsoNormals, i).add(otherNormal.fromBufferAttribute(torsoNormals, i + 24)).normalize()
+      torsoNormals.setXYZ(i, seamNormal.x, seamNormal.y, seamNormal.z)
+      torsoNormals.setXYZ(i + 24, seamNormal.x, seamNormal.y, seamNormal.z)
+    }
     this.torsoBones = torso.bones
     this.addSkinned(torso)
 
     // Neck and head (helmet, glasses) ride along with the shoulders.
     this.neck = new THREE.Mesh(lathe([[0.058, 0], [0.05, 0.6], [0.055, 1]]), mat.skin)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), mat.skin)
-    head.scale.set(0.078, 0.1, 0.095)
-    head.position.set(0, 0.01, 0.03)
+    const head = new THREE.Mesh(anatomicalHead(), mat.skin)
+    head.name = 'rider-head'
     this.head.add(head, buildHelmet(mat), buildEyewear(mat))
     this.body.add(this.neck, this.head)
 
@@ -500,6 +558,8 @@ export class RiderAvatar {
         profile: [[-0.05, 0, 0], [-0.04, 0.038, 0.042], [-0.015, 0.054, 0.056], [0.06, 0.055, 0.053], [0.2, 0.047, 0.046], [UPPER_ARM, 0.039, 0.037],
           [0.36, 0.042, 0.04], [wrist, 0.026, 0.021], [wrist + 0.04, 0.034, 0.02], [wrist + 0.08, 0.028, 0.017], [wrist + 0.1, 0, 0]],
         breaks: [cuff, sleeveEnd, wrist],
+        zone: 1,
+        fabric: s => s < sleeveEnd || s >= wrist ? 1 : 0,
         color: (s) => (s < cuff ? KIT.jersey : s < sleeveEnd ? KIT.panel : s < wrist ? KIT.skin : KIT.glove),
       }, mat.body)
       this.arms.push({ side, bones: arm.bones, from: 'hoods', to: 'hoods', t: 1 })
@@ -518,16 +578,24 @@ export class RiderAvatar {
         profile: [[-0.065, 0, 0], [-0.05, 0.06, 0.065], [-0.015, 0.084, 0.087], [0.06, 0.088, 0.09], [0.2, 0.084, 0.087], [0.36, 0.066, 0.068], [THIGH, 0.05, 0.054],
           [0.53, 0.054, 0.058], [0.62, 0.056, 0.062], [0.74, 0.044, 0.046], [0.86, 0.033, 0.034], [0.91, 0.032, 0.033], [0.93, 0, 0]],
         breaks: [gripper, bibsEnd, sockStart, ...sockBand],
+        zone: 2,
+        fabric: s => s < bibsEnd || s >= sockStart ? 1 : 0,
         color: (s) => s < gripper ? KIT.bibs : s < bibsEnd ? KIT.gripper : s < sockStart ? KIT.skin
           : s > sockBand[0] && s < sockBand[1] ? KIT.sockBand : KIT.sock,
       }, mat.body)
       // Shoe: rounded, longer than wide; turned with the foot on the pedal every frame.
-      const shoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.17, 6, 12).rotateX(Math.PI / 2).scale(0.85, 0.75, 1), mat.shoe)
+      const shoe = new THREE.Mesh(cyclingShoe(), mat.shoe)
       const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.015, 0.06), mat.dark)
       this.legs.push({ side, bones: leg.bones, shoe, pedal })
       this.addSkinned(leg)
       this.bike.add(shoe, pedal) // clipped in: they rock with the bike
     }
+    const moving = new Set<THREE.Object3D>([this.bottle, ...this.legs.flatMap(l => [l.shoe, l.pedal])])
+    batchRigid(this.bike, moving)
+    batchRigid(this.crank)
+    const rigid: THREE.Object3D[] = []
+    this.head.traverse(o => { if (o instanceof THREE.Group) rigid.push(o) })
+    rigid.reverse().forEach(g => batchRigid(g))
     this.pose()
   }
 
@@ -676,6 +744,20 @@ export class RiderAvatar {
     derailleur.position.set(chainX, WHEEL_R - 0.05, -0.49)
     derailleur.rotation.x = -0.3
     this.bike.add(derailleur)
+  }
+
+  setEnvironment(texture: THREE.Texture, intensity = 0.65) {
+    this.group.traverse(o => {
+      if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return
+      this.environmentMaterials.add(o.material)
+      o.material.envMap = texture
+      o.material.envMapIntensity = intensity
+      o.material.needsUpdate = true
+    })
+  }
+
+  setEnvironmentIntensity(intensity: number) {
+    for (const material of this.environmentMaterials) material.envMapIntensity = intensity
   }
 
   /** Mounts an object on the bike (it leans and rocks with it), e.g. the lights. */
@@ -982,11 +1064,17 @@ export class RiderAvatar {
 
   dispose() {
     for (const s of this.skeletons) s.dispose()
-    this.group.traverse((o) => {
+    const materials = new Set<THREE.Material>(), geometries = new Set<THREE.BufferGeometry>()
+    this.group.traverse(o => {
       if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) {
-        o.geometry.dispose()
-        ;(o.material as THREE.Material).dispose()
+        geometries.add(o.geometry)
+        for (const m of [o.material].flat()) materials.add(m)
       }
     })
+    geometries.forEach(g => g.dispose())
+    for (const m of materials) {
+      if (m instanceof THREE.MeshStandardMaterial) m.normalMap?.dispose()
+      m.dispose()
+    }
   }
 }

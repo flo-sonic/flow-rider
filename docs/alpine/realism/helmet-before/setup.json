@@ -1,0 +1,18 @@
+{
+  "riderParts": 38,
+  "gpu": "ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)",
+  "size": [
+    2880,
+    1694
+  ],
+  "dpr": 2,
+  "samples": 0,
+  "shadowSize": 2048,
+  "liveLighting": false,
+  "routeId": "stelvio",
+  "worldMode": "current",
+  "stations": [
+    8100
+  ],
+  "date": "2026-12-15T07:00:00.200Z"
+}

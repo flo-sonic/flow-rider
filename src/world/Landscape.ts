@@ -1,3 +1,7 @@
+import twigUrl from './assets/fir-twig.png?url'
+import firUrl from './assets/fir-views.png?url'
+import broadleafUrl from './assets/broadleaf-views.png?url'
+import groundUrl from './assets/terrain-detail.png?url'
 import { environmentStyle, roadHalfWidth, routeEnvironment } from './environment/Environment'
 import { faceRelief } from './alpineMaterials'
 import * as THREE from 'three'
@@ -42,6 +46,26 @@ export async function loadLandscape(id: string | undefined, route: RoutePoint[])
     const mid = route[Math.floor(route.length / 2)]
     if (mid.lat !== file.lat || mid.lon !== file.lon) return
     const landscape = await Landscape.decode(file, id)
+    if (landscape.style.scannedSurface && typeof Image !== 'undefined') {
+      const image = new Image()
+      image.src = groundUrl
+      await image.decode()
+      landscape.surfaceMap = new THREE.Texture(image)
+      landscape.surfaceMap.wrapS = landscape.surfaceMap.wrapT = THREE.RepeatWrapping
+      landscape.surfaceMap.anisotropy = 8
+      landscape.surfaceMap.needsUpdate = true
+    }
+    if (landscape.style.naturalConifers && typeof Image !== 'undefined') {
+      const image = new Image(); image.src = firUrl; await image.decode()
+      landscape.firViews = image
+      const twig = new Image(); twig.src = twigUrl; await twig.decode(); landscape.firTwig = twig
+    }
+    if (landscape.style.naturalBroadleaf && typeof Image !== 'undefined') {
+      const image = new Image()
+      image.src = broadleafUrl
+      await image.decode()
+      landscape.broadleafViews = image
+    }
     const photo = relief[`../route/presets/landscape/${id}.jpg`]
     if (photo && typeof Image !== 'undefined') {
       try {
@@ -65,6 +89,10 @@ export class Landscape {
   readonly style
   readonly meadowColour
   readonly rockColour
+  firViews?: HTMLImageElement
+  firTwig?: HTMLImageElement
+  broadleafViews?: HTMLImageElement
+  surfaceMap?: THREE.Texture
   relief?: HTMLImageElement
   private detail?: THREE.DataTexture
   get faceMap() { return this.detail ??= faceRelief() }
@@ -82,6 +110,8 @@ export class Landscape {
   }
 
   disposeRelief() {
+    this.surfaceMap?.dispose()
+    this.surfaceMap = undefined
     this.detail?.dispose()
     this.detail = undefined
     this.colourMap?.dispose()

@@ -116,8 +116,13 @@ def main():
     payload = dem.tobytes() + cover(lat, lon, lon_scale)
     # Non-uniform ridge mesh. Concentrate samples in the Ortler group and
     # retain the full extent of the original skyline in the distance.
+    ridge_step = CONFIG['routes'][ARGS.route].get('ridgeStepM', 90)
+    if ridge_step not in (60, 90):
+        raise ValueError('Supported ridge spacing is 60 or 90 m')
+    quarter = ridge_step / 4
+    offset_m = math.floor(quarter)
     def ridge_axis(axis):
-        core = np.arange(axis[0] - 3400, axis[-1] + 3400, 90)
+        core = np.arange(axis[0] - 3400, axis[-1] + 3400, ridge_step)
         fringe = np.cumsum(np.linspace(155, 1100, 48)).astype(int)
         return np.concatenate([core[0] - fringe[::-1], core, core[-1] + fringe])
     east, south = ridge_axis(x), ridge_axis(z)
@@ -128,11 +133,11 @@ def main():
     # A curvature measure rejects large absolute heights on uniform slopes.
     x_core, z_core = east[48:-48], south[48:-48]
     offsets = np.zeros((*ridges.shape, 2), dtype='i1')
-    dense_x = np.arange(x_core[0], x_core[-1] + 1, 22.5)
-    dense_z = np.arange(z_core[0], z_core[-1] + 1, 22.5)
+    dense_x = np.arange(x_core[0], x_core[-1] + 1, quarter)
+    dense_z = np.arange(z_core[0], z_core[-1] + 1, quarter)
     # Round half metres towards each anchor to match byte offsets exactly.
-    dense_x[1::4], dense_x[3::4] = x_core[:-1] + 22, x_core[1:] - 22
-    dense_z[1::4], dense_z[3::4] = z_core[:-1] + 22, z_core[1:] - 22
+    dense_x[1::4], dense_x[3::4] = x_core[:-1] + offset_m, x_core[1:] - offset_m
+    dense_z[1::4], dense_z[3::4] = z_core[:-1] + offset_m, z_core[1:] - offset_m
     dense = elevation(ORIGIN['lat'] - dense_z / DEG, ORIGIN['lon'] + dense_x / lon_scale)
     ridges[48:-48, 48:-48] = dense[::4, ::4]
     curvature = np.abs(4*dense - sum(np.roll(dense, k, axis=a) for k in (-2, 2) for a in (0, 1)))
@@ -143,7 +148,7 @@ def main():
             better = curvature[area] > best
             best[better] = curvature[area][better]
             ridges[49:-49, 49:-49][better] = dense[area][better]
-            offsets[49:-49, 49:-49][better] = (22*dx, 22*dz)
+            offsets[49:-49, 49:-49][better] = (offset_m*dx, offset_m*dz)
     payload += ridges.tobytes() + offsets.tobytes()
     record = dict(coverCodes=STYLE.get('coverCodes', [10, 50, 60]), version=2, routeId=ARGS.route, routeHash=route_hash(POINTS), generatorVersion=2,
                   reliefBounds=[float(x_core[0]), float(z_core[0]), float(x_core[-1]), float(z_core[-1])],

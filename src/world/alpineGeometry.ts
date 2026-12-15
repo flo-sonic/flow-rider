@@ -61,7 +61,7 @@ export type Species = 'spruce' | 'larch' | 'broadleaf'
 /** Actual wood inside the painted crown. Keep the same 11 m reference height,
  * rotation, gust phase and branch envelope in both representations. */
 export function treeFrame(species: Species,
-  branch?: (root: THREE.Vector3, tip: THREE.Vector3, t: number, light: number) => void) {
+  branch?: (root: THREE.Vector3, tip: THREE.Vector3, t: number, light: number) => void, natural = false) {
   const broad = species === 'broadleaf', sparse = species === 'larch'
   const random = rng(broad ? 91 : sparse ? 73 : 13)
   const pos: number[] = [], colors: number[] = []
@@ -81,7 +81,7 @@ export function treeFrame(species: Species,
   const count = broad ? 24 : sparse ? 30 : 46
   for (let i = 0; i < count; i++) {
     const t = (i + random()) / count
-    const h = (broad ? 3.2 : sparse ? 2.85 : 2.05) + t * (broad ? 5.3 : 7.5)
+    const h = (broad ? 3.2 : sparse ? 2.85 : natural ? 3.05 : 2.05) + t * (broad ? 5.3 : natural ? 7.25 : 7.5)
     const angle = 2.4 * i + random() * 0.45
     const reach = (broad ? 3.05 * Math.sin(0.53 + t * 2.22) : 2.24 * (1 - 0.86 * t)) * (0.65 + random() * 0.35)
     const fall = broad ? 1.65 : -0.45 * reach + random() * 0.53
@@ -111,7 +111,7 @@ export function treeFrame(species: Species,
  * each lying along its bough and tilted up, around two lit core panels.
  * A third panel or a standing card per spray cost 2–4 ms per frame at 8 km. Normals point away from the crown's core
  * for soft volume shading; the vertex colour carries the inner shade. */
-export function crownCards(species: Species) {
+export function crownCards(species: Species, natural = false) {
   const broad = species === 'broadleaf', sparse = species === 'larch'
   const random = rng(broad ? 17 : sparse ? 29 : 37)
   const pos: number[] = [], normal: number[] = [], uv: number[] = [], colors: number[] = []
@@ -160,7 +160,7 @@ export function crownCards(species: Species) {
       const lying = flat.clone().lerp(up, tilt).normalize()
       card(centre, dir, lying, length, width, light * (1.02 + 0.1 * t))
     }
-  })
+  }, natural)
   // Core: two lit panels with the painted crown (left half of the atlas),
   // slightly inside the far planes' outline, so the crown stays dense.
   for (let k = 0; k < 2; k++) {
