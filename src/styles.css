@@ -392,10 +392,10 @@ code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg
 
 /* Ride: banner, on-screen controls, device warnings */
 .ride-screen.hide-cursor { cursor: none; }
-.ride-banner { position: absolute; top: 96px; left: 0; right: 0; margin: 0 auto; width: fit-content; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--space-3) var(--space-6); background: rgba(14, 14, 16, 0.8); backdrop-filter: blur(12px); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); pointer-events: none; animation: enter var(--duration-slow) var(--ease-out); }
+.ride-banner { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--space-3) var(--space-6); background: rgba(14, 14, 16, 0.8); backdrop-filter: blur(12px); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); pointer-events: none; animation: enter var(--duration-slow) var(--ease-out); }
 .ride-banner strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: var(--weight-semibold); color: var(--fg-1); }
 .ride-banner span { font-size: var(--text-sm); color: var(--fg-2); }
-.finish-card { position: absolute; top: 96px; left: 0; right: 0; margin: 0 auto; width: fit-content; min-width: 340px; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: calc(var(--space-4) + 14px) var(--space-8) var(--space-4); overflow: hidden; background: rgba(14, 14, 16, 0.85); backdrop-filter: blur(12px); border: 1px solid var(--border-accent); border-radius: var(--radius-lg); box-shadow: 0 0 40px rgba(255, 106, 46, 0.35); pointer-events: none; animation: finish-in 0.6s var(--ease-out), finish-out 0.6s ease-in 11.4s forwards; }
+.finish-card { position: relative; min-width: 340px; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: calc(var(--space-4) + 14px) var(--space-8) var(--space-4); overflow: hidden; background: rgba(14, 14, 16, 0.85); backdrop-filter: blur(12px); border: 1px solid var(--border-accent); border-radius: var(--radius-lg); box-shadow: 0 0 40px rgba(255, 106, 46, 0.35); pointer-events: none; animation: finish-in 0.6s var(--ease-out), finish-out 0.6s ease-in 11.4s forwards; }
 .finish-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 14px; background: repeating-conic-gradient(#141416 0 25%, #f4f4f0 0 50%) 0 0 / 14px 14px; }
 .finish-card strong { font-family: var(--font-display); font-size: var(--text-5xl); font-weight: var(--weight-bold); line-height: var(--leading-none); letter-spacing: var(--tracking-tighter); color: var(--fg-1); }
 .finish-time { font-family: var(--font-display); font-size: var(--text-3xl); font-weight: var(--weight-semibold); color: var(--accent-400); font-variant-numeric: tabular-nums; }
@@ -448,13 +448,62 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .training-fit p { margin: 0; font-size: var(--text-xs); color: var(--fg-2); }
 .field small { font-size: var(--text-xs); }
 
-/* Ride HUD: training panel */
-.hud-workout { position: absolute; top: 124px; left: 50%; transform: translateX(-50%); width: 460px; background: rgba(14, 14, 16, 0.8); backdrop-filter: blur(12px); border: 1px solid var(--border-default); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+/* Ride HUD: the middle column (training or pacing panel, then banners and the finish card), in flow so nothing overlaps */
+.hud-center { position: absolute; top: 104px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
+
+/* Ride HUD: training panel. --zc is the current step's power-zone colour. */
+.hud-workout {
+  --zc: var(--accent-500);
+  position: relative; width: 540px; overflow: hidden; display: flex; flex-direction: column; gap: var(--space-3);
+  padding: calc(var(--space-4) + 4px) var(--space-5) var(--space-4);
+  background: linear-gradient(180deg, rgba(22, 22, 27, 0.9), rgba(10, 10, 12, 0.84));
+  backdrop-filter: blur(16px) saturate(1.2);
+  border: 1px solid color-mix(in srgb, var(--zc) 28%, rgba(255, 255, 255, 0.06));
+  border-radius: 16px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45), 0 0 36px color-mix(in srgb, var(--zc) 14%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: border-color 0.6s var(--ease-default), box-shadow 0.6s var(--ease-default);
+}
 .hud-workout.ending { border-color: var(--warning-400); animation: pulse-border 1s infinite; }
-.hud-workout.done { align-items: center; text-align: center; }
+.hud-workout.done { align-items: center; text-align: center; gap: var(--space-2); }
 .hud-workout.done strong { font-family: var(--font-display); font-size: var(--text-2xl); color: var(--fg-success); }
-.wk-head, .wk-foot { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
-.wk-time { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: var(--weight-semibold); }
+/* How far into the step: a zone-coloured bar along the top edge */
+.wk-progress { position: absolute; top: 0; left: 0; right: 0; height: 4px; background: rgba(255, 255, 255, 0.06); }
+.wk-progress span { display: block; height: 100%; background: var(--zc); box-shadow: 0 0 12px var(--zc); transition: width 1s linear; }
+.wk-head { display: flex; align-items: center; gap: var(--space-2); }
+.wk-step { margin-right: auto; font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); color: var(--fg-1); }
+.wk-zone { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-2xs); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-widest); text-transform: uppercase; color: var(--zc); padding: 3px 9px 3px 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--zc) 14%, transparent); }
+.wk-zone::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--zc); }
+/* The three numbers to ride by: target, the rider's power, time left in the step */
+.wk-main { display: grid; grid-template-columns: 1fr 1fr auto; }
+.wk-stat { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; }
+.wk-stat + .wk-stat { padding-left: var(--space-5); border-left: 1px solid rgba(255, 255, 255, 0.07); }
+.wk-stat.right { align-items: flex-end; }
+.wk-val { font-family: var(--font-display); font-size: 52px; font-weight: var(--weight-bold); line-height: 0.95; letter-spacing: var(--tracking-tighter); color: var(--fg-1); font-variant-numeric: tabular-nums; }
+.wk-val small { margin-left: 4px; font-family: var(--font-body); font-size: var(--text-md); font-weight: var(--weight-medium); letter-spacing: 0; color: var(--fg-2); }
+.wk-target-w { color: var(--zc); }
+.wk-you.ok { color: var(--fg-success); }
+.wk-you.low { color: var(--fg-warning); }
+.wk-you.high { color: var(--fg-error); }
+.wk-time { font-size: 40px; font-weight: var(--weight-semibold); }
+/* Power against the target: the band is ±5 % (on target), the bar spans ±25 % */
+.wk-gauge { display: flex; align-items: center; gap: var(--space-3); }
+.wk-gauge-track { position: relative; flex: 1; height: 8px; border-radius: var(--radius-full); background: linear-gradient(90deg, rgba(251, 191, 36, 0.35), rgba(255, 255, 255, 0.08) 35%, rgba(255, 255, 255, 0.08) 65%, rgba(248, 113, 113, 0.35)); }
+.wk-gauge-band { position: absolute; top: -3px; bottom: -3px; left: 40%; width: 20%; border-radius: var(--radius-sm); background: rgba(52, 211, 153, 0.22); box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.55); }
+.wk-gauge-marker { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--fg-success); border: 3px solid #0e0e10; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25), 0 0 14px currentColor; color: var(--fg-success); transition: left 0.5s var(--ease-default); }
+.wk-gauge-marker.low { background: var(--fg-warning); color: var(--fg-warning); }
+.wk-gauge-marker.high { background: var(--fg-error); color: var(--fg-error); }
+.wk-gauge-text { min-width: 7.5em; text-align: right; font-family: var(--font-mono); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--fg-success); }
+.wk-gauge-text.low { color: var(--fg-warning); }
+.wk-gauge-text.high { color: var(--fg-error); }
+.wk-chart-wrap { border-radius: var(--radius-md); overflow: hidden; background: rgba(255, 255, 255, 0.03); }
+.wk-chart { display: block; width: 100%; height: 44px; }
+.wk-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.wk-next { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--fg-2); }
+.wk-next .hud-label { color: var(--fg-3); }
+.wk-dot { width: 8px; height: 8px; border-radius: 2px; }
+.wk-dot.z1 { background: var(--z1); } .wk-dot.z2 { background: var(--z2); } .wk-dot.z3 { background: var(--z3); } .wk-dot.z4 { background: var(--z4); }
+.wk-dot.z5 { background: var(--z5); } .wk-dot.z6 { background: var(--z6); } .wk-dot.z7 { background: var(--z7); }
+/* Pacing plan panel (shares the card) */
 .wk-target { display: flex; align-items: baseline; gap: var(--space-1\.5); }
 .wk-target b { font-family: var(--font-display); font-size: var(--text-4xl); font-weight: var(--weight-bold); line-height: 1; }
 .wk-target small { color: var(--fg-2); font-size: var(--text-sm); }
@@ -462,20 +511,18 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .wk-actual.ok { color: var(--fg-success); }
 .wk-actual.low { color: var(--fg-warning); }
 .wk-actual.high { color: var(--fg-error); }
-.wk-chart { display: block; width: 100%; height: 40px; }
-.wk-next { font-size: var(--text-xs); color: var(--fg-2); }
 @keyframes pulse-border { 50% { border-color: var(--border-default); } }
 .hud-sub { font-size: var(--text-xs); color: rgba(242, 242, 245, 0.7); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); }
 /* 5 s countdown into and out of each effort; `key` remounts it every second to replay the pop. */
-.wk-stack { position: absolute; top: 124px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
-.wk-stack > .hud-workout { position: static; transform: none; }
-.wk-countdown { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-3) var(--space-8); background: rgba(14, 14, 16, 0.7); backdrop-filter: blur(12px); border: 1px solid var(--warning-400); border-radius: var(--radius-lg); }
+.wk-stack { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
+.wk-countdown { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-3) var(--space-10); background: linear-gradient(180deg, rgba(22, 22, 27, 0.88), rgba(10, 10, 12, 0.8)); backdrop-filter: blur(16px); border: 1px solid var(--warning-400); border-radius: 16px; box-shadow: 0 0 36px rgba(251, 191, 36, 0.2); }
 .wk-countdown b { font-family: var(--font-display); font-size: 96px; font-weight: var(--weight-bold); line-height: 1; color: var(--warning-400); animation: countdown-pop 1s var(--ease-out); }
 @keyframes countdown-pop { from { transform: scale(1.4); opacity: 0.4; } 30% { transform: scale(1); opacity: 1; } }
 .wk-efforts { display: flex; flex-direction: column; gap: var(--space-2); border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); }
 .wk-last { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--text-sm); color: var(--fg-2); }
 .wk-last b { font-family: var(--font-mono); font-size: var(--text-lg); }
 .hud-workout.done .wk-efforts { align-self: stretch; }
+.hud-workout.done .effort-bars { justify-content: center; }
 /* Average power per effort (ride HUD) */
 .effort-bars { display: flex; align-items: stretch; gap: var(--space-1\.5); height: 140px; margin-bottom: var(--space-3); }
 .effort-bars.compact { height: 64px; margin-bottom: 0; }
@@ -496,7 +543,7 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .erg-toggle span { display: flex; flex-direction: column; gap: 2px; }
 .erg-toggle b { font-size: var(--text-sm); }
 .erg-toggle small { font-size: var(--text-xs); color: var(--fg-2); line-height: 1.45; }
-.wk-mode { margin-right: auto; font-size: var(--text-2xs); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-widest); padding: 1px 6px; border-radius: var(--radius-full); border: 1px solid var(--border-default); color: var(--fg-2); }
+.wk-mode { font-size: var(--text-2xs); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-widest); padding: 1px 6px; border-radius: var(--radius-full); border: 1px solid var(--border-default); color: var(--fg-2); }
 .wk-mode.erg { color: var(--fg-accent); border-color: rgba(255, 106, 46, 0.45); background: var(--bg-accent-subtle); }
 
 /* Training results: summary + history */

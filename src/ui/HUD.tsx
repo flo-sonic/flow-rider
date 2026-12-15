@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { PacerStore, pacerDistanceAt, pacerTimeAt, type Pacer } from '../ride/PacerStore'
 import { planPowerAt } from '../ride/pacing'
 import { RideStore } from '../ride/RideStore'
 import { bearingDeg, headwindMs } from '../physics/wind'
 import { WeatherStore } from '../weather/WeatherStore'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
-import { nextMilestone, routeMilestones } from '../ride/milestones'
 import { cumulativeGain, gainAt } from '../route/RouteBuilder'
 import { RouteStore } from '../route/RouteStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
@@ -30,33 +29,6 @@ import WorkoutChart from './WorkoutChart'
 function ElapsedTime() {
   const s = RideStore((st) => Math.floor(st.elapsedS))
   return <div className="hud-top-item"><span className="hud-label">Time</span><span className="hud-value">{fmtDuration(s)}</span></div>
-}
-
-/**
- * The next thing on the road to ride to ("Hairpin 14 · 350 m"), in place of the clock: a near
- * goal keeps the mind off the time. T shows the clock instead.
- */
-function NextMilestone() {
-  const points = RouteStore((s) => s.points)
-  const name = RouteStore((s) => s.name)
-  const meta = RouteStore((s) => s.meta)
-  const atM = RouteStore((s) => Math.floor(s.currentDistanceM / 10) * 10)
-  const units = SettingsStore((s) => s.units)
-  const milestones = useMemo(() => routeMilestones(points, name, meta), [points, name, meta])
-  const next = points.length ? nextMilestone(milestones, atM, points[points.length - 1].distanceFromStartM) : null
-  if (!next) return <ElapsedTime />
-  const km = fmtDistance(next.toGoM, units)
-  return (
-    <div className="hud-top-item">
-      <span className="hud-label">Next · {next.milestone.title}</span>
-      <span className="hud-value">
-        {km < 1
-          ? <>{Math.max(10, Math.round((units === 'metric' ? next.toGoM : next.toGoM * 1.09361) / 10) * 10)} <small>{units === 'metric' ? 'm' : 'yd'}</small></>
-          : <>{km.toFixed(1)} <small>{distanceUnit(units)}</small></>}
-      </span>
-      {next.milestone.detail && <span className="hud-sub">{next.milestone.detail}</span>}
-    </div>
-  )
 }
 
 function RouteProgress() {
@@ -414,6 +386,8 @@ function WorkoutPanel() {
   const target = watts(pos.target * intensity, ftpW)
   const ratio = target ? power3s / target : 1
   const fit = ratio < 0.95 ? 'low' : ratio > 1.05 ? 'high' : 'ok'
+  const zone = powerZone(pos.target)
+  const stepDone = 1 - pos.remainingS / pos.step.durationS
   // A 5 s countdown into and out of every effort.
   const intoWork = pos.next?.kind === 'work'
   const countdown = pos.remainingS <= COUNTDOWN_S && (pos.step.kind === 'work' || intoWork) ? Math.ceil(pos.remainingS) : null
@@ -422,29 +396,47 @@ function WorkoutPanel() {
   let lastWork = pos.index - 1
   while (lastWork >= 0 && workout.steps[lastWork].kind !== 'work') lastWork--
   const showResults = pos.step.kind !== 'work' && lastWork >= 0 && elapsed - stepStartS(workout, lastWork + 1) < RESULTS_S
+  const nextZone = pos.next && powerZone(Math.max(pos.next.from, pos.next.to))
   return (
     // Stacked so the countdown sits below the panel, however tall the panel is.
     <div className="wk-stack">
-      <div className={`hud-workout ${pos.remainingS <= 5 ? 'ending' : ''}`}>
+      {/* The step's power zone colours the panel: its progress bar, zone tag and target. */}
+      <div className={`hud-workout ${pos.remainingS <= 5 ? 'ending' : ''}`} style={{ '--zc': `var(--z${zone})` } as CSSProperties}>
+        <div className="wk-progress" role="progressbar" aria-label="Step progress" aria-valuenow={Math.round(stepDone * 100)}>
+          <span style={{ width: `${stepDone * 100}%` }} />
+        </div>
         <div className="wk-head">
-          <span className="hud-label">{pos.step.label}</span>
+          <span className="wk-step">{pos.step.label}</span>
+          <span className="wk-zone">Z{zone} {POWER_ZONE_NAMES[zone - 1]}</span>
+          {intensity !== 1 && <span className="wk-intensity" title="All targets are scaled by this (− / + to change)">{Math.round(intensity * 100)} %</span>}
           <span className={`wk-mode ${erg ? 'erg' : ''}`} title={erg ? 'The trainer holds the target power' : 'Riding the road gradient'}>
             {erg ? 'ERG' : 'Road'}
           </span>
-          {intensity !== 1 && <span className="wk-intensity" title="All targets are scaled by this (− / + to change)">{Math.round(intensity * 100)} %</span>}
-          <span className="wk-time">{fmtDuration(Math.ceil(pos.remainingS))}</span>
         </div>
         {workout.test && pos.step.kind !== 'cooldown' && <span className="wk-next">Hold the target as long as you can. When you can't, press End test (N).</span>}
-        <div className="wk-target">
-          <b className={`zone-text z${powerZone(pos.target)}`}>{target}</b><small>W target</small>
-          <span className={`wk-actual ${fit}`}>{power3s} W</span>
+        <div className="wk-main">
+          <div className="wk-stat">
+            <span className="hud-label">Target</span>
+            <b className="wk-val wk-target-w">{target}<small>W</small></b>
+          </div>
+          <div className="wk-stat">
+            <span className="hud-label">You · 3 s</span>
+            <b className={`wk-val wk-you ${fit}`}>{power3s}<small>W</small></b>
+          </div>
+          <div className="wk-stat right">
+            <span className="hud-label">Step left</span>
+            <b className="wk-val wk-time">{fmtDuration(Math.ceil(pos.remainingS))}</b>
+          </div>
         </div>
-        <WorkoutChart workout={workout} width={420} height={40} atS={elapsed} className="wk-chart" />
+        <PowerGauge ratio={ratio} fit={fit} diffW={power3s - target} />
+        <div className="wk-chart-wrap">
+          <WorkoutChart workout={workout} width={500} height={44} atS={elapsed} className="wk-chart" />
+        </div>
         <div className="wk-foot">
           <span className="wk-next">
             {pos.next
-              ? `Next: ${pos.next.label} · ${fmtDuration(pos.next.durationS)} @ ${watts(pos.next.from * intensity, ftpW)}${pos.next.to !== pos.next.from ? ` → ${watts(pos.next.to * intensity, ftpW)}` : ''} W`
-              : 'Last step'}
+              ? <><span className="hud-label">Next</span> <i className={`wk-dot z${nextZone}`} /> {pos.next.label} · {fmtDuration(pos.next.durationS)} @ {watts(pos.next.from * intensity, ftpW)}{pos.next.to !== pos.next.from ? ` → ${watts(pos.next.to * intensity, ftpW)}` : ''} W</>
+              : <span className="hud-label">Last step</span>}
           </span>
           <span className="wk-next">{fmtDuration(Math.max(0, totalDurationS(workout) - elapsed))} left</span>
         </div>
@@ -456,6 +448,24 @@ function WorkoutPanel() {
           <b>{countdown}</b>
         </div>
       )}
+    </div>
+  )
+}
+
+const GAUGE_SPAN = 0.25 // the gauge runs from 25 % under the target to 25 % over
+
+/** How close the 3 s power is to the target: a marker on a bar, the ±5 % band around the target in the middle. */
+function PowerGauge({ ratio, fit, diffW }: { ratio: number; fit: 'low' | 'ok' | 'high'; diffW: number }) {
+  const at = Math.min(1, Math.max(0, (ratio - 1 + GAUGE_SPAN) / (2 * GAUGE_SPAN)))
+  return (
+    <div className="wk-gauge">
+      <div className="wk-gauge-track">
+        <span className="wk-gauge-band" />
+        <span className={`wk-gauge-marker ${fit}`} style={{ left: `${at * 100}%` }} />
+      </div>
+      <span className={`wk-gauge-text ${fit}`}>
+        {fit === 'ok' ? 'On target' : fit === 'low' ? `${-diffW} W under` : `${diffW} W over`}
+      </span>
     </div>
   )
 }
@@ -493,17 +503,24 @@ function IntervalResults({ workout, current }: { workout: Workout; current: Step
   )
 }
 
-export default function HUD() {
+/**
+ * The HUD. `children` (the ride's banners and finish card) go in the middle column below the
+ * training or pacing panel, so they never cover it.
+ */
+export default function HUD({ children }: { children?: ReactNode }) {
   const showClock = SettingsStore((s) => s.showClock)
   return (
     <div className="hud">
       <div className="hud-top">
-        {showClock ? <ElapsedTime /> : <NextMilestone />}
+        {showClock ? <ElapsedTime /> : <span />}
         <RouteProgress />
         <ElevationGain />
       </div>
-      <WorkoutPanel />
-      <PacerPanel />
+      <div className="hud-center">
+        <WorkoutPanel />
+        <PacerPanel />
+        {children}
+      </div>
       <div className="hud-side">
         <GhostPanel />
         <SegmentPanel />
