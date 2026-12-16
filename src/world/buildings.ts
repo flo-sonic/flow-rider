@@ -2,6 +2,9 @@
 // decoding, the shape of each footprint, what it is (house, barn, church...), how tall, which
 // roof, in which regional style. Pure (no three.js), so it can be tested.
 import { type RoutePoint, routeProjection } from '../route/RouteBuilder'
+import { bridge } from '../bridge'
+import { hashString, queryOverpass } from '../route/OSMFetcher'
+import { bakeBuildings, buildingQueries, type OverpassBuilding } from './osmBuildings'
 import { rng } from './noise'
 
 /** [tag, levels, height (dm), roof shape, lat0, lon0, dlat1, dlon1, ...] in micro-degrees. */
@@ -262,8 +265,55 @@ function edgeDistance(ring: XZ[], x: number, z: number): number {
 
 const baked = import.meta.glob<BuildingFile>('../route/presets/buildings/*.json', { import: 'default' })
 
-/** The baked buildings of a preset route; null for other routes. */
-export async function loadBuildings(routeId?: string): Promise<BuildingFile | null> {
+/** How long a ride waits for an imported route's buildings before it starts without them. */
+const WAIT_MS = 45_000
+const asking = new Map<string, Promise<BuildingFile | null>>()
+
+/**
+ * The buildings along a route: baked with the presets; for an imported route (given its
+ * points), from the app's cache, else from OpenStreetMap and then cached. Null when there are
+ * none to be had in `waitMs` (offline, or Overpass busy on a first ride): the ride goes on
+ * without them, and if they still come they are kept for the next ride (never added mid-ride).
+ */
+export async function loadBuildings(routeId?: string, points?: { lat: number; lon: number }[], waitMs = WAIT_MS): Promise<BuildingFile | null> {
   const file = routeId ? baked[`../route/presets/buildings/${routeId}.json`] : undefined
-  return file ? file() : null
+  if (file) return file()
+  if (!routeId || !points || points.length < 2) return null
+  const queries = buildingQueries(points)
+  const key = `buildings_v1_${hashString(queries.join('\n'))}`
+  try {
+    const cached = await bridge?.cacheRead(key)
+    if (cached) return JSON.parse(cached) as BuildingFile
+  } catch {
+    // unreadable cache entry: ask again
+  }
+  let job = asking.get(key)
+  if (!job) {
+    job = askOverpass(points, queries, key).finally(() => asking.delete(key))
+    asking.set(key, job)
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), waitMs) })
+  return Promise.race([job, late]).finally(() => clearTimeout(timer))
+}
+
+async function askOverpass(points: { lat: number; lon: number }[], queries: string[], key: string) {
+  const check = (json: unknown) => {
+    if (!Array.isArray((json as { elements?: unknown }).elements)) throw new Error('Overpass answered without elements')
+  }
+  try {
+    const elements: OverpassBuilding[] = []
+    for (const query of queries) {
+      // The servers are often busy: a second round after a pause.
+      const text = await queryOverpass(query, check, 100_000)
+        .catch(() => new Promise((r) => setTimeout(r, 5000)).then(() => queryOverpass(query, check, 100_000)))
+      elements.push(...(JSON.parse(text) as { elements: OverpassBuilding[] }).elements)
+    }
+    const found = bakeBuildings(points, elements)
+    await bridge?.cacheWrite(key, JSON.stringify(found)).catch(() => {})
+    return found
+  } catch (e) {
+    console.warn('Buildings unavailable for this route:', e)
+    return null
+  }
 }

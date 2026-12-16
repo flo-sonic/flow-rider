@@ -61,7 +61,7 @@ export async function renderFlyover(input: FlyoverInput, onProgress: (done: numb
   try {
     encoder.configure({ codec, width: VIDEO_WIDTH, height: VIDEO_HEIGHT, bitrate: BITRATE, framerate: FPS, avc: { format: 'avc' } })
     world.setRoute(route.points, { name: route.name, ...route.meta }, SettingsStore.getState().legacyWorlds.includes(route.meta.id ?? '') ? undefined : await loadLandscape(route.meta.id, route.points))
-    const buildings = await loadBuildings(route.meta.id)
+    const buildings = await loadBuildings(route.meta.id, route.points)
     if (buildings) world.setBuildings(buildings)
     const grid = await loadSkyline(route.points, route.meta.id)
     if (grid) world.setSkyline(grid, route.points)

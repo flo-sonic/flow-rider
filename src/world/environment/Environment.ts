@@ -1,6 +1,6 @@
 import previews from './previews.json'
 import profiles from './profiles.json'
-import type { Region } from '../buildings'
+import { regionAt, type Region } from '../buildings'
 
 export type EnvironmentStyle = typeof profiles.styles.alpine
 export type RouteEnvironment = Omit<typeof profiles.routes.stelvio, 'hairpinLabel' | 'ridgeStepM' | 'reliefSize'> & {
@@ -12,6 +12,8 @@ export type RouteEnvironment = Omit<typeof profiles.routes.stelvio, 'hairpinLabe
   roadWidthM?: number
   /** [fromM, toM, widthM] along the route, e.g. narrow cobbled climbs. */
   roadWidths?: number[][]
+  /** The building tradition, where not the style's (imported routes). */
+  architecture?: Region
 }
 export function routeEnvironment(id?: string): RouteEnvironment | undefined {
   return id ? (profiles.routes as Record<string, RouteEnvironment>)[id] : undefined
@@ -42,11 +44,17 @@ export function importedStyle(points: { lat: number; lon: number; elevationM: nu
   return top >= 1200 ? 'alpine' : 'lowlands'
 }
 
+// Styles drawn for one region build in its tradition; the broader ones leave it to regionAt.
+const REGIONAL_ARCHITECTURE: Record<string, Region> = { english: 'english', 'french-alps': 'french-alpine', pyrenean: 'alpine' }
+
 /** The full mapped world for an imported route, in its region's style. */
 export function importedEnvironment(points: { lat: number; lon: number; elevationM: number }[]): RouteEnvironment {
+  const style = importedStyle(points)
+  const mid = points[Math.floor(points.length / 2)]
   return {
-    style: importedStyle(points), enabled: true, hairpinLabel: null,
+    style, enabled: true, hairpinLabel: null,
     features: { terrain: true, vegetation: true, buildings: true, road: true, atmosphere: true },
+    architecture: REGIONAL_ARCHITECTURE[style] ?? regionAt(mid.lat, mid.lon),
   }
 }
 export function architecture(style: EnvironmentStyle): Region {

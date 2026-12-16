@@ -1,7 +1,7 @@
 import { bridge } from '../bridge'
 import type { Waypoint } from './RouteBuilder'
 
-const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
+const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter']
 
 interface OverpassWay { type: 'way'; geometry?: { lat: number; lon: number }[] }
 interface OverpassRelation { type: 'relation'; members: { type: string; role?: string; geometry?: { lat: number; lon: number }[] }[] }
@@ -20,21 +20,32 @@ export async function fetchRoute(overpassQuery: string): Promise<Waypoint[]> {
   const cached = await bridge?.cacheRead(cacheKey)
   if (cached) return parseOverpass(JSON.parse(cached))
 
+  let waypoints: Waypoint[] = []
+  const text = await queryOverpass(overpassQuery, (json) => { waypoints = parseOverpass(json as { elements: OverpassElement[] }) })
+    .catch((e) => { throw new Error(`Could not load the route from Overpass: ${(e as Error)?.message ?? e}`) })
+  await bridge?.cacheWrite(cacheKey, text)
+  return waypoints
+}
+
+/**
+ * Runs a query, trying the mirror if the main server fails; the response text. `check` sees the
+ * parsed answer and throws to try the next server (mirrors answer some errors as HTML).
+ */
+export async function queryOverpass(query: string, check: (json: unknown) => void = () => {}, timeoutMs?: number): Promise<string> {
   let lastError: unknown
   for (const [i, url] of ENDPOINTS.entries()) {
     if (i > 0) await sleep(1000) // be polite between requests
     try {
-      const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: overpassQuery }) })
+      const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined })
       if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`)
       const text = await res.text()
-      const waypoints = parseOverpass(JSON.parse(text))
-      await bridge?.cacheWrite(cacheKey, text)
-      return waypoints
+      check(JSON.parse(text))
+      return text
     } catch (e) {
       lastError = e
     }
   }
-  throw new Error(`Could not load the route from Overpass: ${(lastError as Error)?.message ?? lastError}`)
+  throw lastError instanceof Error ? lastError : new Error(String(lastError))
 }
 
 /**
@@ -74,7 +85,7 @@ export function parseOverpass(json: { elements: OverpassElement[] }): Waypoint[]
   return out
 }
 
-function hashString(s: string): string {
+export function hashString(s: string): string {
   let h = 2166136261
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
   return (h >>> 0).toString(16)
