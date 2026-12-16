@@ -1,5 +1,6 @@
 import { batchRigid, cyclingShoe, knitNormal } from './riderAppearance'
 import { HAIR_COLOR, HEAD_CENTRE, hairNormal, headSurface, onHead, riderHead } from './riderHead'
+import { WRIST_BEND, riderHand } from './riderHand'
 import * as THREE from 'three'
 
 // Rider on a road bike. The bike is built from primitives; the body (torso, arms, legs) is
@@ -624,7 +625,7 @@ export class RiderAvatar {
     this.head.add(head, buildHelmet(mat), buildEyewear(mat))
     this.body.add(this.neck, this.head)
 
-    // Arms: long aero sleeve with a contrast cuff, bare forearm and hand on the hoods.
+    // Arms: long aero sleeve with a contrast cuff and bare forearm, ending inside the hand.
     const sleeveEnd = 0.225
     const cuff = sleeveEnd - 0.025
     const wrist = UPPER_ARM + FOREARM - 0.045
@@ -633,7 +634,7 @@ export class RiderAvatar {
         lengths: [UPPER_ARM, FOREARM + 0.05],
         // Starts inside the torso: the top of the sleeve is a rounded shoulder, not a cap at the joint.
         profile: [[-0.05, 0, 0], [-0.04, 0.038, 0.042], [-0.015, 0.054, 0.056], [0.06, 0.055, 0.053], [0.2, 0.047, 0.046], [UPPER_ARM, 0.039, 0.037],
-          [0.36, 0.042, 0.04], [wrist, 0.026, 0.021], [wrist + 0.04, 0.034, 0.02], [wrist + 0.08, 0.028, 0.017], [wrist + 0.1, 0, 0]],
+          [0.36, 0.042, 0.04], [wrist, 0.026, 0.021], [wrist + 0.02, 0.023, 0.018], [wrist + 0.03, 0, 0]],
         breaks: [cuff, sleeveEnd],
         zone: 1,
         segs: 32,
@@ -650,6 +651,13 @@ export class RiderAvatar {
       }, mat.body)
       this.arms.push({ side, bones: arm.bones, from: 'hoods', to: 'hoods', t: 1 })
       this.addSkinned(arm)
+      // Hand on the forearm bone (+z out of the palm), from the wrist; the wrist is bent back so the
+      // palm lies on top of the hood and the fingers curl down round its front.
+      const hand = new THREE.Mesh(riderHand(side, KIT.skin), mat.head)
+      hand.name = 'rider-hand'
+      hand.position.set(0, wrist - UPPER_ARM, 0)
+      hand.rotation.x = -WRIST_BEND
+      arm.bones[1].add(hand)
     }
 
     // Legs: bibs to just above the knee with a gripper band, bare skin, white socks.
@@ -816,6 +824,9 @@ export class RiderAvatar {
       const hood = new THREE.Mesh(new THREE.CapsuleGeometry(0.017, 0.055, 4, 8).rotateX(Math.PI / 2), mat.dark)
       hood.position.set(x, 0.972, 0.58)
       this.bike.add(hood)
+      // Brake lever blade hanging from the front of the hood, under the rider's fingers.
+      const lever = new THREE.CatmullRomCurve3([v(x, 0.968, 0.612), v(x, 0.94, 0.628), v(x + 0.005 * side, 0.9, 0.632), v(x + 0.012 * side, 0.862, 0.618)])
+      this.bike.add(new THREE.Mesh(new THREE.TubeGeometry(lever, 12, 0.0055, 6), mat.dark))
     }
 
     // Crankset: two chainrings with a power-meter spider, dark crank arms.
