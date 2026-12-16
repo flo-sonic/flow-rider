@@ -1,4 +1,6 @@
-import { anatomicalHead, batchRigid, cyclingShoe, knitNormal } from './riderAppearance'
+import { batchRigid, cyclingShoe, knitNormal } from './riderAppearance'
+import { HAIR_COLOR, HEAD_CENTRE, hairNormal, headSurface, onHead, riderHead } from './riderHead'
+import { type HandShape, WRIST_BEND, grasp, riderHand } from './riderHand'
 import * as THREE from 'three'
 
 // Rider on a road bike. The bike is built from primitives; the body (torso, arms, legs) is
@@ -23,7 +25,6 @@ const HOOD_X = 0.185 // narrow, modern bar width at the hoods
 // Foot on the pedal, in a frame that turns with the foot (toe down = +angle about x): the ball
 // of the foot over the axle, the ankle above and behind it.
 const ANKLE_OFFSET = new THREE.Vector3(0, 0.085, -0.075)
-const SHOE_OFFSET = new THREE.Vector3(0, 0.035, -0.01)
 const LEG_REACH = THIGH + SHIN - 0.015 // hip to ankle with the knee all but straight
 // Out of the saddle: hips up and forward over the bottom bracket, shoulders over the bars.
 const STAND_HIP = new THREE.Vector3(0, 0.13, 0.19)
@@ -46,6 +47,10 @@ const GRIPS = {
   drops: { x: HOOD_X + 0.02, y: 0.858, z: 0.57, shoulder: new THREE.Vector3(0, -0.08, 0.03) },
 }
 type Grip = keyof typeof GRIPS
+// Centre line of the drop bar under the drops grip; it runs straight forward there.
+const DROP_BAR = { x: HOOD_X + 0.02, y: 0.845, z: 0.565 }
+const HAND_REACH = 0.045 // from the wrist to the end of the forearm bone (the grip spot)
+const WRIST_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -WRIST_BEND) // open hand on the hood
 const GRIP_MOVE_S = 0.4 // one hand to the new position
 const GRIP_HOLD_S = 6 // stays in a position at least this long
 const TUCK_SHOULDER = new THREE.Vector3(0, -0.05, 0.04) // lower still, freewheeling fast downhill
@@ -166,15 +171,16 @@ interface TubeSpec {
   zone?: number
   /** Radius multiplier at distance s in direction (cx, cz): muscle and anatomy the profile alone can't give. */
   shape?: (s: number, cx: number, cz: number) => number
+  /** Vertices around the tube (default 24). */
+  segs?: number
 }
 
 /** A closed, smoothly skinned tube along a chain of bones (bones are returned unparented). */
 function skinnedTube(spec: TubeSpec, material: THREE.Material): { mesh: THREE.SkinnedMesh; bones: THREE.Bone[] } {
-  const segs = 24
-  const { lengths, profile, color, breaks = [] } = spec
+  const { lengths, profile, color, breaks = [], segs = 24 } = spec
   const end = profile[profile.length - 1][0]
   const ringSet = new Set<number>(profile.map((p) => p[0]))
-  for (let s = profile[0][0]; s < end; s += 0.015) ringSet.add(s)
+  for (let s = profile[0][0]; s < end; s += segs > 24 ? 0.011 : 0.015) ringSet.add(s)
   for (const b of breaks) ringSet.add(b - 0.002).add(b + 0.002)
   const rings = [...ringSet].sort((a, b) => a - b)
 
@@ -187,14 +193,18 @@ function skinnedTube(spec: TubeSpec, material: THREE.Material): { mesh: THREE.Sk
   const uv: number[] = [], fabric: number[] = [], zone: number[] = []
   const skinIndex: number[] = []
   const skinWeight: number[] = []
-  for (const s of rings) {
+  const section = (s: number): [number, number] => {
     let k = 0
     while (k < profile.length - 2 && profile[k + 1][0] < s) k++
     const [s0, x0, z0] = profile[k]
     const [s1, x1, z1] = profile[k + 1]
     const f = s1 > s0 ? Math.min(1, Math.max(0, (s - s0) / (s1 - s0))) : 0
-    const rx = x0 + (x1 - x0) * f
-    const rz = z0 + (z1 - z0) * f
+    return [x0 + (x1 - x0) * f, z0 + (z1 - z0) * f]
+  }
+  // Distance of each vertex from the axis, to find hollows between muscles and in creases.
+  const radii: number[] = []
+  for (const s of rings) {
+    const [rx, rz] = section(s)
     // Blend between the two bones of the nearest joint.
     let j = 0
     for (let i = 1; i < joints.length; i++) if (Math.abs(s - joints[i]) < Math.abs(s - joints[j])) j = i
@@ -203,19 +213,32 @@ function skinnedTube(spec: TubeSpec, material: THREE.Material): { mesh: THREE.Sk
       const th = (q / segs) * Math.PI * 2
       const cx = Math.cos(th)
       const cz = Math.sin(th)
-      // Broad cloth folds and shaped muscle sections stay in the skinning mesh.
+      // Irregular cloth wrinkles (whole multiples of th, so they close around the tube) and shaped
+      // muscle sections stay in the skinning mesh.
       const cloth = spec.fabric?.(s) ?? 1
-      const fold = cloth * 0.0022 * Math.sin(s * 83 + cx * 3) * Math.sin(s * 29 + cz * 4)
+      const fold = cloth * 0.0017 * Math.sin(s * 47 + 3 * th + 0.8 * Math.sin(s * 13)) * Math.sin(s * 19 - 2 * th + 1.3)
       const m = spec.shape?.(s, cx, cz) ?? 1
       pos.push(cx * (rx * m + fold), s, cz * (rz * m + fold))
       uv.push(q / segs, s * 8)
       fabric.push(cloth)
       zone.push(spec.zone ?? 0)
-      const c = color(s, cx, cz)
+      radii.push(m * Math.hypot(cx * rx, cz * rz))
+      // Bare skin varies a little in tone.
+      const tone = cloth > 0.5 ? 1 : 1 + 0.045 * Math.sin(s * 37 + 3 * th) * Math.sin(s * 11 - 2 * th + 0.7)
+      const c = color(s, cx, cz).clone().multiplyScalar(tone)
       col.push(c.r, c.g, c.b)
       skinIndex.push(j, Math.min(j + 1, lengths.length - 1), 0, 0)
       skinWeight.push(1 - t, t, 0, 0)
     }
+  }
+  // Baked shading: darker in hollows (between muscles, behind the knee, in creases), a touch lighter
+  // over the bulges, against the radius two rings along and two segments around.
+  const at = (r: number, q: number) => radii[Math.max(0, Math.min(rings.length - 1, r)) * (segs + 1) + ((q + segs) % segs)]
+  for (let r = 0; r < rings.length; r++) for (let q = 0; q <= segs; q++) {
+    const i = r * (segs + 1) + q, own = radii[i]
+    const cavity = own > 0.008 ? ((at(r - 2, q) + at(r + 2, q) + at(r, q - 2) + at(r, q + 2)) / 4 - own) / own : 0
+    const shade = 1 - Math.min(0.35, Math.max(0, cavity * 6)) + Math.min(0.06, Math.max(0, -cavity * 2))
+    for (let k = 0; k < 3; k++) col[i * 3 + k] *= shade
   }
   const index: number[] = []
   for (let r = 0; r < rings.length - 1; r++)
@@ -315,18 +338,30 @@ function buildHelmet(mat: Record<string, THREE.Material>): THREE.Group {
     vent.scale.set(w, 0.003, l)
     helmet.add(vent)
   }
-  // Chin straps from in front of each ear to under the chin (in the head frame).
+  // Dark EPS liner: seen from below, the shell has thickness instead of being hollow.
+  helmet.add(new THREE.Mesh(shell.geometry, mat.helmetLiner))
+  // Chin straps (head frame): from the rim in front of and behind each ear, joining below it, then
+  // along the underside of the jaw to a buckle under the chin. They lie on the skin.
   const straps = new THREE.Group()
-  const chin = new THREE.Vector3(0, -0.085, 0.085)
+  const strap = (pts: THREE.Vector3[]) =>
+    straps.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.0022, 5), mat.helmetDark))
+  const along = (a: THREE.Vector3, b: THREE.Vector3, n: number) => {
+    const da = a.clone().sub(HEAD_CENTRE).normalize(), db = b.clone().sub(HEAD_CENTRE).normalize()
+    return Array.from({ length: n }, (_, k) => headSurface(da.clone().lerp(db, (k + 1) / n), 0.003))
+  }
+  const buckle = onHead(new THREE.Vector3(0, -0.1, 0.085), 0.003)
   for (const side of [-1, 1]) {
+    const junction = onHead(new THREE.Vector3(side * 0.062, -0.048, 0.02), 0.003)
     for (const back of [0.35, -0.2]) {
       const anchor = new THREE.Vector3(side * edgeR * Math.sqrt(1 - back * back), Math.cos(HELMET_EDGE), back)
         .multiply(HELMET_R).applyEuler(HELMET_TILT).add(HELMET_POS)
-      const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6).translate(0, 0.5, 0), mat.helmetDark)
-      placeTube(strap, anchor, chin.clone().setX(side * 0.012))
-      straps.add(strap)
+      strap([anchor, ...along(anchor, junction, 5)])
     }
+    strap([junction, ...along(junction, buckle.clone().setX(side * 0.004), 8)])
   }
+  const clip = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.006, 0.012), mat.helmetDark)
+  clip.position.copy(buckle)
+  straps.add(clip)
   const group = new THREE.Group()
   group.name = 'rider-helmet'
   group.add(helmet, straps)
@@ -370,7 +405,7 @@ function buildEyewear(mat: Record<string, THREE.Material>): THREE.Group {
   }
   lensGeo.setAttribute('color', new THREE.BufferAttribute(col, 3))
   glasses.add(new THREE.Mesh(lensGeo, mat.lens))
-  // Frame: thick top bar, thin bottom rim, along the lens edges.
+  // Frame: slim dark top bar, finer bottom rim, along the lens edges.
   const edge = (y: (a: number) => number, scale: number) => {
     const pts: THREE.Vector3[] = []
     for (let k = 0; k <= 24; k++) {
@@ -380,14 +415,14 @@ function buildEyewear(mat: Record<string, THREE.Material>): THREE.Group {
     return new THREE.CatmullRomCurve3(pts)
   }
   glasses.add(
-    new THREE.Mesh(new THREE.TubeGeometry(edge(() => H / 2, 1.01), 48, 0.005, 6), mat.eyewearFrame),
-    new THREE.Mesh(new THREE.TubeGeometry(edge((a) => H / 2 - height(a), 1.005), 48, 0.0025, 6), mat.eyewearFrame),
+    new THREE.Mesh(new THREE.TubeGeometry(edge(() => H / 2, 1.01), 48, 0.002, 6), mat.eyewearFrame),
+    new THREE.Mesh(new THREE.TubeGeometry(edge((a) => H / 2 - height(a), 1.005), 48, 0.0012, 6), mat.eyewearFrame),
   )
   // Arms from the lens ends back to the ears, below the helmet's rim.
   for (const side of [-1, 1]) {
     const a = (side * span) / 2
     const start = new THREE.Vector3(Math.sin(a) * R.x * 1.01, H / 2 - height(a) * 0.8, Math.cos(a) * R.z * 1.01)
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6).translate(0, 0.5, 0), mat.helmetDark)
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 1, 6).translate(0, 0.5, 0), mat.eyewearFrame)
     placeTube(arm, start, new THREE.Vector3(side * 0.08, -0.055, -0.045)) // under the helmet rim, over the ear
     arm.scale.x = arm.scale.z = 1.4
     glasses.add(arm)
@@ -396,11 +431,14 @@ function buildEyewear(mat: Record<string, THREE.Material>): THREE.Group {
 }
 
 const c = (hex: number) => new THREE.Color(hex)
+const FLUSH = c(0xb0644a) // warmer skin over the knees
+const SKIN_SHEEN = c(0x5a2a1c)
+const SKIN_SHEEN_LINEAR = SKIN_SHEEN.toArray().map(v => v.toFixed(4)).join(', ')
 // Minimal kit: plain sky-blue jersey (side panels, pocket trims, collar and cuffs only a shade
 // deeper), black bibs with leg grippers, white socks. Deliberately no logos or wordmarks.
 const KIT = {
   jersey: c(0x94b9d6), pocket: c(0x8aafcc), panel: c(0x86abc8), collar: c(0x7c9fbc),
-  bibs: c(0x1b1c1f), gripper: c(0x111214), skin: c(0xa97556), glove: c(0x2c2f34),
+  bibs: c(0x1b1c1f), gripper: c(0x111214), skin: c(0xa97556),
   sock: c(0xf1f1ee),
 }
 
@@ -412,7 +450,31 @@ interface Leg {
 }
 
 /** One hand on the bars: moving from one grip to another (t 0..1; 1 = settled). */
-interface Arm { side: number; bones: THREE.Bone[]; from: Grip; to: Grip; t: number }
+interface Arm {
+  side: number; bones: THREE.Bone[]; from: Grip; to: Grip; t: number
+  hands: Record<HandShape, THREE.Mesh>
+  /** Forearm direction last frame: the fist's wrist is placed from it. */
+  fore: THREE.Vector3
+}
+
+/** A fist round the drop bar or the bottle: how far into it (0..1), a point on the axis and the axis towards the index finger (body frame). */
+interface Fist { shape: Exclude<HandShape, 'hood'>; weight: number; at: THREE.Vector3; axis: THREE.Vector3 }
+
+/**
+ * Turn (hand frame to body frame) of a fist holding a cylinder along `axis`, rolled about it so the
+ * wrist lies towards the forearm coming in along `fore`. `handAxis` and `centre` are the fist's own.
+ */
+function fistTurn(handAxis: THREE.Vector3, centre: THREE.Vector3, axis: THREE.Vector3, fore: THREE.Vector3): THREE.Quaternion {
+  const off = centre.clone().negate()
+  off.addScaledVector(handAxis, -off.dot(handAxis)).normalize()
+  const back = fore.clone().negate()
+  back.addScaledVector(axis, -back.dot(axis))
+  if (back.lengthSq() < 1e-8) back.set(0, 1, 0).addScaledVector(axis, -axis.y)
+  back.normalize()
+  const hand = new THREE.Matrix4().makeBasis(handAxis, off, handAxis.clone().cross(off))
+  const body = new THREE.Matrix4().makeBasis(axis, back, axis.clone().cross(back))
+  return new THREE.Quaternion().setFromRotationMatrix(body.multiply(hand.transpose()))
+}
 
 interface Glance { yaw: number; pitch: number; leftS: number }
 
@@ -475,13 +537,15 @@ export class RiderAvatar {
       bottle: new THREE.MeshStandardMaterial({ color: 0xe9eef2, roughness: 0.4 }),
       // Lycra sheen (fabric only, see the shader below) shows the form of the dark bibs.
       body: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.72, sheen: 1, sheenRoughness: 0.5, sheenColor: 0x5c6670 }),
-      skin: new THREE.MeshStandardMaterial({ color: KIT.skin, roughness: 0.65 }),
+      // Head and neck skin: a warm sheen stands in for light scattered under the skin.
+      head: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, sheen: 1, sheenRoughness: 0.6, sheenColor: SKIN_SHEEN }),
       shoe: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }),
       helmet: new THREE.MeshStandardMaterial({ color: 0xeeefed, roughness: 0.38, metalness: 0.02 }), // white shell
       helmetRidge: new THREE.MeshStandardMaterial({ color: 0x8a8f95, roughness: 0.35, metalness: 0.35 }),
       helmetDark: new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.7 }), // vents, EPS rim, straps
+      helmetLiner: new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.9, side: THREE.BackSide }),
       lens: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.1, clearcoat: 1, side: THREE.DoubleSide }),
-      eyewearFrame: new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.3 }),
+      eyewearFrame: new THREE.MeshStandardMaterial({ color: 0x1c1e21, roughness: 0.35 }),
     }
 
     mat.body.normalMap = knitNormal()
@@ -490,7 +554,8 @@ export class RiderAvatar {
       shader.vertexShader = 'attribute float fabric; attribute float garmentZone; varying float vFabric; varying vec3 vTailor;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFabric = fabric; vTailor = vec3(uv, garmentZone);')
       shader.fragmentShader = 'varying float vFabric; varying vec3 vTailor;\n' + shader.fragmentShader
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.55, 0.78, vFabric);')
-        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.sheenColor *= vFabric;')
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+          material.sheenColor = mix(vec3(${SKIN_SHEEN_LINEAR}), material.sheenColor, vFabric);`)
         .replace('#include <color_fragment>', `
           #include <color_fragment>
           if (vTailor.z < 0.5) {
@@ -502,6 +567,17 @@ export class RiderAvatar {
           }
         `)
         .replace('#include <normal_fragment_maps>', 'vec3 untexturedNormal = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(untexturedNormal, normal, vFabric));')
+    }
+
+    // Head: hair strands (normal map) and a rougher, sheen-free surface where there is hair.
+    mat.head.normalMap = hairNormal()
+    mat.head.normalScale.set(0.9, 0.9)
+    mat.head.onBeforeCompile = shader => {
+      shader.vertexShader = 'attribute float hair; varying float vHair;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvHair = hair;')
+      shader.fragmentShader = 'varying float vHair;\n' + shader.fragmentShader
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.55, 0.8, vHair);')
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.sheenColor *= 1.0 - vHair;')
+        .replace('#include <normal_fragment_maps>', 'vec3 untexturedNormal = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(untexturedNormal, normal, vHair));')
     }
 
     this.buildBike(mat)
@@ -558,33 +634,69 @@ export class RiderAvatar {
     this.addSkinned(torso)
 
     // Neck and head (helmet, glasses) ride along with the shoulders.
-    this.neck = new THREE.Mesh(lathe([[0.058, 0], [0.05, 0.6], [0.055, 1]]), mat.skin)
-    const head = new THREE.Mesh(anatomicalHead(), mat.skin)
+    // Neck, in the head's material: the cropped hair continues down its upper back to the nape.
+    // It is placed along its axis without twist, so its local -z is the back of the neck.
+    const neckGeo = lathe([[0.058, 0], [0.057, 0.06], [0.056, 0.1], [0.0555, 0.13], [0.055, 0.16], [0.054, 0.2], [0.052, 0.35], [0.05, 0.5], [0.046, 0.72], [0.042, 1]], 24)
+    const np = neckGeo.getAttribute('position'), neckHair = new Float32Array(np.count), neckColor = new Float32Array(np.count * 3)
+    for (let i = 0; i < np.count; i++) {
+      const x = np.getX(i), z = np.getZ(i), r = Math.hypot(x, z) || 1
+      // Behind, the helmet covers all but the lowest fifth of it: the hairline sits in that band.
+      const h = smoothstep(0.05, 0.11, np.getY(i) + 0.012 * Math.sin(9 * Math.atan2(x, z))) * smoothstep(0.35, -0.35, z / r)
+      neckHair[i] = h
+      KIT.skin.clone().lerp(HAIR_COLOR, 0.92 * h).toArray(neckColor, i * 3)
+      // A slimmer throat: the front flattened to four fifths, the back left round.
+      np.setZ(i, z * (0.9 - 0.1 * z / r))
+    }
+    neckGeo.computeVertexNormals()
+    // The lathe's seam runs down the throat: share its normals so no line shows.
+    const neckNormals = neckGeo.getAttribute('normal'), rows = np.count / 25, throatSeam = new THREE.Vector3()
+    for (let j = 0; j < rows; j++) {
+      throatSeam.fromBufferAttribute(neckNormals, j).add(tmp.fromBufferAttribute(neckNormals, 24 * rows + j)).normalize()
+      neckNormals.setXYZ(j, throatSeam.x, throatSeam.y, throatSeam.z); neckNormals.setXYZ(24 * rows + j, throatSeam.x, throatSeam.y, throatSeam.z)
+    }
+    neckGeo.setAttribute('hair', new THREE.BufferAttribute(neckHair, 1))
+    neckGeo.setAttribute('color', new THREE.BufferAttribute(neckColor, 3))
+    this.neck = new THREE.Mesh(neckGeo, mat.head)
+    const head = new THREE.Mesh(riderHead(KIT.skin), mat.head)
     head.name = 'rider-head'
     this.head.add(head, buildHelmet(mat), buildEyewear(mat))
     this.body.add(this.neck, this.head)
 
-    // Arms: long aero sleeve with a contrast cuff, bare forearm, gloved hand on the hoods.
+    // Arms: long aero sleeve with a contrast cuff and bare forearm, ending inside the hand.
     const sleeveEnd = 0.225
     const cuff = sleeveEnd - 0.025
-    const wrist = UPPER_ARM + FOREARM - 0.045
+    const wrist = UPPER_ARM + FOREARM - HAND_REACH
     for (const side of [-1, 1]) {
       const arm = skinnedTube({
         lengths: [UPPER_ARM, FOREARM + 0.05],
         // Starts inside the torso: the top of the sleeve is a rounded shoulder, not a cap at the joint.
         profile: [[-0.05, 0, 0], [-0.04, 0.038, 0.042], [-0.015, 0.054, 0.056], [0.06, 0.055, 0.053], [0.2, 0.047, 0.046], [UPPER_ARM, 0.039, 0.037],
-          [0.36, 0.042, 0.04], [wrist, 0.026, 0.021], [wrist + 0.04, 0.034, 0.02], [wrist + 0.08, 0.028, 0.017], [wrist + 0.1, 0, 0]],
-        breaks: [cuff, sleeveEnd, wrist],
+          [0.36, 0.042, 0.04], [wrist, 0.026, 0.021], [wrist + 0.01, 0.022, 0.017], [wrist + 0.016, 0, 0]],
+        breaks: [cuff, sleeveEnd],
         zone: 1,
-        // Deltoid on the outside of the shoulder, biceps (+z) and triceps, the forearm full below the elbow.
-        shape: (s, cx, cz) => 1 + 0.1 * bump(s, 0.02, 0.05) * Math.max(0, cx * side)
-          + 0.07 * bump(s, 0.15, 0.06) * Math.max(0, cz) + 0.05 * bump(s, 0.12, 0.07) * Math.max(0, -cz)
-          + 0.1 * bump(s, 0.35, 0.045),
-        fabric: s => s < sleeveEnd || s >= wrist ? 1 : 0,
-        color: (s) => (s < cuff ? KIT.jersey : s < sleeveEnd ? KIT.collar : s < wrist ? KIT.skin : KIT.glove),
+        segs: 32,
+        // Bone +z is the biceps side. Deltoid, biceps, triceps, the point of the elbow, and the
+        // forearm full below the elbow, most on its outer side.
+        shape: (s, cx, cz) => {
+          const d = (lat: number, front: number, p = 1) => Math.max(0, cx * side * lat + cz * front) ** p
+          return 1 + 0.12 * bump(s, 0.03, 0.05) * d(1, 0) + 0.1 * bump(s, 0.16, 0.06) * d(0, 1, 1.5)
+            + 0.08 * bump(s, 0.13, 0.07) * d(0, -1) + 0.07 * bump(s, UPPER_ARM, 0.02) * d(0, -1, 3)
+            + 0.14 * bump(s, 0.35, 0.045) * d(0.7, 0.7, 0.8) + 0.08 * bump(s, 0.36, 0.05)
+        },
+        fabric: s => s < sleeveEnd ? 1 : 0,
+        color: (s) => (s < cuff ? KIT.jersey : s < sleeveEnd ? KIT.collar : KIT.skin),
       }, mat.body)
-      this.arms.push({ side, bones: arm.bones, from: 'hoods', to: 'hoods', t: 1 })
       this.addSkinned(arm)
+      // Hands, placed at the wrist every frame: open on the hoods and tops, a fist round the drop bar
+      // or the bottle. One shows at a time.
+      const hands = {} as Record<HandShape, THREE.Mesh>
+      for (const shape of ['hood', 'bar', 'bottle'] as const) {
+        hands[shape] = new THREE.Mesh(riderHand(side, KIT.skin, shape), mat.head)
+        hands[shape].name = 'rider-hand'
+        hands[shape].visible = shape === 'hood'
+        this.body.add(hands[shape])
+      }
+      this.arms.push({ side, bones: arm.bones, from: 'hoods', to: 'hoods', t: 1, hands, fore: new THREE.Vector3(0, -0.55, 0.835) })
     }
 
     // Legs: bibs to just above the knee with a gripper band, bare skin, white socks.
@@ -595,22 +707,35 @@ export class RiderAvatar {
       const leg = skinnedTube({
         lengths: [THIGH, SHIN + 0.03],
         // Starts inside the pelvis: the top of the thigh rounds into the seat of the bibs.
-        profile: [[-0.06, 0, 0], [-0.048, 0.05, 0.055], [-0.015, 0.07, 0.077], [0.06, 0.076, 0.083], [0.2, 0.071, 0.078], [0.36, 0.055, 0.06], [THIGH, 0.046, 0.051],
-          [0.53, 0.048, 0.052], [0.62, 0.049, 0.053], [0.74, 0.041, 0.043], [0.86, 0.031, 0.032], [0.91, 0.03, 0.031], [0.93, 0, 0]],
+        // It ends below the ankle, inside the shoe.
+        profile: [[-0.06, 0, 0], [-0.048, 0.05, 0.055], [-0.015, 0.068, 0.074], [0.06, 0.072, 0.078], [0.2, 0.066, 0.071], [0.34, 0.056, 0.058],
+          [0.42, 0.048, 0.05], [THIGH, 0.046, 0.05], [0.5, 0.046, 0.049], [0.6, 0.045, 0.048], [0.72, 0.036, 0.038], [0.82, 0.031, 0.032],
+          [0.9, 0.03, 0.031], [0.935, 0.03, 0.031], [0.955, 0, 0]],
         breaks: [gripper, bibsEnd, sockStart],
         zone: 2,
-        // Bone +z is the back of the leg. Quads on top of the thigh with the teardrop above the
-        // inside of the knee, kneecap, flat shin, and a calf fuller on its inner side.
+        segs: 32,
+        // Bone +z is the back of the leg, +x (times side) its outside.
         shape: (s, cx, cz) => {
-          const inside = Math.max(0, -cx * side), front = Math.max(0, -cz), back = Math.max(0, cz)
-          return 1 + 0.08 * bump(s, 0.16, 0.12) * front + 0.14 * bump(s, 0.36, 0.05) * Math.max(0, 0.7 * inside + 0.7 * front)
-            + 0.08 * bump(s, 0.455, 0.025) * front ** 3 - 0.07 * bump(s, 0.68, 0.1) * front ** 2
-            + 0.2 * bump(s, 0.59, 0.08) * back ** 1.5 * (1 + 0.35 * inside)
+          const d = (lat: number, back: number, p = 1) => Math.max(0, cx * side * lat + cz * back) ** p
+          return 1
+            // Thigh: vastus lateralis, rectus femoris, the teardrop above the inside of the knee,
+            // hamstrings, and the groove of the IT band between them on the outside.
+            + 0.1 * bump(s, 0.2, 0.1) * d(0.8, -0.6) + 0.07 * bump(s, 0.18, 0.12) * d(0, -1, 2)
+            + 0.18 * bump(s, 0.37, 0.045) * d(-0.75, -0.66) + 0.07 * bump(s, 0.2, 0.1) * d(0, 1)
+            - 0.05 * bump(s, 0.25, 0.12) * d(0.7, 0.7, 6)
+            // Knee: kneecap in front, a hollow behind.
+            + 0.1 * bump(s, 0.455, 0.022) * d(0, -1, 2) - 0.07 * bump(s, 0.45, 0.03) * d(0, 1, 2)
+            // Shin: the calf's two heads (the inner one bigger and lower) with a groove between,
+            // tibialis on the outer front, the flat inner face of the tibia.
+            + 0.3 * bump(s, 0.57, 0.055) * d(-0.5, 0.87, 1.2) + 0.22 * bump(s, 0.55, 0.05) * d(0.5, 0.87, 1.2)
+            - 0.05 * bump(s, 0.58, 0.06) * d(0, 1, 8) + 0.08 * bump(s, 0.58, 0.07) * d(0.6, -0.8, 2)
+            - 0.06 * bump(s, 0.65, 0.12) * d(-0.6, -0.8, 2)
         },
         fabric: s => s < bibsEnd || s >= sockStart ? 1 : 0,
-        color: (s) => s < gripper ? KIT.bibs : s < bibsEnd ? KIT.gripper : s < sockStart ? KIT.skin : KIT.sock,
+        color: (s, _cx, cz) => s < gripper ? KIT.bibs : s < bibsEnd ? KIT.gripper
+          : s < sockStart ? KIT.skin.clone().lerp(FLUSH, 0.3 * bump(s, 0.455, 0.03) * Math.max(0, -cz)) : KIT.sock,
       }, mat.body)
-      // Shoe: rounded, longer than wide; turned with the foot on the pedal every frame.
+      // Shoe: turned with the foot on the pedal every frame; the leg ends inside its collar.
       const shoe = new THREE.Mesh(cyclingShoe(), mat.shoe)
       const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.015, 0.06), mat.dark)
       this.legs.push({ side, bones: leg.bones, shoe, pedal })
@@ -738,6 +863,9 @@ export class RiderAvatar {
       const hood = new THREE.Mesh(new THREE.CapsuleGeometry(0.017, 0.055, 4, 8).rotateX(Math.PI / 2), mat.dark)
       hood.position.set(x, 0.972, 0.58)
       this.bike.add(hood)
+      // Brake lever blade hanging from the front of the hood, under the rider's fingers.
+      const lever = new THREE.CatmullRomCurve3([v(x, 0.968, 0.612), v(x, 0.94, 0.628), v(x + 0.005 * side, 0.9, 0.632), v(x + 0.012 * side, 0.862, 0.618)])
+      this.bike.add(new THREE.Mesh(new THREE.TubeGeometry(lever, 12, 0.0055, 6), mat.dark))
     }
 
     // Crankset: two chainrings with a power-meter spider, dark crank arms.
@@ -1047,33 +1175,78 @@ export class RiderAvatar {
     headPos.y -= 0.03 * this.tuck.x
     this.head.position.copy(headPos)
     this.head.rotation.set(this.headPitch.x - DRINK_HEAD_TILT * (drink?.tilt ?? 0) - DRINK_EYES_UP * dip, this.headYaw.x, this.headRoll.x, 'YXZ')
-    placeTube(this.neck, shoulder.clone().add(new THREE.Vector3(0, 0.02, 0.02)), headPos)
+    placeTube(this.neck, shoulder.clone().add(new THREE.Vector3(0, 0.02, 0.01)), headPos)
 
     // Arms: from the shoulders to the hands on the bars (the right one may be drinking).
     for (const arm of this.arms) {
       const { side, bones } = arm
       const s = shoulder.clone().addScaledVector(roll, SHOULDER_HALF_WIDTH * side).add(new THREE.Vector3(0, -0.055, -0.01))
       const hand = side < 0 && drink ? drink.hand.clone() : hoodRest(side)
+      // A fist: the forearm reaches to the fist's wrist, placed round the bar or bottle.
+      const fist = this.fist(arm, drink)
+      const turn = fist && fistTurn(grasp(fist.shape, side).axis, grasp(fist.shape, side).centre, fist.axis, arm.fore)
+      if (fist && turn) {
+        const wristAt = fist.at.clone().sub(grasp(fist.shape, side).centre.applyQuaternion(turn))
+        hand.lerp(wristAt.addScaledVector(arm.fore, HAND_REACH), fist.weight)
+      }
       // Out of reach: the hand stops at the end of the straight arm (the bottle goes with it).
       const reach = UPPER_ARM + FOREARM - 1e-3
       if (s.distanceTo(hand) > reach) hand.sub(s).setLength(reach).add(s)
       const elbow = solveJoint(s, hand, UPPER_ARM, FOREARM, new THREE.Vector3(0.5 * side, -1, -0.2))
       orient(bones[0], s, elbow)
       orient(bones[1], elbow, hand)
-      if (side < 0) this.poseBottle(hand, drink?.bottle ?? null)
+      arm.fore.copy(hand).sub(elbow).normalize()
+      const held = this.poseHand(arm, elbow, fist, turn)
+      if (side < 0) this.poseBottle(held ?? hand, drink?.bottle ?? null)
     }
 
     this.legs.forEach(({ side, bones, shoe, pedal }, i) => {
       const { axle, turn, ankle } = feet[i]
       pedal.position.copy(axle)
       pedal.quaternion.copy(turn)
-      shoe.position.copy(SHOE_OFFSET).applyQuaternion(turn).add(axle).setX(0.115 * side)
+      shoe.position.copy(axle).setX(0.115 * side)
       shoe.quaternion.copy(turn)
       const legHip = hip.clone().setX(hip.x + HIP_HALF_WIDTH * side)
       const knee = solveJoint(legHip, ankle, THIGH, SHIN, new THREE.Vector3(0.05 * side, 0, 1))
       orient(bones[0], legHip, knee)
       orient(bones[1], knee, ankle)
     })
+  }
+
+  /**
+   * The fist an arm makes, if any: round the bottle while drinking (closing as the hand reaches the
+   * cage, opening once it is back), round the drop bar as the hand settles there.
+   */
+  private fist(arm: Arm, drink: ReturnType<RiderAvatar['drinkPose']> | null): Fist | null {
+    if (arm.side < 0 && drink) {
+      const t = this.drinkS, { reach, lower, done } = DRINK
+      const weight = smoothstep(0.4 * reach, 0.9 * reach, t) * (1 - smoothstep(lower + 0.05, (lower + done) / 2, t))
+      const axis = Y.clone().applyQuaternion(drink.bottle ?? this.sway.clone().multiply(this.cageQuat))
+      return weight > 0 ? { shape: 'bottle', weight, at: drink.hand.clone(), axis } : null
+    }
+    const e = smoothstep(0, 1, arm.t)
+    const weight = (arm.from === 'drops' ? 1 - e : 0) + (arm.to === 'drops' ? e : 0)
+    if (weight <= 0) return null
+    const at = new THREE.Vector3(DROP_BAR.x * arm.side, DROP_BAR.y, DROP_BAR.z).applyQuaternion(this.sway)
+    return { shape: 'bar', weight, at, axis: new THREE.Vector3(0, 0, 1).applyQuaternion(this.sway) }
+  }
+
+  /**
+   * The hand at the wrist: the open hand bent back on the forearm, turning into the fist. Returns
+   * where the fist holds its bar or bottle.
+   */
+  private poseHand(arm: Arm, elbow: THREE.Vector3, fist: Fist | null, turn: THREE.Quaternion | null): THREE.Vector3 | null {
+    const wrist = elbow.clone().addScaledVector(arm.fore, FOREARM - HAND_REACH)
+    const q = arm.bones[1].quaternion.clone().multiply(WRIST_TURN)
+    if (fist && turn) q.slerp(turn, fist.weight)
+    const show: HandShape = fist && fist.weight > 0.5 ? fist.shape : 'hood'
+    for (const shape of ['hood', 'bar', 'bottle'] as const) {
+      const mesh = arm.hands[shape]
+      mesh.visible = shape === show
+      mesh.position.copy(wrist)
+      mesh.quaternion.copy(q)
+    }
+    return fist ? grasp(fist.shape, arm.side).centre.applyQuaternion(q).add(wrist) : null
   }
 
   /** The bottle in the right hand (held a little below its cap; body frame) or back in its cage. */
