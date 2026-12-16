@@ -281,6 +281,7 @@ function buildHand(skin: THREE.Color, shape: HandShape): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
   g.setAttribute('hair', new THREE.BufferAttribute(new Float32Array(count), 1)) // the head's skin material
+  g.setAttribute('face', new THREE.BufferAttribute(new Float32Array(count * 2), 2))
   g.setIndex(index)
   return g
 }
