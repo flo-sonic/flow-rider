@@ -5,7 +5,11 @@ export const ROAD_STEP_M = 2.5
 const RADIUS_M = 6.3 // leave space for the inside shoulder after smoothing
 const CLEARANCE_M = 10.25 // two roads with gravel shoulders
 
-/** Open tight bends on the render path only. Preserve station distances and heights. */
+/**
+ * Open tight bends on the render path only, on every route: a 7 m road round a bend tighter than
+ * its half-width folds its inside edge over itself, and two legs of a hairpin or a sharp junction
+ * closer than two road widths draw one road over the other. Preserve station distances and heights.
+ */
 export function roundRoadBends(path: RoutePath) {
   const samples = path.densify(ROAD_STEP_M)
   let line = samples.map(p => new Vector2(p.x, -p.z))
@@ -41,12 +45,17 @@ export function roundRoadBends(path: RoutePath) {
   return samples.map((p, i) => ({ ...p, x: line[i].x, z: -line[i].y }))
 }
 
-/** Cache nearby pairs once at load time, including room for corrections in later passes. */
+/**
+ * Cache nearby pairs once at load time, including room for corrections in later passes. Not a
+ * lap's finish where it runs back into its own start: that is the same road.
+ */
 function nearbyPairs(line: Vector2[]) {
   const size = CLEARANCE_M + 6
   const cells = new Map<number, number[]>()
   const pairs: [number, number][] = []
   const key = (x: number, z: number) => x * 65536 + z
+  const lap = line[0].distanceTo(line[line.length - 1]) < CLEARANCE_M
+  const apart = (i: number, j: number) => lap ? Math.min(i - j, line.length - 1 - (i - j)) : i - j
   for (let i = 0; i < line.length; i++) {
     const x = Math.floor(line[i].x / size)
     const z = Math.floor(line[i].y / size)
@@ -54,7 +63,7 @@ function nearbyPairs(line: Vector2[]) {
       const cell = cells.get(key(u, v))
       if (!cell) continue
       for (const j of cell) {
-        if ((i - j) * ROAD_STEP_M >= 25 && line[i].distanceToSquared(line[j]) < size * size) pairs.push([i, j])
+        if (apart(i, j) * ROAD_STEP_M >= 25 && line[i].distanceToSquared(line[j]) < size * size) pairs.push([i, j])
       }
     }
     const id = key(x, z)

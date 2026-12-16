@@ -439,7 +439,6 @@
         "vegetation": true,
         "buildings": true,
         "road": true,
-        "roundBends": true,
         "atmosphere": true
       },
       "ridgeStepM": 60,
@@ -454,7 +453,6 @@
         "vegetation": true,
         "buildings": true,
         "road": true,
-        "roundBends": true,
         "atmosphere": true
       },
       "preview": true
@@ -468,7 +466,6 @@
         "vegetation": true,
         "buildings": true,
         "road": true,
-        "roundBends": true,
         "atmosphere": true
       }
     },
@@ -481,7 +478,6 @@
         "vegetation": true,
         "buildings": true,
         "road": true,
-        "roundBends": true,
         "atmosphere": true
       }
     },
@@ -494,7 +490,6 @@
         "vegetation": true,
         "buildings": true,
         "road": true,
-        "roundBends": true,
         "atmosphere": true
       }
     },
@@ -507,7 +502,6 @@
         "vegetation": true,
         "buildings": true,
         "road": true,
-        "roundBends": false,
         "atmosphere": true
       }
     },
@@ -520,7 +514,6 @@
         "vegetation": true,
         "buildings": true,
         "road": true,
-        "roundBends": false,
         "atmosphere": true
       }
     },
@@ -561,7 +554,6 @@
         "vegetation": true,
         "buildings": true,
         "road": true,
-        "roundBends": false,
         "atmosphere": true
       },
       "preview": true
@@ -575,7 +567,6 @@
         "vegetation": true,
         "buildings": true,
         "road": true,
-        "roundBends": false,
         "atmosphere": true
       }
     },
@@ -588,7 +579,6 @@
         "vegetation": true,
         "buildings": true,
         "road": true,
-        "roundBends": false,
         "atmosphere": true
       },
       "preview": true
