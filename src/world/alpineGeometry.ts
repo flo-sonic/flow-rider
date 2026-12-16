@@ -111,7 +111,8 @@ export function treeFrame(species: Species,
  * each lying along its bough and tilted up, around two lit core panels.
  * A third panel or a standing card per spray cost 2–4 ms per frame at 8 km. Normals point away from the crown's core
  * for soft volume shading; the vertex colour carries the inner shade. */
-export function crownCards(species: Species, natural = false) {
+export function crownCards(species: Species, natural = false, includeCore = true) {
+  const centres: number[] = []
   const broad = species === 'broadleaf', sparse = species === 'larch'
   const random = rng(broad ? 17 : sparse ? 29 : 37)
   const pos: number[] = [], normal: number[] = [], uv: number[] = [], colors: number[] = []
@@ -123,6 +124,7 @@ export function crownCards(species: Species, natural = false) {
     const quad = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]
     for (const [a, b] of quad) {
       corner.copy(centre).addScaledVector(along, a * length / 2).addScaledVector(across, b * width / 2)
+      if (!includeCore) centres.push(centre.x, centre.y, centre.z)
       pos.push(corner.x, corner.y, corner.z)
       uv.push(0.5 + (a + 1) / 4, 0.5 + (b + 1) / 4)
       outward.subVectors(corner, core)
@@ -161,9 +163,10 @@ export function crownCards(species: Species, natural = false) {
       card(centre, dir, lying, length, width, light * (1.02 + 0.1 * t))
     }
   }, natural)
+  // Only the offline bake needs these. Runtime trees already have a persistent crown.
   // Core: two lit panels with the painted crown (left half of the atlas),
   // slightly inside the far planes' outline, so the crown stays dense.
-  for (let k = 0; k < 2; k++) {
+  if (includeCore) for (let k = 0; k < 2; k++) {
     const angle = k * Math.PI / 2 + 0.3
     const ca = Math.cos(angle), sa = Math.sin(angle)
     const rows = 4, cols = 4
@@ -196,6 +199,7 @@ export function crownCards(species: Species, natural = false) {
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3))
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  if (!includeCore) geo.setAttribute('sprayCentre', new THREE.Float32BufferAttribute(centres, 3))
   return geo
 }
 

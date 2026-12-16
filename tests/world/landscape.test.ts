@@ -11,11 +11,13 @@ import { buildRoadside } from '../../src/world/RoadsideMesh'
 import { buildRoadMesh, ROAD_HALF_WIDTH } from '../../src/world/RoadMesh'
 import { RoutePath, smoothRoutePoints } from '../../src/world/RoutePath'
 import { TerrainField, TerrainMesh } from '../../src/world/TerrainMesh'
+import { GroundDetail } from '../../src/world/GroundDetail'
 import { Forest } from '../../src/world/Forest'
 import { Wind } from '../../src/world/sway'
 
 // Exercise the real geometry in Node without requiring a browser canvas.
 vi.mock('../../src/world/surfaceTextures', () => ({
+  meadow: () => new THREE.Texture(),
   masonry: () => new THREE.Texture(),
   passAsphalt: () => new THREE.Texture(),
   shoulder: () => new THREE.Texture(),
@@ -145,7 +147,9 @@ describe('Stelvio corridor', () => {
 
   it('uses the parent transforms for nearby wood and restores canopy counts after the shadow pass', () => {
     const forest = new Forest(points, field, map, new Wind(), 54)
-    forest.update(8100, new THREE.PerspectiveCamera())
+    // Load distant cells too. The synchronous ring alone can fit entirely
+    // inside the caster budget, leaving no distant crowns to exclude.
+    forest.update(8100, new THREE.PerspectiveCamera(), Infinity)
     const batches = forest.group.children as THREE.InstancedMesh[]
     const crown = batches.find(o => o.name === 'spruce')!
     const wood = batches.find(o => o.name === 'spruce-frame')!
@@ -173,6 +177,39 @@ describe('Stelvio corridor', () => {
     expect(crown.count).toBeLessThan(total)
     Reflect.apply(crown.onAfterShadow, crown, [])
     expect(crown.count).toBe(total)
+    forest.dispose()
+  })
+
+  it('keeps the same rock transforms while approaching through the forest', () => {
+    const ground = new GroundDetail(points, field)
+    const forest = new Forest(points, field, map, new Wind())
+    const camera = new THREE.PerspectiveCamera()
+    const meshes = [ground.group.children.find(o => (o as THREE.Mesh).castShadow),
+      forest.group.getObjectByName('stone')] as THREE.InstancedMesh[]
+    function snapshot(distance: number) {
+      ground.update(distance)
+      forest.update(distance, camera)
+      return meshes.map(mesh => {
+        const transforms = new Map<string, number[]>()
+        for (let i = 0; i < mesh.count; i++) {
+          const m = new THREE.Matrix4()
+          mesh.getMatrixAt(i, m)
+          transforms.set(m.elements.slice(12, 15).join(','), m.elements)
+        }
+        return transforms
+      })
+    }
+    const before = snapshot(8000), after = snapshot(8070)
+    for (const [i, rocks] of before.entries()) {
+      let shared = 0
+      for (const [key, transform] of rocks) {
+        if (!after[i].has(key)) continue
+        expect(after[i].get(key)).toEqual(transform)
+        shared++
+      }
+      expect(shared).toBeGreaterThan(0)
+    }
+    ground.dispose()
     forest.dispose()
   })
 

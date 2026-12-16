@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
+import { fadeGroundDetail, ROCK_RANGE_M } from './alpineMaterials'
 import { schist } from './alpineGeometry'
 import { meadow } from './surfaceTextures'
 import { rng } from './noise'
@@ -16,9 +17,12 @@ import type { TerrainField } from './TerrainMesh'
 const SLOT_M = 5
 const RADIUS_M = 250
 const FADE_M = 60
+const PLANT_RANGE_M = 96
 const CANDIDATES = 16 // per slot and side
 const NEAR = ROAD_HALF_WIDTH + 1.1 // just past the verge
 const FAR = ROAD_HALF_WIDTH + 20
+// Include the verge offset and rider movement before the next slot update.
+const SLOT_MARGIN_M = FAR + 2 * SLOT_M
 const MAX_PER_KIND = 6000
 const TREELINE_M = 2150
 const SNOWLINE_M = 2650
@@ -149,6 +153,7 @@ export class GroundDetail {
       mesh.receiveShadow = true
       geometry.computeBoundingBox()
       if (wind && SWAY_M[kind] > 0) wind.sway(mesh, geometry.boundingBox!.max.y, SWAY_M[kind])
+      if (field.landscape) fadeGroundDetail(mesh.material as THREE.Material, kind === 'boulder' ? ROCK_RANGE_M : PLANT_RANGE_M)
       return mesh
     })
     this.group.add(...this.meshes)
@@ -166,17 +171,18 @@ export class GroundDetail {
     if (slot === this.lastSlot) return
     this.lastSlot = slot
     const at = sampleRoute(this.points, distanceM)
-    // Tiny plants become subpixel long before the tree line. Fade out over 45 m.
-    const radius = this.field.landscape ? 97 : RADIUS_M
+    const mapped = !!this.field.landscape
+    const radius = mapped ? (this.field.landscape?.style.scatterRocks ? ROCK_RANGE_M : PLANT_RANGE_M) + SLOT_MARGIN_M : RADIUS_M
     const near = slotsNear(this.centres, at.x, -at.z, radius)
     const keep = new Set(near.map((n) => n.slot))
     for (const s of this.cache.keys()) if (!keep.has(s)) this.cache.delete(s)
     const counts = this.meshes.map(() => 0)
     for (const { slot: s, dist } of near) {
-      const k = edgeScale(dist, radius, this.field.landscape ? 45 : FADE_M)
+      const k = mapped ? 1 : edgeScale(dist, radius, FADE_M)
       if (k <= 0) continue
       this.grow.makeScale(k, k, k)
       for (const p of this.placements(s)) {
+        if (mapped && dist > PLANT_RANGE_M + SLOT_MARGIN_M && KINDS[p.kind] !== 'boulder') continue
         const i = counts[p.kind]
         if (i >= MAX_PER_KIND) continue
         this.meshes[p.kind].setMatrixAt(i, k < 1 ? this.matrix.multiplyMatrices(p.matrix, this.grow) : p.matrix)
