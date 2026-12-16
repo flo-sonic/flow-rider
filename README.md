@@ -9,6 +9,8 @@
 <p align="center">
   <a href="https://flo-sonic.github.io/flow-rider/">
     <picture>
+      <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/media/hero-dark-small.webp">
+      <source media="(max-width: 600px)" srcset="docs/media/hero-light-small.webp">
       <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.webp">
       <img src="docs/media/hero-light.webp" width="880" alt="Switchback: forest and meadows on the Stelvio, the cobbles and brick houses of the Oude Kwaremont, racing a ghost on Alpe d'Huez, an ERG training on Sa Calobra, the finish line at Alpe d'Huez and snow at dusk on Mont Ventoux">
     </picture>
