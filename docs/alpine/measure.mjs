@@ -1,3 +1,4 @@
+import { runSoak } from './soak.mjs'
 import { routeId, routeName, worldMode, plan, selected, positional, worldTransform } from './tool-options.mjs'
 // Run from repository root with node docs/alpine/measure.mjs <new-output-directory>
 // Instrument only a disposable production build. Leave the app, dist and rider profile alone.
@@ -40,8 +41,9 @@ try {
   app = await _electron.launch({ args: [dir], env: { ...process.env,
     SPINROAD_USER_DATA: join(dir, 'profile'), VITE_DEV_SERVER_URL: '' } })
   const p = await app.firstWindow()
-  p.on('pageerror', console.error)
-  p.on('console', m => { if (m.type() === 'error') console.error(m.text().slice(-800)) })
+  const issues = []
+  p.on('pageerror', error => { issues.push(error.message); console.error(error.message) })
+  p.on('console', m => { if (m.type() === 'error') { issues.push(m.text().slice(-1500)); console.error(m.text().slice(-800)) } })
   await p.getByRole('button', { name: 'Skip setup' }).click({ timeout: 15000 })
   await p.locator('section[aria-labelledby="free-ride-title"] .route-card', { hasText: routeName }).click()
   await p.getByRole('button', { name: 'Start demo ride' }).click()
@@ -117,14 +119,22 @@ try {
       window.samples.push([start, performance.now() - start, args[1].distanceM, calls, triangles])
     }
     return { gpu: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
-      shadowSize: w.sun.shadow.mapSize.x, timer: !!gl.getExtension('EXT_disjoint_timer_query_webgl2'), dpr: devicePixelRatio,
+      forestRange: w.scenery.frameRange, shadowSize: w.sun.shadow.mapSize.x, timer: !!gl.getExtension('EXT_disjoint_timer_query_webgl2'), dpr: devicePixelRatio,
       size: [gl.drawingBufferWidth, gl.drawingBufferHeight], samples: gl.getParameter(gl.SAMPLES),
       finish: w.points.at(-1), liveLighting: !!w.lighting, ua: navigator.userAgent,
+      assets: { plan: w.terrain.field.landscape?.assets, closeFir: !!w.terrain.field.landscape?.firModel, rocks: !!w.terrain.field.landscape?.rock, groundDetail: !!w.terrain.field.landscape?.surfaceMap, groundColour: !!w.terrain.field.landscape?.surfaceColour },
       canopies: { fir: !!w.terrain.field.landscape?.firViews, broadleaf: !!w.terrain.field.landscape?.broadleafViews } }
   }, { diagnostic, trace })
   Object.assign(setup, { routeId, worldMode, stations: selected ?? plan.map(s => s.m) }); console.log(setup)
   await writeFile(join(out, 'setup.json'), JSON.stringify(setup, null, 2))
-  const stations = process.argv.includes('--sweep') ? [] : selected ?? (routeId === 'stelvio' ? (process.argv.includes('--forest') ? [8000] : trace ? [0, 8000] : process.argv.includes('--upper-only') ? [22100] : [0, 8000, 16100, 22100]) : plan.map(s => Math.max(0, s.m - 100)))
+  if (process.argv.includes('--soak')) {
+    for (const [setting, loaded] of [['closeConiferM', 'closeFir'], ['scannedRocks', 'rocks'], ['groundDetail', 'groundDetail'], ['groundColour', 'groundColour']]) {
+      if (setup.assets.plan?.[setting] && !setup.assets[loaded]) throw Error('Expected asset unavailable: ' + setting)
+    }
+    await runSoak({ page: p, app, out, setup, routeId })
+    if (issues.length) throw Error(issues.join('\n'))
+  }
+  const stations = process.argv.includes('--sweep') || process.argv.includes('--soak') ? [] : selected ?? (routeId === 'stelvio' ? (process.argv.includes('--forest') ? [8000] : trace ? [0, 8000] : process.argv.includes('--upper-only') ? [22100] : [0, 8000, 16100, 22100]) : plan.map(s => Math.max(0, s.m - 100)))
   for (const metres of stations) {
     if (metres) await p.evaluate(d => {
       const route = window.auditRoute.getState()
@@ -235,9 +245,10 @@ try {
             window.samples = []
           }
           const t = (now - start) / 1000
-          const at = d + (corridor ? 10 : 20) * t
+          const travelled = d + (corridor ? 10 : 20) * t
+          const at = travelled % w.routePoints.at(-1).distanceFromStartM
           render(dt, { ...frame, distanceM: at, speedMs: corridor ? 10 : 20 })
-          const p = w.lanePoint(at + 50)
+          const p = w.lanePoint((at + 50) % w.routePoints.at(-1).distanceFromStartM)
           const key = Math.floor(p.x / 200) + ',' + Math.floor(p.z / 200)
           if (!w.terrain.tiles.has(key)) gaps++
           if (t >= tiles.length) tiles.push(w.terrain.tiles.size)
@@ -247,7 +258,7 @@ try {
           }
         }
       })
-    }, { corridor, initial: routeId === 'stelvio' ? (corridor ? 8000 : 8140) : Math.min(plan[1].m, setup.finish.distanceFromStartM - 1000), seconds: Number(process.env.STRESS_SECONDS ?? (corridor ? 40 : 45)) })
+    }, { corridor, initial: Number(process.env.STRESS_FROM ?? (routeId === 'stelvio' ? (corridor ? 8000 : 8140) : Math.min(plan[1].m, setup.finish.distanceFromStartM - 1000))), seconds: Number(process.env.STRESS_SECONDS ?? (corridor ? 40 : 45)) })
     await writeFile(join(out, 'stress.json'), JSON.stringify(result))
   }
 } finally {

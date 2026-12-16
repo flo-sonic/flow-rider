@@ -45,7 +45,7 @@ function MappedRide({ id }: { id?: string }) {
   const [field, setField] = useState<Landscape | null>()
   useEffect(() => {
     let alive = true
-    void loadLandscape(id, RouteStore.getState().points).then(data => { if (alive) setField(data ?? null) })
+    void loadLandscape(id, RouteStore.getState().points).then(data => { if (alive) setField(data ?? null); else data?.disposeRelief() })
     return () => { alive = false }
   }, [id])
   return field === undefined ? <div className="ride-screen"><LoadingScreen step="landscape" done={0.02} /></div> : <Ride landscape={field ?? undefined} />

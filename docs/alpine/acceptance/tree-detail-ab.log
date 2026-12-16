@@ -1,0 +1,8 @@
+0 detailed 28.70 ms GPU p50 22.32 ms 46 queries building triangles 368398
+0 legacy 28.72 ms GPU p50 22.61 ms 46 queries building triangles 368398
+1 detailed 27.35 ms GPU p50 21.60 ms 48 queries building triangles 368398
+1 legacy 29.57 ms GPU p50 23.36 ms 44 queries building triangles 368398
+2 detailed 28.40 ms GPU p50 21.95 ms 46 queries building triangles 368398
+2 legacy 30.09 ms GPU p50 23.49 ms 44 queries building triangles 368398
+detailed     28.7 27.35 28.4 → 28.15 ms 35.5 FPS
+legacy       28.72 29.57 30.09 → 29.46 ms 33.9 FPS

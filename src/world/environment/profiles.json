@@ -50,9 +50,16 @@
       "faceDetail": 1,
       "scatterRocks": true,
       "surfaceReliefM": 0.028,
-      "scannedSurface": true,
-      "naturalConifers": true,
-      "naturalBroadleaf": false
+      "assets": {
+        "coniferViews": true,
+        "broadleafViews": false,
+        "closeConiferM": 36,
+        "closeConiferFadeM": 12,
+        "scannedRocks": true,
+        "groundDetail": true,
+        "groundColour": true,
+        "shoulderBlend": 0.82
+      }
     },
     "pyrenean": {
       "architecture": "alpine",
@@ -103,9 +110,16 @@
       "faceDetail": 1,
       "scatterRocks": true,
       "surfaceReliefM": 0,
-      "scannedSurface": false,
-      "naturalConifers": false,
-      "naturalBroadleaf": false
+      "assets": {
+        "coniferViews": false,
+        "broadleafViews": false,
+        "closeConiferM": 0,
+        "closeConiferFadeM": 12,
+        "scannedRocks": false,
+        "groundDetail": false,
+        "groundColour": false,
+        "shoulderBlend": 0
+      }
     },
     "limestone": {
       "architecture": "mediterranean",
@@ -156,9 +170,16 @@
       "faceDetail": 1,
       "scatterRocks": true,
       "surfaceReliefM": 0,
-      "scannedSurface": false,
-      "naturalConifers": false,
-      "naturalBroadleaf": false
+      "assets": {
+        "coniferViews": false,
+        "broadleafViews": false,
+        "closeConiferM": 0,
+        "closeConiferFadeM": 12,
+        "scannedRocks": false,
+        "groundDetail": false,
+        "groundColour": false,
+        "shoulderBlend": 0
+      }
     },
     "mediterranean": {
       "architecture": "mediterranean",
@@ -209,9 +230,16 @@
       "faceDetail": 1,
       "scatterRocks": true,
       "surfaceReliefM": 0,
-      "scannedSurface": false,
-      "naturalConifers": false,
-      "naturalBroadleaf": false
+      "assets": {
+        "coniferViews": false,
+        "broadleafViews": false,
+        "closeConiferM": 0,
+        "closeConiferFadeM": 12,
+        "scannedRocks": false,
+        "groundDetail": false,
+        "groundColour": false,
+        "shoulderBlend": 0
+      }
     },
     "lowlands": {
       "architecture": "lowlands",
@@ -268,10 +296,17 @@
         40
       ],
       "scatterRocks": false,
-      "surfaceReliefM": 0,
-      "scannedSurface": false,
-      "naturalConifers": false,
-      "naturalBroadleaf": true
+      "surfaceReliefM": 0.018,
+      "assets": {
+        "coniferViews": false,
+        "broadleafViews": true,
+        "closeConiferM": 0,
+        "closeConiferFadeM": 12,
+        "scannedRocks": false,
+        "groundDetail": true,
+        "groundColour": true,
+        "shoulderBlend": 0.45
+      }
     },
     "english": {
       "architecture": "english",
@@ -321,10 +356,17 @@
       "nearRockColour": 10131600,
       "faceDetail": 0.12,
       "scatterRocks": false,
-      "surfaceReliefM": 0,
-      "scannedSurface": false,
-      "naturalConifers": false,
-      "naturalBroadleaf": false
+      "surfaceReliefM": 0.018,
+      "assets": {
+        "coniferViews": false,
+        "broadleafViews": true,
+        "closeConiferM": 0,
+        "closeConiferFadeM": 12,
+        "scannedRocks": false,
+        "groundDetail": true,
+        "groundColour": true,
+        "shoulderBlend": 0.45
+      }
     },
     "french-alps": {
       "architecture": "french-alpine",
@@ -374,10 +416,17 @@
       "nearRockColour": 11182224,
       "faceDetail": 1,
       "scatterRocks": true,
-      "surfaceReliefM": 0,
-      "scannedSurface": false,
-      "naturalConifers": true,
-      "naturalBroadleaf": false
+      "surfaceReliefM": 0.028,
+      "assets": {
+        "coniferViews": true,
+        "broadleafViews": true,
+        "closeConiferM": 36,
+        "closeConiferFadeM": 12,
+        "scannedRocks": true,
+        "groundDetail": true,
+        "groundColour": true,
+        "shoulderBlend": 0.82
+      }
     }
   },
   "routes": {
@@ -532,7 +581,7 @@
     },
     "richmond-park": {
       "style": "english",
-      "enabled": false,
+      "enabled": true,
       "hairpinLabel": null,
       "features": {
         "terrain": true,
@@ -541,7 +590,8 @@
         "road": true,
         "roundBends": false,
         "atmosphere": true
-      }
+      },
+      "preview": true
     }
   }
 }

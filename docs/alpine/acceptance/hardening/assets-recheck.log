@@ -1,0 +1,12 @@
+
+> spinroad@0.1.0 test
+> vitest run tests/world/landscape-assets.test.ts tests/world/landscape.test.ts --testTimeout=30000
+
+
+ RUN  v5.1.2 /Users/floriansonneck/orca/flow-rider
+
+
+ Test Files  2 passed (2)
+      Tests  22 passed (22)
+   Start at  08:53:41
+   Duration  49.16s (tests 94%, transform 3%, import 3%)

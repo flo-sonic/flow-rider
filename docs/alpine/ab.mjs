@@ -61,7 +61,7 @@ window.useFir = (name) => {
   const w = window.auditWorld, current = w.scenery
   const cache = (window.firVariants ??= { natural: current })
   if (!cache[name]) {
-    const map = Object.assign(Object.create(Object.getPrototypeOf(current.map)), current.map, { firViews: undefined, firTwig: undefined, broadleafViews: undefined })
+    const map = Object.assign(Object.create(Object.getPrototypeOf(current.map)), current.map, { firViews: undefined, firTwig: undefined, broadleafViews: undefined, firModel: undefined })
     const f = new Forest(w.points, w.terrain.field, map, w.wind, current.frameRange)
     f.applyTextures()
     f.setBuildings(current.blocked, [...current.planted.values()].flat())
@@ -71,9 +71,36 @@ window.useFir = (name) => {
   w.world.remove(current.group)
   w.scenery = cache[name]
   w.world.add(w.scenery.group)
+}
+window.useTreeDetail = (name) => {
+  const w = window.auditWorld, current = w.scenery
+  const cache = (window.treeDetails ??= { detailed: current })
+  if (!cache[name]) {
+    const map = Object.assign(Object.create(Object.getPrototypeOf(current.map)), current.map, { firModel: undefined }, name === 'baseline' ? { rock: undefined } : {})
+    const f = new Forest(w.points, w.terrain.field, map, w.wind, current.frameRange)
+    f.applyTextures()
+    f.setBuildings(current.blocked, [...current.planted.values()].flat())
+    f.setLight(current.crowns.find(m => !m.userData.canopyExposure).color.r)
+    cache[name] = f
+  }
+  w.world.remove(current.group)
+  w.scenery = cache[name]
+  w.world.add(w.scenery.group)
+}
+window.useAcceptance = (name) => {
+  window.useTreeDetail(name === 'baseline' ? 'baseline' : 'detailed')
+  const ground = window.auditWorld.ground, mesh = ground.meshes[2]
+  const cache = (window.groundRockVariants ??= { detailed: { geometry: mesh.geometry, material: mesh.material }, baseline: window.makeLegacyGroundRock() })
+  const chosen = cache[name === 'baseline' ? 'baseline' : 'detailed']
+  mesh.geometry = chosen.geometry; mesh.material = chosen.material
+  mesh.computeBoundingSphere()
+  window.surfaceColourFlag.value = name === 'baseline' ? 0 : 1
+  window.shoulderBlendFlag.value = name === 'baseline' ? 0 : window.auditWorld.terrain.field.landscape.assets.shoulderBlend
 }`
         }
         if (id.endsWith('/route/RouteStore.ts')) return code + '\nwindow.auditRoute = RouteStore'
+        if (id.endsWith('/world/GroundDetail.ts')) return code + '\nwindow.makeLegacyGroundRock = () => ({ geometry: kindGeometry("boulder", true), material: new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true}) })'
+        if (id.endsWith('/world/TerrainMesh.ts')) return code.replace('shader.uniforms.hasSurfaceColour = { value: Number(!!field.landscape!.surfaceColour) }', '$&; window.surfaceColourFlag = shader.uniforms.hasSurfaceColour; window.shoulderBlendFlag = shader.uniforms.shoulderBlend')
         // window.composeOff restores the forest layout without stands, glades and understory.
         // window.patterns.value = 0 skips the building surface patterns at runtime.
         if (id.endsWith('/world/BuildingMesh.ts')) {

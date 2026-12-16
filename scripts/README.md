@@ -62,7 +62,7 @@ checksummed Poly Haven CC0 albedo JPEGs. Source URLs and licensing are recorded 
 Route configuration can set `ridgeStepM` to 60 or 90 and `reliefSize` to 2048 or 3072.
 The offline generator keeps its signed-height payload, route hash and projection contract.
 Only Stelvio currently opts into the denser ridge sampling and larger colour map.
-Regional `scannedSurface` and `surfaceReliefM` settings control the nearby material.
+Regional `assets.groundDetail` and `surfaceReliefM` settings control the nearby material.
 
 ## Natural fir canopy
 
@@ -71,18 +71,78 @@ The first command downloads and verifies the required Poly Haven source byte ran
 textures into the ignored cache. The second renders eight canopy views using a temporary
 Electron build. Only the 1024² `fir-views.png`, its dimensions and conservative canopy
 envelope JSON, and the 512² `fir-twig.png` ship. Each canopy view occupies 256 × 512 pixels.
-See `src/world/assets/CREDITS.md`. Regional `naturalConifers` enables this representation.
+See `src/world/assets/CREDITS.md`. Regional `assets.coniferViews` enables this representation.
 
 ## Broadleaf canopy views
 
 Run `node scripts/bake-broadleaf.mjs` to bake the existing deterministic broadleaf
 branch and foliage model into eight views. This needs no downloads. Its 1024²
 atlas and envelope metadata use the same camera-facing rendering, angular blend,
-wind and shadow system as the fir. `naturalBroadleaf` enables it per regional style.
-Alpe's French Alpine style enables the fir upgrade, as on Stelvio. Its broadleaf
-trees retain their previous rendering. Flanders' lowland style enables
-the broadleaf views and leaves conifer loading off. The branch/foliage source is
+wind and shadow system as the fir. `assets.broadleafViews` enables it per regional style.
+Alpe's French Alpine style enables near fir geometry and broadleaf views.
+Flanders' lowland and Richmond's English styles enable broadleaf views and
+leave conifer loading off. The branch/foliage source is
 procedural and is not a scanned or botanically surveyed tree asset. Nearby trees
 retain the existing branch and leaf geometry and use the new baked crown core.
 The shared runtime envelope uses four conservative bands (eight triangles),
 enclosing the bake's finer silhouette profile to reduce vertex work.
+
+## Stelvio acceptance assets
+
+After preparing the existing fir source, run `node scripts/prepare-fir-lod.mjs`.
+It emits the reduced wood geometry and bark texture in `fir-near.glb`. Near
+foliage uses a curved envelope and the same authored eight-view canopy atlas as
+the distant trees, preserving its coverage throughout the transition. The
+`assets.closeConiferM` regional setting enables this on Stelvio and Alpe at 36 m, with a
+12 m dissolve. The two representations use complementary pixel masks.
+
+Run `node scripts/prepare-rock.mjs` for the checksummed CC0 boulder mesh, diffuse
+and normal maps. `gen-material-detail.py` also emits the restrained terrain colour
+variation map. These assets load before the scene is prepared.
+
+The regional `assets` object independently selects scanned rocks, ground detail,
+ground colour, shoulder blending and near conifer geometry. Only actual dependencies
+are resolved (near conifers require the fir views; colour requires packed ground detail).
+An optional asset failing to load keeps the validated geography and other successful
+assets. Alpe uses the mountain assets; Flanders and Richmond use broadleaf
+views and softer ground/verge settings, with no scattered Alpine rocks.
+
+The foliage regression checks cover all three tree families. The full matrix checks nine
+route/quality/camera combinations, 71 distances and 12 azimuths, including low-eye
+perspective cameras with unequal instance scales. It asserts handover coverage against
+both stable endpoints, a maximum 12% coverage change per metre, and the stricter 85%
+distant-coverage floor for Stelvio's authored fir. These are isolated fixed-size crown
+checks, not a guarantee of botanically accurate silhouettes or no pixel shimmer.
+
+```sh
+node docs/alpine/tree-transition.mjs /tmp/foliage-check --matrix --assert
+node docs/alpine/measure.mjs /tmp/stelvio-soak --diagnostic --performance --soak
+```
+
+The soak defaults to six 45-second moving intervals at 36/72 km/h, with five-second
+settling periods. It revisits forest and village locations after exposed mountain views.
+`SOAK_SECONDS` changes each moving interval. Output includes average FPS, 1% lows,
+frame percentiles, CPU submission/GPU timing, draw calls, triangles, natural heap
+samples, post-GC heap and Electron process memory. Explicit diagnostic GC and teleports
+are outside timed intervals. It aborts on hidden/background frames, lost contexts,
+resolution/AA/shadow changes or missing terrain 50 m ahead. No quality adaptation occurs.
+Run GPU checks sequentially, with other graphical workloads idle for comparisons.
+
+An optional faster motion capture uses the existing offline video tool:
+
+```sh
+CLIP_SECONDS=12 CLIP_SPEED_MS=16 node docs/alpine/clip.mjs /tmp/stelvio-motion --route stelvio --stations 8000
+```
+
+## Regional acceptance rollout
+
+Richmond Park now has a bundled schema-2 landscape and relief image, generated
+using the existing `gen-world.py` pipeline. Its OSM route JSON is unchanged.
+Alpe, Flemish Ardennes and Richmond use the current independent asset settings;
+other mapped worlds remain disabled. See the [regional validation report](../docs/alpine/acceptance/regional-rollout/README.md).
+
+Audit tools accept `--asset-baseline` to reconstruct the pre-rollout Alpe/Flanders
+asset settings, or Richmond's former procedural renderer, in a disposable build.
+The foliage matrix can select routes using `--routes alpe-dhuez,richmond-park`.
+Synthetic stress tests accept `STRESS_FROM` and wrap route distance as the riding
+engine does, allowing Richmond's finish/start transition to be checked.

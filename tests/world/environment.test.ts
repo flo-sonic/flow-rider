@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { environmentStyle, roadHalfWidth, routeEnvironment } from '../../src/world/environment/Environment'
 import { PRESETS } from '../../src/route/presets'
-import { routeFingerprint, loadLandscape } from '../../src/world/Landscape'
+import { routeFingerprint, loadLandscape, hasLandscape } from '../../src/world/Landscape'
 import hashes from './route-hashes.json'
 
 describe('regional environment migration', () => {
@@ -9,11 +9,30 @@ describe('regional environment migration', () => {
     for (const route of PRESETS) {
       const config = routeEnvironment(route.id)!
       expect(config).toBeDefined()
-      expect(config.enabled).toBe(['stelvio', 'alpe-dhuez', 'flanders'].includes(route.id))
+      expect(config.enabled).toBe(['stelvio', 'alpe-dhuez', 'flanders', 'richmond-park'].includes(route.id))
       const style = environmentStyle(route.id)
       for (const [low, high] of [[style.snowStart, style.snowFull], [style.bareStart, style.bareFull], [style.fractureStart, style.fractureFull]]) expect(high).toBeGreaterThan(low)
       expect(await routeFingerprint(route.points)).toBe((hashes as Record<string, string>)[route.id])
     }
+  })
+  it('loads the Richmond geographical package and retains a continuous measured lap', async () => {
+    const route = PRESETS.find(p => p.id === 'richmond-park')!
+    expect(hasLandscape(route.id)).toBe(true)
+    const map = (await loadLandscape(route.id, route.points))!
+    expect(map).toBeDefined()
+    expect(map.environment.style).toBe('english')
+    const first = route.points[0], last = route.points.at(-1)!
+    expect(last.x).toBeCloseTo(first.x, 6)
+    expect(last.z).toBeCloseTo(first.z, 6)
+    expect(last.elevationM).toBe(first.elevationM)
+    for (let i = 0; i < route.points.length; i += 40) {
+      const p = route.points[i]
+      expect(Number.isFinite(map.elevation(p.x, -p.z))).toBe(true)
+      expect(map.forest(p.x, -p.z)).toBeGreaterThanOrEqual(0)
+      expect(map.forest(p.x, -p.z)).toBeLessThanOrEqual(1)
+      expect(p.elevationM).toBeLessThan(map.style.broadleafBelow)
+    }
+    map.disposeRelief()
   })
   it('rejects a route with matching midpoint but altered geometry before loading', async () => {
     const route = PRESETS.find(p => p.id === 'stelvio')!

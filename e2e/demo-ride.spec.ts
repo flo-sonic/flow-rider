@@ -33,8 +33,10 @@ test('first launch, a demo ride and its summary', async () => {
   await expect(freeRide.locator('.route-preview')).toContainText("Alpe d'Huez")
   await freeRide.getByRole('button', { name: 'Start demo ride' }).click()
 
-  // The ride: the world renders and the simulated rider gets going.
-  await expect(page.locator('canvas.world-canvas')).toBeVisible()
+  // Cold asset decoding and shader preparation finish behind the loading screen.
+  // Wait for that lifecycle before checking the running ride or sending controls.
+  await expect(page.locator('canvas.world-canvas')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('progressbar', { name: 'Loading the ride' })).toBeHidden({ timeout: 30_000 })
   await expect(page.getByText('Start pedalling to begin')).toBeHidden({ timeout: 20_000 })
   // The ride clock is off until T brings it up, top left.
   await expect(page.locator('.hud-top-item', { hasText: 'Time' })).toBeHidden()

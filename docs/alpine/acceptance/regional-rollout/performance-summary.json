@@ -1,0 +1,849 @@
+{
+  "purpose": "Short sequential characterization, not a clean paired regression certification or long-session test",
+  "results": [
+    {
+      "route": "alpe",
+      "station": 7000,
+      "captures": {
+        "before": {
+          "setup": {
+            "gpu": "ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)",
+            "forestRange": 54,
+            "shadowSize": 2048,
+            "timer": true,
+            "dpr": 2,
+            "size": [
+              2880,
+              1694
+            ],
+            "samples": 0,
+            "finish": {
+              "distanceFromStartM": 13868.214767833559,
+              "elevationM": 1828.2333333333336,
+              "gradientPercent": 0.5868457097925124,
+              "lat": 45.09315,
+              "lon": 6.067205,
+              "x": 1228.32977222405,
+              "z": 1930.2353977737882
+            },
+            "liveLighting": false,
+            "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Switchback/0.1.0 Chrome/156.0.8078.129 Electron/45.6.1 Safari/537.36",
+            "assets": {
+              "plan": {
+                "coniferViews": true,
+                "broadleafViews": false,
+                "closeConiferM": 0,
+                "closeConiferFadeM": 12,
+                "scannedRocks": false,
+                "groundDetail": false,
+                "groundColour": false,
+                "shoulderBlend": 0
+              },
+              "closeFir": false,
+              "rocks": false,
+              "groundDetail": false,
+              "groundColour": false
+            },
+            "canopies": {
+              "fir": true,
+              "broadleaf": false
+            },
+            "routeId": "alpe-dhuez",
+            "worldMode": "current",
+            "stations": [
+              7000
+            ]
+          },
+          "frameMs": {
+            "n": 340,
+            "mean": 22.004705882247755,
+            "p50": 22,
+            "p95": 27.80000001192093,
+            "p99": 29.19999998807907,
+            "max": 29.599999964237213
+          },
+          "fps": 45.44482463665864,
+          "onePercentLowFps": 33.98470688534519,
+          "cpuSubmitMs": {
+            "n": 341,
+            "mean": 4.550146627461106,
+            "p50": 3.900000035762787,
+            "p95": 8.5,
+            "p99": 12.799999952316284,
+            "max": 13.599999964237213
+          },
+          "gpuWorldMs": {
+            "n": 57,
+            "mean": 15.038629578947374,
+            "p50": 15.69725,
+            "p95": 18.179915,
+            "p99": 18.3105,
+            "max": 18.3105
+          },
+          "calls": {
+            "n": 341,
+            "mean": 210.7565982404692,
+            "p50": 211,
+            "p95": 212,
+            "p99": 213,
+            "max": 213
+          },
+          "triangles": {
+            "n": 341,
+            "mean": 461695.9413489736,
+            "p50": 461788,
+            "p95": 465644,
+            "p99": 468844,
+            "max": 468844
+          },
+          "memoryBefore": {
+            "distance": 7007.77756268079,
+            "tiles": 92,
+            "heap": 157000000,
+            "geometries": 212,
+            "textures": 38,
+            "trees": [
+              2689,
+              367,
+              9145,
+              133,
+              0,
+              0,
+              0,
+              30,
+              0,
+              45,
+              30,
+              0,
+              45,
+              513
+            ],
+            "visible": "visible"
+          },
+          "memoryAfter": {
+            "distance": 7027.558598747508,
+            "tiles": 112,
+            "heap": 157000000,
+            "geometries": 219,
+            "textures": 38,
+            "trees": [
+              2547,
+              343,
+              9437,
+              133,
+              0,
+              0,
+              0,
+              32,
+              0,
+              43,
+              32,
+              0,
+              43,
+              543
+            ],
+            "visible": "visible"
+          }
+        },
+        "after": {
+          "setup": {
+            "gpu": "ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)",
+            "forestRange": 54,
+            "shadowSize": 2048,
+            "timer": true,
+            "dpr": 2,
+            "size": [
+              2880,
+              1694
+            ],
+            "samples": 0,
+            "finish": {
+              "distanceFromStartM": 13868.214767833559,
+              "elevationM": 1828.2333333333336,
+              "gradientPercent": 0.5868457097925124,
+              "lat": 45.09315,
+              "lon": 6.067205,
+              "x": 1228.32977222405,
+              "z": 1930.2353977737882
+            },
+            "liveLighting": false,
+            "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Switchback/0.1.0 Chrome/156.0.8078.129 Electron/45.6.1 Safari/537.36",
+            "assets": {
+              "plan": {
+                "coniferViews": true,
+                "broadleafViews": true,
+                "closeConiferM": 36,
+                "closeConiferFadeM": 12,
+                "scannedRocks": true,
+                "groundDetail": true,
+                "groundColour": true,
+                "shoulderBlend": 0.82
+              },
+              "closeFir": true,
+              "rocks": true,
+              "groundDetail": true,
+              "groundColour": true
+            },
+            "canopies": {
+              "fir": true,
+              "broadleaf": true
+            },
+            "routeId": "alpe-dhuez",
+            "worldMode": "current",
+            "stations": [
+              7000
+            ]
+          },
+          "frameMs": {
+            "n": 327,
+            "mean": 22.93333333329688,
+            "p50": 23.600000023841858,
+            "p95": 27.700000047683716,
+            "p99": 29.400000035762787,
+            "max": 30.30000001192093
+          },
+          "fps": 43.60465116286001,
+          "onePercentLowFps": 33.61344536131498,
+          "cpuSubmitMs": {
+            "n": 328,
+            "mean": 5.0064024405508505,
+            "p50": 4.199999988079071,
+            "p95": 8.899999976158142,
+            "p99": 13.699999988079071,
+            "max": 14.399999976158142
+          },
+          "gpuWorldMs": {
+            "n": 54,
+            "mean": 16.015352925925928,
+            "p50": 16.488084,
+            "p95": 18.9125,
+            "p99": 19.010249,
+            "max": 19.010249
+          },
+          "calls": {
+            "n": 328,
+            "mean": 210.08536585365854,
+            "p50": 210,
+            "p95": 212,
+            "p99": 212,
+            "max": 212
+          },
+          "triangles": {
+            "n": 328,
+            "mean": 518104.46341463417,
+            "p50": 521059,
+            "p95": 523944,
+            "p99": 524586,
+            "max": 527786
+          },
+          "memoryBefore": {
+            "distance": 7007.734997585435,
+            "tiles": 87,
+            "heap": 177000000,
+            "geometries": 212,
+            "textures": 42,
+            "trees": [
+              2689,
+              367,
+              9145,
+              133,
+              0,
+              0,
+              0,
+              10,
+              0,
+              45,
+              10,
+              0,
+              45,
+              513
+            ],
+            "visible": "visible"
+          },
+          "memoryAfter": {
+            "distance": 7027.595948045596,
+            "tiles": 112,
+            "heap": 177000000,
+            "geometries": 220,
+            "textures": 42,
+            "trees": [
+              2547,
+              343,
+              9437,
+              133,
+              0,
+              0,
+              0,
+              10,
+              0,
+              43,
+              10,
+              0,
+              43,
+              543
+            ],
+            "visible": "visible"
+          }
+        }
+      }
+    },
+    {
+      "route": "flanders",
+      "station": 7000,
+      "captures": {
+        "before": {
+          "setup": {
+            "gpu": "ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)",
+            "forestRange": 54,
+            "shadowSize": 2048,
+            "timer": true,
+            "dpr": 2,
+            "size": [
+              2880,
+              1694
+            ],
+            "samples": 0,
+            "finish": {
+              "distanceFromStartM": 8978.242759895056,
+              "elevationM": 69.89999999999999,
+              "gradientPercent": 2.807046996806622,
+              "lat": 50.810848,
+              "lon": 3.579489,
+              "x": 2424.6890468686115,
+              "z": 2430.3908686640093
+            },
+            "liveLighting": false,
+            "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Switchback/0.1.0 Chrome/156.0.8078.129 Electron/45.6.1 Safari/537.36",
+            "assets": {
+              "plan": {
+                "coniferViews": false,
+                "broadleafViews": true,
+                "closeConiferM": 0,
+                "closeConiferFadeM": 12,
+                "scannedRocks": false,
+                "groundDetail": false,
+                "groundColour": false,
+                "shoulderBlend": 0
+              },
+              "closeFir": false,
+              "rocks": false,
+              "groundDetail": false,
+              "groundColour": false
+            },
+            "canopies": {
+              "fir": false,
+              "broadleaf": true
+            },
+            "routeId": "flanders",
+            "worldMode": "current",
+            "stations": [
+              7000
+            ]
+          },
+          "frameMs": {
+            "n": 388,
+            "mean": 19.302835051546392,
+            "p50": 18.399999976158142,
+            "p95": 25.899999976158142,
+            "p99": 26.5,
+            "max": 27.80000001192093
+          },
+          "fps": 51.80586153948862,
+          "onePercentLowFps": 36.73094582989655,
+          "cpuSubmitMs": {
+            "n": 389,
+            "mean": 3.3622107947087225,
+            "p50": 3.300000011920929,
+            "p95": 5.100000023841858,
+            "p99": 6.900000035762787,
+            "max": 7.400000035762787
+          },
+          "gpuWorldMs": {
+            "n": 64,
+            "mean": 11.835089453125,
+            "p50": 11.810083,
+            "p95": 15.397333,
+            "p99": 15.874665,
+            "max": 15.874665
+          },
+          "calls": {
+            "n": 389,
+            "mean": 157.47300771208225,
+            "p50": 159,
+            "p95": 162,
+            "p99": 163,
+            "max": 163
+          },
+          "triangles": {
+            "n": 389,
+            "mean": 301414.9820051414,
+            "p50": 303196,
+            "p95": 310968,
+            "p99": 315336,
+            "max": 315336
+          },
+          "memoryBefore": {
+            "distance": 7010.509758728243,
+            "tiles": 93,
+            "heap": 239000000,
+            "geometries": 155,
+            "textures": 29,
+            "trees": [
+              0,
+              0,
+              1342,
+              32,
+              0,
+              0,
+              1,
+              0,
+              0,
+              3,
+              0,
+              0,
+              3,
+              72
+            ],
+            "visible": "visible"
+          },
+          "memoryAfter": {
+            "distance": 7046.360265229552,
+            "tiles": 105,
+            "heap": 239000000,
+            "geometries": 167,
+            "textures": 29,
+            "trees": [
+              0,
+              0,
+              1615,
+              28,
+              0,
+              0,
+              1,
+              0,
+              0,
+              15,
+              0,
+              0,
+              15,
+              59
+            ],
+            "visible": "visible"
+          }
+        },
+        "after": {
+          "setup": {
+            "gpu": "ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)",
+            "forestRange": 54,
+            "shadowSize": 2048,
+            "timer": true,
+            "dpr": 2,
+            "size": [
+              2880,
+              1694
+            ],
+            "samples": 0,
+            "finish": {
+              "distanceFromStartM": 8978.242759895056,
+              "elevationM": 69.89999999999999,
+              "gradientPercent": 2.807046996806622,
+              "lat": 50.810848,
+              "lon": 3.579489,
+              "x": 2424.6890468686115,
+              "z": 2430.3908686640093
+            },
+            "liveLighting": false,
+            "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Switchback/0.1.0 Chrome/156.0.8078.129 Electron/45.6.1 Safari/537.36",
+            "assets": {
+              "plan": {
+                "coniferViews": false,
+                "broadleafViews": true,
+                "closeConiferM": 0,
+                "closeConiferFadeM": 12,
+                "scannedRocks": false,
+                "groundDetail": true,
+                "groundColour": true,
+                "shoulderBlend": 0.45
+              },
+              "closeFir": false,
+              "rocks": false,
+              "groundDetail": true,
+              "groundColour": true
+            },
+            "canopies": {
+              "fir": false,
+              "broadleaf": true
+            },
+            "routeId": "flanders",
+            "worldMode": "current",
+            "stations": [
+              7000
+            ]
+          },
+          "frameMs": {
+            "n": 373,
+            "mean": 20.044504021511642,
+            "p50": 19.900000035762787,
+            "p95": 26.5,
+            "p99": 27.19999998807907,
+            "max": 27.400000035762787
+          },
+          "fps": 49.888986972529025,
+          "onePercentLowFps": 36.59652332629218,
+          "cpuSubmitMs": {
+            "n": 374,
+            "mean": 3.481818181786308,
+            "p50": 3.300000011920929,
+            "p95": 5.5,
+            "p99": 7,
+            "max": 7.599999964237213
+          },
+          "gpuWorldMs": {
+            "n": 62,
+            "mean": 12.60320785483871,
+            "p50": 12.835583,
+            "p95": 16.167416,
+            "p99": 16.4815,
+            "max": 16.4815
+          },
+          "calls": {
+            "n": 374,
+            "mean": 157.22994652406416,
+            "p50": 159,
+            "p95": 162,
+            "p99": 163,
+            "max": 163
+          },
+          "triangles": {
+            "n": 374,
+            "mean": 300640.8128342246,
+            "p50": 303196,
+            "p95": 310960,
+            "p99": 315336,
+            "max": 315336
+          },
+          "memoryBefore": {
+            "distance": 7010.459584088683,
+            "tiles": 85,
+            "heap": 239000000,
+            "geometries": 150,
+            "textures": 30,
+            "trees": [
+              0,
+              0,
+              1343,
+              32,
+              0,
+              0,
+              1,
+              0,
+              0,
+              3,
+              0,
+              0,
+              3,
+              72
+            ],
+            "visible": "visible"
+          },
+          "memoryAfter": {
+            "distance": 7046.395266913467,
+            "tiles": 105,
+            "heap": 239000000,
+            "geometries": 166,
+            "textures": 30,
+            "trees": [
+              0,
+              0,
+              1615,
+              28,
+              0,
+              0,
+              1,
+              0,
+              0,
+              15,
+              0,
+              0,
+              15,
+              59
+            ],
+            "visible": "visible"
+          }
+        }
+      }
+    },
+    {
+      "route": "richmond",
+      "station": 4500,
+      "captures": {
+        "before": {
+          "setup": {
+            "gpu": "ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)",
+            "shadowSize": 2048,
+            "timer": true,
+            "dpr": 2,
+            "size": [
+              2880,
+              1694
+            ],
+            "samples": 0,
+            "finish": {
+              "distanceFromStartM": 10897.541123932668,
+              "elevationM": 14.02,
+              "gradientPercent": -7.199598902225592,
+              "lat": 51.451901,
+              "lon": -0.267341,
+              "x": 1284.3702758134596,
+              "z": 3342.8576970605213
+            },
+            "liveLighting": false,
+            "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Switchback/0.1.0 Chrome/156.0.8078.129 Electron/45.6.1 Safari/537.36",
+            "assets": {
+              "closeFir": false,
+              "rocks": false,
+              "groundDetail": false,
+              "groundColour": false
+            },
+            "canopies": {
+              "fir": false,
+              "broadleaf": false
+            },
+            "routeId": "richmond-park",
+            "worldMode": "current",
+            "stations": [
+              4500
+            ]
+          },
+          "frameMs": {
+            "n": 270,
+            "mean": 27.74222222213392,
+            "p50": 27.100000023841858,
+            "p95": 30.399999976158142,
+            "p99": 30.900000035762787,
+            "max": 32.19999998807907
+          },
+          "fps": 36.04613905810897,
+          "onePercentLowFps": 31.779661004909645,
+          "cpuSubmitMs": {
+            "n": 271,
+            "mean": 5.081918818044486,
+            "p50": 3.599999964237213,
+            "p95": 8.400000035762787,
+            "p99": 8.900000035762787,
+            "max": 9
+          },
+          "gpuWorldMs": {
+            "n": 44,
+            "mean": 22.339923590909095,
+            "p50": 21.609416,
+            "p95": 24.571667,
+            "p99": 24.671415,
+            "max": 24.671415
+          },
+          "calls": {
+            "n": 271,
+            "mean": 126.61623616236163,
+            "p50": 128,
+            "p95": 129,
+            "p99": 129,
+            "max": 129
+          },
+          "triangles": {
+            "n": 271,
+            "mean": 768552.3505535056,
+            "p50": 773991,
+            "p95": 780874,
+            "p99": 780874,
+            "max": 780874
+          },
+          "memoryBefore": {
+            "distance": 4511.487458358775,
+            "tiles": 59,
+            "heap": 44700000,
+            "geometries": 92,
+            "textures": 12,
+            "trees": [
+              84,
+              0,
+              0,
+              403,
+              87,
+              46
+            ],
+            "visible": "visible"
+          },
+          "memoryAfter": {
+            "distance": 4550.259009758156,
+            "tiles": 105,
+            "heap": 44700000,
+            "geometries": 107,
+            "textures": 12,
+            "trees": [
+              84,
+              0,
+              0,
+              422,
+              91,
+              47
+            ],
+            "visible": "visible"
+          }
+        },
+        "after": {
+          "setup": {
+            "gpu": "ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)",
+            "forestRange": 54,
+            "shadowSize": 2048,
+            "timer": true,
+            "dpr": 2,
+            "size": [
+              2880,
+              1694
+            ],
+            "samples": 0,
+            "finish": {
+              "distanceFromStartM": 10897.541123932668,
+              "elevationM": 14.02,
+              "gradientPercent": -7.199598902225592,
+              "lat": 51.451901,
+              "lon": -0.267341,
+              "x": 1284.3702758134596,
+              "z": 3342.8576970605213
+            },
+            "liveLighting": false,
+            "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Switchback/0.1.0 Chrome/156.0.8078.129 Electron/45.6.1 Safari/537.36",
+            "assets": {
+              "plan": {
+                "coniferViews": false,
+                "broadleafViews": true,
+                "closeConiferM": 0,
+                "closeConiferFadeM": 12,
+                "scannedRocks": false,
+                "groundDetail": true,
+                "groundColour": true,
+                "shoulderBlend": 0.45
+              },
+              "closeFir": false,
+              "rocks": false,
+              "groundDetail": true,
+              "groundColour": true
+            },
+            "canopies": {
+              "fir": false,
+              "broadleaf": true
+            },
+            "routeId": "richmond-park",
+            "worldMode": "current",
+            "stations": [
+              4500
+            ]
+          },
+          "frameMs": {
+            "n": 341,
+            "mean": 21.95923753672681,
+            "p50": 22.30000001192093,
+            "p95": 28.100000023841858,
+            "p99": 28.80000001192093,
+            "max": 29
+          },
+          "fps": 45.53892175570762,
+          "onePercentLowFps": 34.602076135272206,
+          "cpuSubmitMs": {
+            "n": 342,
+            "mean": 3.924561404519611,
+            "p50": 3.300000011920929,
+            "p95": 7.800000011920929,
+            "p99": 10.199999988079071,
+            "max": 12.699999988079071
+          },
+          "gpuWorldMs": {
+            "n": 56,
+            "mean": 14.805093303571425,
+            "p50": 15.307833,
+            "p95": 17.690167,
+            "p99": 17.782333,
+            "max": 17.782333
+          },
+          "calls": {
+            "n": 342,
+            "mean": 140.140350877193,
+            "p50": 140,
+            "p95": 142,
+            "p99": 142,
+            "max": 142
+          },
+          "triangles": {
+            "n": 342,
+            "mean": 391589.61988304096,
+            "p50": 391490,
+            "p95": 395906,
+            "p99": 395906,
+            "max": 395906
+          },
+          "memoryBefore": {
+            "distance": 4511.33924087177,
+            "tiles": 86,
+            "heap": 157000000,
+            "geometries": 138,
+            "textures": 30,
+            "trees": [
+              0,
+              0,
+              8239,
+              139,
+              0,
+              0,
+              4,
+              0,
+              0,
+              99,
+              0,
+              0,
+              99,
+              554
+            ],
+            "visible": "visible"
+          },
+          "memoryAfter": {
+            "distance": 4549.88183852942,
+            "tiles": 105,
+            "heap": 157000000,
+            "geometries": 145,
+            "textures": 30,
+            "trees": [
+              0,
+              0,
+              7853,
+              133,
+              0,
+              0,
+              4,
+              0,
+              0,
+              102,
+              0,
+              0,
+              102,
+              605
+            ],
+            "visible": "visible"
+          }
+        }
+      }
+    }
+  ],
+  "richmondStress": {
+    "seconds": 15,
+    "speedMs": 20,
+    "startM": 10820,
+    "frames": 714,
+    "missingAheadFrames": 0,
+    "wrapped": true
+  },
+  "richmondSweep": {
+    "stations": 110,
+    "missing": 0,
+    "lost": 0
+  }
+}

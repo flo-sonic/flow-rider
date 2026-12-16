@@ -1,4 +1,4 @@
-window.encodeRiderClip = async (distance) => {
+window.encodeRiderClip = async (distance, { speedMs = 8, seconds = 6 } = {}) => {
   const w = window.auditWorld, render = w.tick.bind(w)
   const target = new ClipTarget()
   const width = 1440, height = 848, fps = 30
@@ -12,9 +12,9 @@ window.encodeRiderClip = async (distance) => {
     const pos = w.lanePoint(distance - 16)
     w.terrain.update(pos.x, pos.z, Infinity)
     w.cornering.reset(distance - 16); w.camReady = false; w.lastDistanceM = distance - 16
-    for (let i = -60; i < 0; i++) render(1000 / fps, { distanceM: distance + i * 8 / fps, speedMs: 8, cadence: 85 })
-    for (let i = 0; i < 180; i++) {
-      render(1000 / fps, { distanceM: distance + i * 8 / fps, speedMs: 8, cadence: 85 })
+    for (let i = -60; i < 0; i++) render(1000 / fps, { distanceM: distance + i * speedMs / fps, speedMs, cadence: 85 })
+    for (let i = 0; i < Math.round(seconds * fps); i++) {
+      render(1000 / fps, { distanceM: distance + i * speedMs / fps, speedMs, cadence: 85 })
       ctx.drawImage(w.renderer.domElement, 0, 0, width, height)
       const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) })
       encoder.encode(frame, { keyFrame: i % 60 === 0 }); frame.close()

@@ -54,9 +54,11 @@ try {
   })
   await writeFile(join(out, 'setup.json'), JSON.stringify({ ...setup, routeId, worldMode, stations, date: new Date().toISOString() }, null, 2))
   if (process.env.MARK_SKYLINE) await p.evaluate(() => { window.markSkyline = true })
-  const encoded = await p.evaluate(async d => window.encodeRiderClip(d), stations[0])
+  const speedMs = Number(process.env.CLIP_SPEED_MS ?? 8), seconds = Number(process.env.CLIP_SECONDS ?? 6)
+  if (!(speedMs > 0 && speedMs <= 40 && seconds > 0 && seconds <= 60)) throw Error('Invalid clip speed or duration')
+  const encoded = await p.evaluate(async ({ d, speedMs, seconds }) => window.encodeRiderClip(d, { speedMs, seconds }), { d: stations[0], speedMs, seconds })
   await writeFile(join(out, 'ride.mp4'), Buffer.from(encoded, 'base64'))
-  console.log('encoded six seconds at 30 FPS offline')
+  console.log('encoded', seconds, 'seconds at 30 FPS offline, speed', speedMs, 'm/s')
 
 } finally {
   await app?.close()

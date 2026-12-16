@@ -32,3 +32,15 @@ data = np.stack([channels[0], channels[1], channels[1]], axis=2)
 out = root.parent / 'src/world/assets/terrain-detail.png'
 Image.fromarray(np.rint(data * 255).astype('u1')).save(out)
 print(out, out.stat().st_size)
+
+# Preserve the scan's small-scale colour changes as well as its luminance.
+# Normalising each channel keeps the route's regional palette in control.
+rgb = np.asarray(Image.open(cache / 'grass.jpg').convert('RGB').resize((512, 512), Image.Resampling.LANCZOS), dtype=float) / 255
+linear = np.where(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055) ** 2.4)
+chroma = linear / np.maximum(linear.mean(axis=(0, 1)), .01)
+chroma /= np.maximum((chroma @ np.array([.2126, .7152, .0722]))[..., None], .01)
+chroma = np.clip(chroma * .5, .04, .95)
+srgb = np.where(chroma <= .0031308, chroma * 12.92, 1.055 * chroma ** (1 / 2.4) - .055)
+out = root.parent / 'src/world/assets/terrain-chroma.png'
+Image.fromarray(np.rint(srgb * 255).astype('u1')).save(out)
+print(out, out.stat().st_size)

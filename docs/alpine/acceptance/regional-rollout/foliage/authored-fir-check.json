@@ -1,0 +1,6 @@
+{
+  "route": "alpe-dhuez",
+  "minimumDistantCoverageRatio": 0.8846231561931703,
+  "requiredRatio": 0.85,
+  "passed": true
+}
