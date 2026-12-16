@@ -374,14 +374,15 @@ function buildHelmet(mat: Record<string, THREE.Material>): THREE.Group {
  */
 function buildEyewear(mat: Record<string, THREE.Material>): THREE.Group {
   const glasses = new THREE.Group()
-  glasses.position.set(0, 0.018, 0.03)
+  glasses.position.set(0, 0.018, 0.034)
   glasses.rotation.x = 0.1 // pantoscopic tilt: bottom of the lens closer to the cheeks
   const R = new THREE.Vector3(0.088, 1, 0.104) // wrap radii (x, -, z) around the head centre
   const H = 0.05 // lens height at the centre
   const span = 0.74 * Math.PI
-  // Straight top edge; the lens gets shallower towards the temples (bottom edge sweeps up).
-  const height = (a: number) => H * (1 - 0.45 * (a / (span / 2)) ** 2)
-  const lensGeo = new THREE.CylinderGeometry(1, 1, H, 40, 6, true, -span / 2, span)
+  // Straight top edge; the lens gets shallower towards the temples (bottom edge sweeps up), with a
+  // cut-out at the centre for the nose.
+  const height = (a: number) => H * (1 - 0.45 * (a / (span / 2)) ** 2) - 0.019 * Math.exp(-((a / 0.14) ** 4))
+  const lensGeo = new THREE.CylinderGeometry(1, 1, H, 120, 6, true, -span / 2, span)
   const lp = lensGeo.getAttribute('position')
   for (let i = 0; i < lp.count; i++) {
     const a = Math.atan2(lp.getX(i), lp.getZ(i))
@@ -408,15 +409,15 @@ function buildEyewear(mat: Record<string, THREE.Material>): THREE.Group {
   // Frame: slim dark top bar, finer bottom rim, along the lens edges.
   const edge = (y: (a: number) => number, scale: number) => {
     const pts: THREE.Vector3[] = []
-    for (let k = 0; k <= 24; k++) {
-      const a = -span / 2 + (span * k) / 24
+    for (let k = 0; k <= 96; k++) {
+      const a = -span / 2 + (span * k) / 96
       pts.push(new THREE.Vector3(Math.sin(a) * R.x * scale, y(a), Math.cos(a) * R.z * scale))
     }
     return new THREE.CatmullRomCurve3(pts)
   }
   glasses.add(
     new THREE.Mesh(new THREE.TubeGeometry(edge(() => H / 2, 1.01), 48, 0.002, 6), mat.eyewearFrame),
-    new THREE.Mesh(new THREE.TubeGeometry(edge((a) => H / 2 - height(a), 1.005), 48, 0.0012, 6), mat.eyewearFrame),
+    new THREE.Mesh(new THREE.TubeGeometry(edge((a) => H / 2 - height(a), 1.005), 160, 0.0012, 6), mat.eyewearFrame),
   )
   // Arms from the lens ends back to the ears, below the helmet's rim.
   for (const side of [-1, 1]) {
@@ -433,6 +434,21 @@ function buildEyewear(mat: Record<string, THREE.Material>): THREE.Group {
 const c = (hex: number) => new THREE.Color(hex)
 const FLUSH = c(0xb0644a) // warmer skin over the knees
 const SKIN_SHEEN = c(0x5a2a1c)
+/** GLSL: 3D value noise in 0..1, and bump mapping by a height's screen derivatives (Mikkelsen). */
+const SKIN_NOISE = `
+float skinHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float skinNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(skinHash(i), skinHash(i + vec3(1, 0, 0)), f.x), mix(skinHash(i + vec3(0, 1, 0)), skinHash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(skinHash(i + vec3(0, 0, 1)), skinHash(i + vec3(1, 0, 1)), f.x), mix(skinHash(i + vec3(0, 1, 1)), skinHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+vec3 skinBump(vec3 surfPos, vec3 n, vec2 dHdxy, float faceDir) {
+  vec3 sx = dFdx(surfPos), sy = dFdy(surfPos);
+  vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1) * faceDir;
+  return normalize(abs(det) * n - sign(det) * (dHdxy.x * r1 + dHdxy.y * r2));
+}
+`
 const SKIN_SHEEN_LINEAR = SKIN_SHEEN.toArray().map(v => v.toFixed(4)).join(', ')
 // Minimal kit: plain sky-blue jersey (side panels, pocket trims, collar and cuffs only a shade
 // deeper), black bibs with leg grippers, white socks. Deliberately no logos or wordmarks.
@@ -538,7 +554,7 @@ export class RiderAvatar {
       // Lycra sheen (fabric only, see the shader below) shows the form of the dark bibs.
       body: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.72, sheen: 1, sheenRoughness: 0.5, sheenColor: 0x5c6670 }),
       // Head and neck skin: a warm sheen stands in for light scattered under the skin.
-      head: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, sheen: 1, sheenRoughness: 0.6, sheenColor: SKIN_SHEEN }),
+      head: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, ior: 1.4, sheen: 1, sheenRoughness: 0.6, sheenColor: SKIN_SHEEN }),
       shoe: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }),
       helmet: new THREE.MeshStandardMaterial({ color: 0xeeefed, roughness: 0.38, metalness: 0.02 }), // white shell
       helmetRidge: new THREE.MeshStandardMaterial({ color: 0x8a8f95, roughness: 0.35, metalness: 0.35 }),
@@ -569,15 +585,29 @@ export class RiderAvatar {
         .replace('#include <normal_fragment_maps>', 'vec3 untexturedNormal = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(untexturedNormal, normal, vFabric));')
     }
 
-    // Head: hair strands (normal map) and a rougher, sheen-free surface where there is hair.
+    // Head: hair strands (normal map) and a rougher, sheen-free surface where there is hair. Bare
+    // skin gets pores, blotchy colour and, on the jaw, stubble, all from noise on the model-space
+    // position (metres) and faded out once a pore is smaller than a pixel; nose, forehead and lips shine.
     mat.head.normalMap = hairNormal()
     mat.head.normalScale.set(0.9, 0.9)
     mat.head.onBeforeCompile = shader => {
-      shader.vertexShader = 'attribute float hair; varying float vHair;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvHair = hair;')
-      shader.fragmentShader = 'varying float vHair;\n' + shader.fragmentShader
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.55, 0.8, vHair);')
+      shader.vertexShader = 'attribute float hair; attribute vec2 face; varying float vHair; varying vec2 vFace; varying vec3 vSkin;\n' +
+        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvHair = hair; vFace = face; vSkin = position;')
+      shader.fragmentShader = 'varying float vHair; varying vec2 vFace; varying vec3 vSkin;\n' + SKIN_NOISE + shader.fragmentShader
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float skinFade = 1.0 - smoothstep(0.0004, 0.0012, length(fwidth(vSkin)));
+          float bare = 1.0 - vHair;
+          diffuseColor.rgb *= 1.0 + bare * (0.07 * (skinNoise(vSkin * 70.0) - 0.5) + 0.04 * (skinNoise(vSkin * 260.0) - 0.5));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.95, 0.93), bare * smoothstep(0.45, 0.8, skinNoise(vSkin * 35.0 + 7.0)) * 0.5);
+          float stubble = vFace.y * mix(0.5, 0.25 + 0.75 * smoothstep(0.45, 0.8, skinNoise(vSkin * 2400.0)), skinFade);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.8, 0.81, 0.85), stubble);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.52 - 0.17 * vFace.x, 0.8, vHair);')
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.sheenColor *= 1.0 - vHair;')
-        .replace('#include <normal_fragment_maps>', 'vec3 untexturedNormal = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(untexturedNormal, normal, vHair));')
+        .replace('#include <normal_fragment_maps>', `vec3 untexturedNormal = normal;
+          #include <normal_fragment_maps>
+          normal = normalize(mix(untexturedNormal, normal, vHair));
+          float pore = 0.00004 * (1.0 - vHair) * skinFade * (smoothstep(0.35, 0.75, skinNoise(vSkin * 900.0)) + 0.5 * skinNoise(vSkin * 2600.0) - 0.4 * vFace.x);
+          normal = skinBump(-vViewPosition, normal, vec2(dFdx(pore), dFdy(pore)), faceDirection);`)
     }
 
     this.buildBike(mat)
@@ -655,6 +685,7 @@ export class RiderAvatar {
       neckNormals.setXYZ(j, throatSeam.x, throatSeam.y, throatSeam.z); neckNormals.setXYZ(24 * rows + j, throatSeam.x, throatSeam.y, throatSeam.z)
     }
     neckGeo.setAttribute('hair', new THREE.BufferAttribute(neckHair, 1))
+    neckGeo.setAttribute('face', new THREE.BufferAttribute(new Float32Array(neckHair.length * 2), 2))
     neckGeo.setAttribute('color', new THREE.BufferAttribute(neckColor, 3))
     this.neck = new THREE.Mesh(neckGeo, mat.head)
     const head = new THREE.Mesh(riderHead(KIT.skin), mat.head)
