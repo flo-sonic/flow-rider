@@ -16,6 +16,9 @@ const compact = chunk.replace(
     float c = texture2DCompare(shadowMap, uv + vec2(0., texel.y), shadowCoord.z);
     float d = texture2DCompare(shadowMap, uv + texel, shadowCoord.z);
     shadow = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    // Fade over the outer quarter of the moving sun box (28 m).
+    vec2 edge = abs(shadowCoord.xy - 0.5);
+    shadow = mix(shadow, 1.0, smoothstep(0.375, 0.5, max(edge.x, edge.y)));
   `,
 )
 
@@ -26,14 +29,44 @@ const lights = THREE.ShaderChunk.lights_fragment_begin.replace(
   '$1 if (any(greaterThan(spotLight.color, vec3(0.0)))) { $2 }',
 )
 
+// Fall off with receiver distance even when the light shines down the road.
+// The box-edge fade above still protects the sides during turns.
+const distanceLights = lights.replace(
+  /(getShadow\( directionalShadowMap[^;]+?\)) : 1\.0;/,
+  'mix($1, 1.0, smoothstep(48.0, 155.0, length(vViewPosition))) : 1.0;',
+)
+
 export function filterShadows(material: THREE.Material) {
   const previous = material.onBeforeCompile
   const key = material.customProgramCacheKey()
   material.customProgramCacheKey = () => 'alpine-pcf-' + key
   material.onBeforeCompile = function (shader, renderer) {
     previous.call(this, shader, renderer)
-    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', lights)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', distanceLights)
       .replace('#include <shadowmap_pars_fragment>', compact)
+  }
+}
+
+export const ROCK_RANGE_M = 215
+
+/** Fade at the streaming boundary without ever rescaling a placement.
+ * The model translation tracks the rider every frame, between slot updates. */
+export function fadeGroundDetail(material: THREE.Material, endM = ROCK_RANGE_M) {
+  const previous = material.onBeforeCompile
+  const key = material.customProgramCacheKey()
+  material.transparent = true
+  material.forceSinglePass = true
+  material.customProgramCacheKey = () => 'ground-fade-' + endM + '-' + key
+  material.onBeforeCompile = function (shader, renderer) {
+    previous.call(this, shader, renderer)
+    shader.vertexShader = 'varying float vGroundOpacity;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      float rangeM = length(instanceMatrix[3].xz + modelMatrix[3].xz);
+      vGroundOpacity = 1.0 - smoothstep(${(endM * 0.75).toFixed(2)}, ${endM.toFixed(2)}, rangeM);
+      if (vGroundOpacity <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+    `)
+    shader.fragmentShader = 'varying float vGroundOpacity;\n' + shader.fragmentShader.replace(
+      '#include <opaque_fragment>', 'diffuseColor.a *= vGroundOpacity;\n#include <opaque_fragment>')
   }
 }
 

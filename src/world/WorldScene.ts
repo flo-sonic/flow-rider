@@ -24,6 +24,7 @@ import { Cornering, keepInView, swingToward } from './cornering'
 import { LanePacing } from './lanePacing'
 import { ROAD_STEP_M, roundRoadBends } from './roadBends'
 import { RoutePath, smoothRoutePoints } from './RoutePath'
+import { DAYLIGHT_EXPOSURE, FOREST_HALF_M, FOREST_AHEAD_M } from './forestLighting'
 import { Forest } from './Forest'
 import { ScenerySpawner } from './ScenerySpawner'
 import { HORIZON_COLOR, SUN_DIRECTION, buildSkyDome, setClouds } from './SkyDome'
@@ -174,8 +175,6 @@ export class WorldScene {
     sun.position.copy(SUN_DIRECTION).multiplyScalar(SUN_DISTANCE)
     sun.castShadow = true
     sun.shadow.mapSize.setScalar(options.performanceMode ? SHADOW_MAP / 2 : SHADOW_MAP)
-    const h = SHADOW_HALF_M
-    Object.assign(sun.shadow.camera, { left: -h, right: h, top: h, bottom: -h, near: 10, far: 400 })
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.04
     this.rider.group.traverse((o) => (o.castShadow = o.receiveShadow = o instanceof THREE.Mesh))
@@ -192,6 +191,12 @@ export class WorldScene {
 
   setRoute(points: RoutePoint[], info: { name?: string } & RouteMeta = {}, landscape?: Landscape, startM = 0) {
     this.disposeRoute()
+    const mapped = landscape?.environment.features.vegetation
+    const h = mapped ? FOREST_HALF_M : SHADOW_HALF_M
+    const camera = this.sun.shadow.camera
+    Object.assign(camera, { left: -h, right: h, top: h, bottom: -h, near: 10, far: 400 })
+    camera.updateProjectionMatrix()
+    this.renderer.toneMappingExposure = 1.05 * (mapped ? DAYLIGHT_EXPOSURE : 1)
     setClouds(this.sky, !!landscape?.environment.features.atmosphere)
     if (!this.lighting) {
       this.hemi.intensity = landscape?.environment.features.atmosphere ? 1.52 : 1.1
@@ -399,7 +404,7 @@ export class WorldScene {
       this.camera.rotateZ(cornering.lean * CAMERA_ROLL)
     }
     this.sky.position.copy(this.camera.position)
-    this.sun.target.position.copy(this.heading(d)).multiplyScalar(SHADOW_AHEAD_M)
+    this.sun.target.position.copy(this.heading(d)).multiplyScalar(this.scenery instanceof Forest ? FOREST_AHEAD_M : SHADOW_AHEAD_M)
     this.sun.position.copy(this.lighting?.lightDir ?? SUN_DIRECTION).multiplyScalar(SUN_DISTANCE).add(this.sun.target.position)
 
     this.updateGhost(dt, frame.ghostDistanceM ?? null, riderPos)
@@ -569,8 +574,14 @@ export class WorldScene {
 
   private applyFog() {
     const mapped = !!this.terrain?.field.landscape
-    const density = (this.lighting?.fogDensity ?? BASE_FOG) * (mapped ? MAPPED_FOG : this.skyline ? FOG_WITH_SKYLINE : 1)
+    const rawDensity = (this.lighting?.fogDensity ?? BASE_FOG) * (mapped ? MAPPED_FOG : this.skyline ? FOG_WITH_SKYLINE : 1)
+    // Heavy weather previously saturated local hills to the bright horizon
+    // colour before the more distant skyline even began to fade.
+    const extra = Math.max(0, rawDensity - 0.001)
+    const density = mapped ? Math.min(rawDensity, 0.001) + extra / (1 + extra / 0.00065) : rawDensity
     this.fog.density = density
+    this.fog.color.copy(this.lighting?.skyHorizon ?? HORIZON_COLOR)
+    if (mapped) this.fog.color.lerp(this.lighting?.skyTop ?? (this.sky.material as THREE.ShaderMaterial).uniforms.top.value, 0.35).multiplyScalar(0.78)
     // Mapped ranges continue the near fog from the edge of the local tiles,
     // so each ridge behind the next is a step paler.
     this.haze.hazeBase.value = mapped ? 1 - Math.exp(-((density * MAPPED_TILE_EDGE_M) ** 2)) : 0.1
@@ -677,7 +688,6 @@ export class WorldScene {
     ;(u.sunDir.value as THREE.Vector3).copy(l.skyDir)
     u.glow.value = l.sunGlow
     this.background.copy(l.skyHorizon)
-    this.fog.color.copy(l.skyHorizon)
     this.applyFog()
     this.sun.position.copy(l.lightDir).multiplyScalar(SUN_DISTANCE).add(this.sun.target.position)
     this.sun.color.copy(l.lightColor)
@@ -688,7 +698,9 @@ export class WorldScene {
     this.hemi.intensity = l.hemiIntensity
     this.ambient.intensity = l.ambient
     this.rider.setEnvironmentIntensity(Math.min(0.7, l.lightIntensity * 0.08 + l.hemiIntensity * 0.2 + l.ambient * 0.2))
-    this.renderer.toneMappingExposure = l.exposure
+    // Keep moonlight and dusk legible as the live sun sets.
+    const daylight = this.scenery instanceof Forest ? THREE.MathUtils.smoothstep(l.skyDir.y, 0, 0.35) : 0
+    this.renderer.toneMappingExposure = l.exposure * THREE.MathUtils.lerp(1, DAYLIGHT_EXPOSURE, daylight)
     this.lights.setLevel(bikeLightLevel(THREE.MathUtils.radToDeg(Math.asin(l.skyDir.y))))
     this.birds.setDaylight(l.skyDir.y > BIRDS_SUN_ELEVATION)
   }

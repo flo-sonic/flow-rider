@@ -15,6 +15,15 @@ describe('regional environment migration', () => {
       expect(await routeFingerprint(route.points)).toBe((hashes as Record<string, string>)[route.id])
     }
   })
+  it.each(PRESETS.filter(route => routeEnvironment(route.id)?.enabled))(
+    'loads the shared terrain, vegetation and atmosphere for $id', async route => {
+      const map = await loadLandscape(route.id, route.points)
+      expect(map?.environment.features).toMatchObject({
+        terrain: true, vegetation: true, atmosphere: true, road: true, buildings: true,
+      })
+      map?.disposeRelief()
+    },
+  )
   it('loads the Richmond geographical package and retains a continuous measured lap', async () => {
     const route = PRESETS.find(p => p.id === 'richmond-park')!
     expect(hasLandscape(route.id)).toBe(true)
