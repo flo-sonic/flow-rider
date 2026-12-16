@@ -39,8 +39,8 @@ describe('rider avatar motion', () => {
     const { bike, legs, arms } = inside(r)
     stroke(r, cadence, { standing, effort }, () => {
       for (const { bones, shoe } of legs) {
-        // Ankle: from the shoe, in the shoe's frame (ankle offset minus shoe offset), on the rocking bike.
-        const ankle = new THREE.Vector3(0, 0.05, -0.065).applyQuaternion(shoe.quaternion).add(shoe.position).applyQuaternion(bike.quaternion)
+        // Ankle: from the shoe (its origin is the pedal axle), in the shoe's frame, on the rocking bike.
+        const ankle = new THREE.Vector3(0, 0.085, -0.075).applyQuaternion(shoe.quaternion).add(shoe.position).applyQuaternion(bike.quaternion)
         expect(chainEnd(bones[1], SHIN).distanceTo(ankle)).toBeLessThan(2e-3)
         expect(bones[0].position.distanceTo(bones[1].position)).toBeCloseTo(THIGH, 3)
       }

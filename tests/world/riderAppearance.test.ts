@@ -36,15 +36,15 @@ describe('rider visual detail', () => {
     expect(helmet.max.y).toBeGreaterThan(head.max.y)
     rider.dispose()
   })
-  it('releases the shared cloth texture exactly once', () => {
+  it('releases the shared cloth and hair textures exactly once each', () => {
     const rider = new RiderAvatar(), maps = new Set<THREE.Texture>()
     rider.group.traverse(o => {
       if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial && o.material.normalMap) maps.add(o.material.normalMap)
     })
-    expect(maps.size).toBe(1)
+    expect(maps.size).toBe(2)
     const disposed = vi.fn()
     for (const map of maps) map.addEventListener('dispose', disposed)
     rider.dispose()
-    expect(disposed).toHaveBeenCalledTimes(1)
+    expect(disposed).toHaveBeenCalledTimes(2)
   })
 })
