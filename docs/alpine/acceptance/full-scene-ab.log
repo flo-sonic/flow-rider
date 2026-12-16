@@ -1,0 +1,6 @@
+0 current 29.45 ms GPU p50 22.68 ms 44 queries building triangles 368398
+0 baseline 29.37 ms GPU p50 22.69 ms 45 queries building triangles 368398
+1 current 29.15 ms GPU p50 22.86 ms 45 queries building triangles 368398
+1 baseline 29.85 ms GPU p50 22.68 ms 44 queries building triangles 368398
+current      29.45 29.15 → 29.30 ms 34.1 FPS
+baseline     29.37 29.85 → 29.61 ms 33.8 FPS

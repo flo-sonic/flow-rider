@@ -1,4 +1,5 @@
 import { canopyImpostor } from './canopyImpostor'
+import { canopyVolume } from './canopyVolume'
 import firDimensions from './assets/fir-views.json'
 import broadleafDimensions from './assets/broadleaf-views.json'
 import * as THREE from 'three'
@@ -33,18 +34,17 @@ type Kind = typeof kinds[number]
 type Entry = { x: number; z: number; kind: Kind; matrix: THREE.Matrix4; tint: THREE.Color; shade?: THREE.Matrix4 }
 /** A tree or shrub put there by people: fruit trees and hedges in the village gardens. */
 export type Planted = { x: number; z: number; kind: 'broadleaf' | 'scrub'; size: number }
-// Share of the near representation (wood and lit sprays) for one tree, by its
-// distance from the rider. The painted planes take the remainder.
+// Share of the near wood and foliage, by distance from the rider.
+// The distant crown takes the complementary share.
 const NEAR_ALBEDO = { spruce: 1.75, larch: 1.4, broadleaf: 1.6 }
 const NEAR_SHARE = `
   float nearM = length(instanceMatrix[3].xz + modelMatrix[3].xz);
-  vNear = 1.0 - smoothstep(uNearRange - 20.0, uNearRange, nearM);
-  vCell = position * 8.0;`
-// Dissolve in the tree's own space, in cells of about a hand's width, so the
-// swap reads as foliage thickening rather than a pattern on the screen.
+  vNear = 1.0 - smoothstep(uNearRange - uNearFade, uNearRange, nearM);
+  `
+// Both representations must test the same pixel. Independent object-space
+// patterns leave holes where both meshes discard during the transition.
 const DISSOLVE = `varying float vNear;
-varying vec3 vCell;
-float dissolve() { return fract(sin(dot(floor(vCell), vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float dissolve() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 `
 
 // Soft occlusion where trunks, rocks and shrubs meet the ground. Fades out
@@ -132,8 +132,9 @@ export class Forest {
   private meshes = new Map<Kind, THREE.InstancedMesh>()
   private frames = new Map<Kind, THREE.InstancedMesh>()
   private near = new Map<Kind, THREE.InstancedMesh>()
-  /** Distance (m) inside which wood and lit sprays have fully replaced the painted planes. */
+  /** Outer distance (m) of the legacy near-tree transition. */
   readonly nearRange: { value: number }
+  private nearRanges = new Map<Kind, { value: number }>()
   private shadowCounts = new Map<Kind, number>()
   private contact = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), contactMaterial(), 3000)
   private scale = new THREE.Vector3()
@@ -144,9 +145,12 @@ export class Forest {
     this.nearRange = { value: frameRange }
     for (const kind of kinds) {
       const natural = !!this.canopy(kind)
-      const geo = natural ? canopyShape(kind === 'spruce' ? firDimensions : broadleafDimensions) : shape(kind)
+      const model = kind === 'spruce' && map.firViews ? map.firModel : undefined
+      this.nearRanges.set(kind, model ? { value: map.assets.closeConiferM } : this.nearRange)
+      const rock = kind === 'stone' ? map.rock : undefined
+      const geo = rock ? rock.geometry.clone().scale(2, 2, 2) : natural ? canopyShape(kind === 'spruce' ? firDimensions : broadleafDimensions) : shape(kind)
       const tree = kind === 'broadleaf' || kind === 'spruce' || kind === 'larch'
-      const mat = tree || kind === 'scrub'
+      const mat = rock ? rock.createMaterial() : tree || kind === 'scrub'
         ? new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, alphaTest: 0.32 })
         : new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: kind === 'stone' })
       if (natural) {
@@ -179,18 +183,31 @@ export class Forest {
       mesh.onAfterRender = () => { mesh.frustumCulled = true }
       if (tree || kind === 'scrub') wind.sway(mesh, kind === 'scrub' ? 1.7 : 10, kind === 'scrub' ? 0.09 : 0.32)
       if (tree) {
-        const nearRange = this.nearRange
-        // Near the rider, wood and lit foliage sprays replace the painted
-        // planes. Both use the same matrices; a screen-space dither swaps them
-        // over a 20 m band so no tree changes shape at a single distance.
+        const nearRange = this.nearRanges.get(kind)!
+        const nearFade = { value: model ? map.assets.closeConiferFadeM : 20 }
+        // Near the rider, wood and foliage replace the distant crown. Matching
+        // screen-space masks exchange their coverage over 12 m for the authored
+        // model, or 20 m for the legacy cards.
         const wood = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
-        const detail = new THREE.InstancedMesh(treeFrame(kind, undefined, natural), wood, 512)
+        if (model) { wood.map = model.bark.clone(); wood.color.setScalar(3.5) }
+        const detail = new THREE.InstancedMesh(model?.wood.clone() ?? treeFrame(kind, undefined, natural), wood, 512)
         detail.name = kind + '-frame'
         detail.receiveShadow = true
         // Lit sprays: brighter albedo to match the painted crowns' baked light.
-        const foliage = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.42, color: new THREE.Color().setScalar(NEAR_ALBEDO[kind]) })
+        const volume = model ? canopyVolume(firDimensions) : undefined
+        const foliage = model
+          ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.FrontSide, alphaTest: 0.2, color: new THREE.Color().setScalar(3.5) })
+          : new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.42, color: new THREE.Color().setScalar(NEAR_ALBEDO[kind]) })
         if (natural && kind === 'spruce') foliage.alphaTest = 0.28
-        const near = new THREE.InstancedMesh(crownCards(kind, natural), foliage, 512)
+        if (model) {
+          foliage.alphaTest = 0.2
+          foliage.map = new THREE.Texture(map.firViews!)
+          foliage.map.colorSpace = THREE.SRGBColorSpace
+          foliage.map.needsUpdate = true
+          this.crowns.push(foliage as THREE.MeshBasicMaterial)
+          foliage.userData.canopyExposure = 3.5
+        }
+        const near = new THREE.InstancedMesh(volume?.geometry ?? crownCards(kind, natural), foliage, 512)
         near.name = kind + '-near'
         for (const [part, material] of [[detail, wood], [near, foliage]] as const) {
           part.setColorAt(0, new THREE.Color())
@@ -198,19 +215,20 @@ export class Forest {
           // The original wind-animated canopy remains the only shadow caster.
           wind.sway(part, 10, 0.32)
           const bend = material.onBeforeCompile
-          material.customProgramCacheKey = () => 'alpine-near-' + part.name
+          material.customProgramCacheKey = () => 'alpine-near-' + part.name + (model ? '-model' : '-cards')
           material.onBeforeCompile = function (shader, renderer) {
             bend.call(this, shader, renderer)
             shader.uniforms.uNearRange = nearRange
-            shader.vertexShader = 'uniform float uNearRange;\nvarying float vNear;\nvarying vec3 vCell;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+            shader.uniforms.uNearFade = nearFade
+            shader.vertexShader = 'uniform float uNearRange; uniform float uNearFade;\nvarying float vNear;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
               #include <begin_vertex>
               ${NEAR_SHARE}
-              if (vNear < 0.001) transformed *= 0.0;
+              if (vNear < 0.001) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
             `)
             shader.fragmentShader = DISSOLVE + shader.fragmentShader
               .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\nif (vNear < 1.0 && dissolve() >= vNear) discard;')
               // Keep the outward normals on both faces of each spray.
-              .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '') + (part !== near ? '' : `
+              .replace('#include <normal_fragment_begin>', (model ? THREE.ShaderChunk.normal_fragment_begin : THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')) + (part !== near || model ? '' : `
                 // A spray seen edge-on smears into streaks: dissolve it, the others fill in.
                 float facing = abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition)));
                 if (facing < 0.12 + 0.3 * fract(dissolve() * 7.13)) discard;
@@ -219,6 +237,7 @@ export class Forest {
           part.frustumCulled = false
           part.onAfterRender = () => { part.frustumCulled = true }
         }
+        if (volume) canopyImpostor(near, volume)
         this.frames.set(kind, detail)
         this.near.set(kind, near)
         // The entire world is translated by -riderPos. Evaluate the distant
@@ -228,14 +247,16 @@ export class Forest {
         mat.onBeforeCompile = function (shader, renderer) {
           sway.call(this, shader, renderer)
           shader.uniforms.uNearRange = nearRange
-          shader.vertexShader = 'uniform float uNearRange;\nvarying float vNear;\nvarying vec3 vCell;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+          shader.uniforms.uNearFade = nearFade
+          shader.vertexShader = 'uniform float uNearRange; uniform float uNearFade;\nvarying float vNear;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
             #include <begin_vertex>
             vec2 relative = instanceMatrix[3].xz + modelMatrix[3].xz;
             vec2 seed = mod(floor(instanceMatrix[3].xz), 997.0);
             float horizon = ${RADIUS - FADE}.0 + ${FADE}.0 * fract(sin(dot(seed, vec2(12.9898, 78.233))) * 43758.5453);
-            transformed *= 1.0 - smoothstep(horizon - 140.0, horizon, length(relative));
+            float worldShare = 1.0 - smoothstep(horizon - 140.0, horizon, length(relative));
+            transformed *= worldShare;
             ${NEAR_SHARE}
-            if (vNear > 0.999) transformed *= 0.0;
+            if (vNear > 0.999 || worldShare < 0.001) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           `)
           shader.fragmentShader = DISSOLVE + shader.fragmentShader
             .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\nif (vNear > 0.0 && dissolve() < vNear) discard;')
@@ -520,7 +541,7 @@ export class Forest {
         if (scale < 1) m.scale(this.scale.setScalar(scale))
         batch.setMatrixAt(batch.count, m)
         batch.setColorAt(batch.count++, e.tint)
-        if (d < this.frameRange + STEP + 4) {
+        if (d < (this.nearRanges.get(e.kind)?.value ?? this.frameRange) + STEP + 4) {
           for (const part of [this.frames.get(e.kind), this.near.get(e.kind)]) {
             if (!part || part.count >= part.instanceMatrix.count) continue
             part.setMatrixAt(part.count, m)
@@ -555,6 +576,11 @@ export class Forest {
   }
 
   dispose() {
+    for (const mesh of this.meshes.values()) {
+      const material = mesh.material as THREE.MeshStandardMaterial
+      material.normalMap?.dispose()
+    }
+    for (const mesh of this.frames.values()) (mesh.material as THREE.MeshLambertMaterial).map?.dispose()
     for (const mesh of [...this.meshes.values(), ...this.near.values()]) (mesh.material as THREE.MeshLambertMaterial).map?.dispose()
     for (const child of this.group.children) {
       const mesh = child as THREE.InstancedMesh

@@ -1,0 +1,51 @@
+{
+  "gpu": "ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)",
+  "forestRange": 54,
+  "shadowSize": 2048,
+  "timer": true,
+  "dpr": 2,
+  "size": [
+    2880,
+    1694
+  ],
+  "samples": 0,
+  "finish": {
+    "distanceFromStartM": 24717.46488950994,
+    "elevationM": 2750.866666666667,
+    "gradientPercent": 6.940261460263445,
+    "lat": 46.528627,
+    "lon": 10.453123,
+    "x": -3831.9738542876034,
+    "z": -1530.4890843345565
+  },
+  "liveLighting": false,
+  "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Switchback/0.1.0 Chrome/156.0.8078.129 Electron/45.6.1 Safari/537.36",
+  "assets": {
+    "plan": {
+      "coniferViews": true,
+      "broadleafViews": false,
+      "closeConiferM": 36,
+      "closeConiferFadeM": 12,
+      "scannedRocks": true,
+      "groundDetail": true,
+      "groundColour": true,
+      "shoulderBlend": 0.82
+    },
+    "closeFir": true,
+    "rocks": true,
+    "groundDetail": true,
+    "groundColour": true
+  },
+  "canopies": {
+    "fir": true,
+    "broadleaf": false
+  },
+  "routeId": "stelvio",
+  "worldMode": "current",
+  "stations": [
+    180,
+    8100,
+    16140,
+    22140
+  ]
+}

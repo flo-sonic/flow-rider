@@ -230,7 +230,7 @@ export class TerrainMesh {
   readonly group = new THREE.Group()
   private tiles = new Map<string, THREE.Mesh>()
   private material = new THREE.MeshLambertMaterial({ vertexColors: true })
-  private pending: { i: number; j: number; row: number; pos: Float32Array; col: Float32Array } | null = null
+  private pending: { i: number; j: number; row: number; pos: Float32Array; col: Float32Array; edge: Float32Array } | null = null
 
   constructor(readonly field: TerrainField) {
     if (field.landscape) {
@@ -240,15 +240,19 @@ export class TerrainMesh {
         this.material.onBeforeCompile = shader => {
           shader.uniforms.scannedSurface = { value: Number(!!field.landscape!.surfaceMap) }
           shader.uniforms.surfaceRelief = { value: field.landscape!.style.surfaceReliefM }
+          shader.uniforms.surfaceColour = { value: field.landscape!.surfaceColour ?? this.material.map }
+          shader.uniforms.shoulderBlend = { value: field.landscape!.assets.shoulderBlend }
+          shader.uniforms.hasSurfaceColour = { value: Number(!!field.landscape!.surfaceColour) }
           shader.uniforms.faceMap = { value: field.landscape!.faceMap }
           shader.uniforms.faceStrength = { value: field.landscape!.style.faceDetail }
           shader.uniforms.reliefMap = { value: relief }
           shader.uniforms.bounds = { value: field.landscape!.reliefBounds }
-          shader.vertexShader = 'uniform vec4 bounds; uniform sampler2D reliefMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
+          shader.vertexShader = 'attribute float roadDistance; varying float vRoadDistance; uniform vec4 bounds; uniform sampler2D reliefMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
             shader.vertexShader.replace('#include <color_vertex>', `
               #include <color_vertex>
               vSide = position / 13.0;
               vSideNormal = normal;
+              vRoadDistance = roadDistance;
               float region = smoothstep(230.0, 545.0, length(position.xz + modelMatrix[3].xz));
               vFace.xy = (position.xz + position.y * vec2(0.31, -0.46)) / 345.0;
               vFace.z = region;
@@ -258,15 +262,21 @@ export class TerrainMesh {
                 vColor.rgb = mix(vColor.rgb, textureLod(reliefMap, vec2(uvRegion.x, 1.0 - uvRegion.y), 0.0).rgb, region);
               }
             `)
-          shader.fragmentShader = 'uniform float scannedSurface; uniform float surfaceRelief; uniform float faceStrength; uniform sampler2D faceMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
+          shader.fragmentShader = 'uniform float shoulderBlend; uniform sampler2D surfaceColour; uniform float hasSurfaceColour; varying float vRoadDistance; uniform float scannedSurface; uniform float surfaceRelief; uniform float faceStrength; uniform sampler2D faceMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
             shader.fragmentShader.replace('#include <map_fragment>', `
               // The grain is projected from above; on cut faces and cliffs that
               // stretches it into streaks. Project it from the side there instead.
-              vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+              vec4 sampledDiffuseColor = vec4(1.0);
               vec2 sideX = vSide.zy, sideZ = vSide.xy;
               vec2 gxX = dFdx(sideX), gyX = dFdy(sideX), gxZ = dFdx(sideZ), gyZ = dFdy(sideZ);
+              vec2 gx = dFdx(vMapUv), gy = dFdy(vMapUv);
               vec3 n = normalize(vSideNormal);
               float wall = smoothstep(0.78, 0.5, n.y);
+              float shoulder = (1.0 - smoothstep(4.4, 8.5, vRoadDistance)) * (1.0 - vFace.z);
+              // At full regional blend colour_fragment replaces this albedo
+              // entirely. Skip those discarded lookups on distant terrain.
+              if (vFace.z < 1.0) {
+              sampledDiffuseColor = textureGrad(map, vMapUv, gx, gy);
               if (wall > 0.0) {
                 float facing = abs(n.x) / (abs(n.x) + abs(n.z) + 1e-4);
                 vec4 side = mix(textureGrad(map, sideZ, gxZ, gyZ), textureGrad(map, sideX, gxX, gyX), facing);
@@ -276,13 +286,20 @@ export class TerrainMesh {
                 float stone = max(wall, smoothstep(2100.0 / 13.0, 2460.0 / 13.0, vSide.y));
                 float albedo = mix(sampledDiffuseColor.r, sampledDiffuseColor.g, stone);
                 sampledDiffuseColor = vec4(vec3(albedo), 1.0);
+                if (hasSurfaceColour > 0.5) {
+                  vec3 chroma = textureGrad(surfaceColour, vMapUv, gx, gy).rgb;
+                  chroma /= max(dot(chroma, vec3(0.2126, 0.7152, 0.0722)), 0.05);
+                  chroma = clamp(chroma, vec3(0.82, 0.85, 0.72), vec3(1.18, 1.18, 1.12));
+                  sampledDiffuseColor.rgb *= mix(vec3(1.0), chroma, 0.5 * (1.0 - max(stone, shoulder)));
+                }
+              }
               }
               diffuseColor *= sampledDiffuseColor;
             `).replace('#include <normal_fragment_maps>', `
               #include <normal_fragment_maps>
               // Reuse the filtered albedo height. Derivatives supply a small
               // surface slope without another texture fetch or displacement.
-              if (surfaceRelief > 0.0) {
+              if (surfaceRelief > 0.0 && vFace.z < 1.0) {
               vec3 dp0 = dFdx(-vViewPosition), dp1 = dFdy(-vViewPosition);
               vec3 r0 = cross(dp1, normal), r1 = cross(normal, dp0);
               float determinant = dot(dp0, r0);
@@ -294,6 +311,9 @@ export class TerrainMesh {
               float green = smoothstep(0.0, 0.02, vColor.g - max(vColor.r, vColor.b));
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), vFace.z) * (1.0 + 1.5 * detail * vFace.w * faceStrength * (1.0 - 0.7 * green));
               #include <color_fragment>
+              // Weathered gravel and soil merge into the meadow at the road
+              // bench. The carriageway remains the existing road mesh.
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.155, 0.12) * sampledDiffuseColor.rgb, shoulder * shoulderBlend);
             `)
         }
       }
@@ -334,7 +354,7 @@ export class TerrainMesh {
         const next = this.nearestMissing(x, z)
         if (!next) return
         const n = TILE / RES + 1
-        this.pending = { i: next[0], j: next[1], row: 0, pos: new Float32Array(n * n * 3), col: new Float32Array(n * n * 3) }
+        this.pending = { i: next[0], j: next[1], row: 0, pos: new Float32Array(n * n * 3), col: new Float32Array(n * n * 3), edge: new Float32Array(n * n) }
       }
       this.buildRow(this.pending)
       if (this.pending.row === TILE / RES + 1) {
@@ -380,6 +400,7 @@ export class TerrainMesh {
       const x = p.i * TILE + b * RES
       const z = p.j * TILE + a * RES
       const y = this.field.heightAt(x, z, sample)
+      p.edge[a * n + b] = Math.min(64, sample.clearance)
       const k = (a * n + b) * 3
       p.pos[k] = x
       p.pos[k + 1] = y
@@ -433,6 +454,7 @@ export class TerrainMesh {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.BufferAttribute(p.pos, 3))
     geo.setAttribute('color', new THREE.BufferAttribute(p.col, 3))
+    geo.setAttribute('roadDistance', new THREE.BufferAttribute(p.edge, 1))
     geo.setIndex(tileIndex(n))
     geo.computeVertexNormals()
     if (this.field.landscape) {

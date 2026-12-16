@@ -1,0 +1,1156 @@
+{
+  "setup": {
+    "gpu": "ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)",
+    "forestRange": 54,
+    "shadowSize": 2048,
+    "timer": true,
+    "dpr": 2,
+    "size": [
+      2880,
+      1694
+    ],
+    "samples": 0,
+    "finish": {
+      "distanceFromStartM": 24717.46488950994,
+      "elevationM": 2750.866666666667,
+      "gradientPercent": 6.940261460263445,
+      "lat": 46.528627,
+      "lon": 10.453123,
+      "x": -3831.9738542876034,
+      "z": -1530.4890843345565
+    },
+    "liveLighting": false,
+    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Switchback/0.1.0 Chrome/156.0.8078.129 Electron/45.6.1 Safari/537.36",
+    "assets": {
+      "plan": {
+        "coniferViews": true,
+        "broadleafViews": false,
+        "closeConiferM": 36,
+        "closeConiferFadeM": 12,
+        "scannedRocks": true,
+        "groundDetail": true,
+        "groundColour": true,
+        "shoulderBlend": 0.82
+      },
+      "closeFir": true,
+      "rocks": true,
+      "groundDetail": true,
+      "groundColour": true
+    },
+    "canopies": {
+      "fir": true,
+      "broadleaf": false
+    },
+    "routeId": "stelvio",
+    "worldMode": "current",
+    "stations": [
+      180,
+      8100,
+      16140,
+      22140
+    ]
+  },
+  "phases": [
+    {
+      "index": 0,
+      "startM": 180,
+      "endM": 630.3819999998808,
+      "seconds": 45.03819999998808,
+      "speedMs": 10,
+      "fps": 15.247222827286908,
+      "onePercentLowFps": 3.3960799533466246,
+      "frameMs": {
+        "n": 686,
+        "mean": 65.58571428564477,
+        "p50": 64,
+        "p95": 89.89999997615814,
+        "p99": 105.09999996423721,
+        "max": 1344.4000000357628
+      },
+      "cpuSubmitMs": {
+        "n": 687,
+        "mean": 9.827365357542662,
+        "p50": 6.399999976158142,
+        "p95": 19.400000035762787,
+        "p99": 32.60000002384186,
+        "max": 143.5
+      },
+      "calls": {
+        "n": 687,
+        "mean": 166.81513828238718,
+        "p50": 166,
+        "p95": 171,
+        "p99": 175,
+        "max": 175
+      },
+      "triangles": {
+        "n": 687,
+        "mean": 662165.8951965065,
+        "p50": 661664,
+        "p95": 743419,
+        "p99": 753215,
+        "max": 753247
+      },
+      "gpuWorldMs": {
+        "n": 114,
+        "mean": 19.31890666666666,
+        "p50": 17.089584,
+        "p95": 33.160916,
+        "p99": 43.049749,
+        "max": 60.1385
+      },
+      "missingAheadFrames": 0,
+      "natural": {
+        "heap": 167000000,
+        "geometries": 195,
+        "textures": 32,
+        "tiles": 124,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false
+      },
+      "afterGC": {
+        "heap": 41219868,
+        "geometries": 195,
+        "textures": 32,
+        "tiles": 124,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false,
+        "cdpHeap": {
+          "usedSize": 41219868,
+          "totalSize": 43085824,
+          "embedderHeapUsedSize": 52481136,
+          "backingStorageSize": 118974177
+        }
+      },
+      "processBefore": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 118284,
+            "peakWorkingSetSize": 118960
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 326068,
+            "peakWorkingSetSize": 326076
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29336,
+            "peakWorkingSetSize": 29360
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 453944,
+            "peakWorkingSetSize": 810220
+          }
+        }
+      ],
+      "processAfter": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 119548,
+            "peakWorkingSetSize": 121244
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 357436,
+            "peakWorkingSetSize": 357440
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29400,
+            "peakWorkingSetSize": 29400
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 468692,
+            "peakWorkingSetSize": 810220
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 47003,
+          "memory": {
+            "workingSetSize": 28252,
+            "peakWorkingSetSize": 28308
+          }
+        }
+      ],
+      "gpuShadowMs": {
+        "n": 113,
+        "mean": 1.3863512920353984,
+        "p50": 1.022915,
+        "p95": 3.085915,
+        "p99": 6.156415,
+        "max": 18.691249
+      }
+    },
+    {
+      "index": 1,
+      "startM": 8000,
+      "endM": 8900.387999999522,
+      "seconds": 45.01939999997616,
+      "speedMs": 20,
+      "fps": 15.073265407296535,
+      "onePercentLowFps": 8.456148827488727,
+      "frameMs": {
+        "n": 678,
+        "mean": 66.34262536874914,
+        "p50": 65.89999997615814,
+        "p95": 94.90000003576279,
+        "p99": 107.69999998807907,
+        "max": 131.4000000357628
+      },
+      "cpuSubmitMs": {
+        "n": 679,
+        "mean": 17.761561120381586,
+        "p50": 17.600000023841858,
+        "p95": 28.799999952316284,
+        "p99": 52.5,
+        "max": 98
+      },
+      "calls": {
+        "n": 679,
+        "mean": 170.04712812960236,
+        "p50": 164,
+        "p95": 192,
+        "p99": 208,
+        "max": 209
+      },
+      "triangles": {
+        "n": 679,
+        "mean": 615481.9631811487,
+        "p50": 617794,
+        "p95": 675727,
+        "p99": 696408,
+        "max": 700424
+      },
+      "gpuWorldMs": {
+        "n": 112,
+        "mean": 20.066041125,
+        "p50": 17.50775,
+        "p95": 35.186082,
+        "p99": 43.630999,
+        "max": 57.064166
+      },
+      "missingAheadFrames": 0,
+      "natural": {
+        "heap": 167000000,
+        "geometries": 277,
+        "textures": 40,
+        "tiles": 122,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false
+      },
+      "afterGC": {
+        "heap": 49944936,
+        "geometries": 277,
+        "textures": 40,
+        "tiles": 122,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false,
+        "cdpHeap": {
+          "usedSize": 49944936,
+          "totalSize": 51212288,
+          "embedderHeapUsedSize": 52534440,
+          "backingStorageSize": 118821764
+        }
+      },
+      "processBefore": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 119588,
+            "peakWorkingSetSize": 121244
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 357436,
+            "peakWorkingSetSize": 357460
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29400,
+            "peakWorkingSetSize": 29400
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 468556,
+            "peakWorkingSetSize": 810220
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 47003,
+          "memory": {
+            "workingSetSize": 28252,
+            "peakWorkingSetSize": 28308
+          }
+        }
+      ],
+      "processAfter": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 119840,
+            "peakWorkingSetSize": 121244
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 375664,
+            "peakWorkingSetSize": 375684
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29400,
+            "peakWorkingSetSize": 29400
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 491172,
+            "peakWorkingSetSize": 810220
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 47003,
+          "memory": {
+            "workingSetSize": 28300,
+            "peakWorkingSetSize": 28396
+          }
+        }
+      ],
+      "gpuShadowMs": {
+        "n": 113,
+        "mean": 1.241831380530973,
+        "p50": 0.877999,
+        "p95": 2.892916,
+        "p99": 9.712666,
+        "max": 17.347583
+      }
+    },
+    {
+      "index": 2,
+      "startM": 16100,
+      "endM": 17001.33,
+      "seconds": 45.0665,
+      "speedMs": 20,
+      "fps": 15.436211798152096,
+      "onePercentLowFps": 6.877579091273473,
+      "frameMs": {
+        "n": 695,
+        "mean": 64.78273381294964,
+        "p50": 64.60000002384186,
+        "p95": 99,
+        "p99": 138.10000002384186,
+        "max": 160.30000001192093
+      },
+      "cpuSubmitMs": {
+        "n": 696,
+        "mean": 21.329310345923762,
+        "p50": 14.699999988079071,
+        "p95": 84.5,
+        "p99": 122.09999996423721,
+        "max": 158
+      },
+      "calls": {
+        "n": 696,
+        "mean": 250.5043103448276,
+        "p50": 257,
+        "p95": 291,
+        "p99": 303,
+        "max": 307
+      },
+      "triangles": {
+        "n": 696,
+        "mean": 689586.566091954,
+        "p50": 674706,
+        "p95": 877421,
+        "p99": 884280,
+        "max": 887034
+      },
+      "gpuWorldMs": {
+        "n": 115,
+        "mean": 18.406192217391293,
+        "p50": 16.014332,
+        "p95": 33.972083,
+        "p99": 41.197582,
+        "max": 56.32525
+      },
+      "missingAheadFrames": 0,
+      "natural": {
+        "heap": 167000000,
+        "geometries": 387,
+        "textures": 58,
+        "tiles": 124,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false
+      },
+      "afterGC": {
+        "heap": 36946916,
+        "geometries": 387,
+        "textures": 58,
+        "tiles": 124,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false,
+        "cdpHeap": {
+          "usedSize": 36946916,
+          "totalSize": 38367232,
+          "embedderHeapUsedSize": 52500840,
+          "backingStorageSize": 119488864
+        }
+      },
+      "processBefore": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 119876,
+            "peakWorkingSetSize": 121244
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 375728,
+            "peakWorkingSetSize": 375752
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29400,
+            "peakWorkingSetSize": 29400
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 491028,
+            "peakWorkingSetSize": 810220
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 47003,
+          "memory": {
+            "workingSetSize": 28300,
+            "peakWorkingSetSize": 28396
+          }
+        }
+      ],
+      "processAfter": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 121616,
+            "peakWorkingSetSize": 154336
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 367956,
+            "peakWorkingSetSize": 422000
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29388,
+            "peakWorkingSetSize": 29404
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 459872,
+            "peakWorkingSetSize": 810220
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 47003,
+          "memory": {
+            "workingSetSize": 28284,
+            "peakWorkingSetSize": 28396
+          }
+        }
+      ],
+      "gpuShadowMs": {
+        "n": 116,
+        "mean": 1.6465375172413794,
+        "p50": 0.9495,
+        "p95": 2.986415,
+        "p99": 16.224749,
+        "max": 17.536332
+      }
+    },
+    {
+      "index": 3,
+      "startM": 22100,
+      "endM": 23001.78600000024,
+      "seconds": 45.089300000011924,
+      "speedMs": 20,
+      "fps": 14.801565814814515,
+      "onePercentLowFps": 9.364548496476711,
+      "frameMs": {
+        "n": 667,
+        "mean": 67.56041979012282,
+        "p50": 66.60000002384186,
+        "p95": 95.30000001192093,
+        "p99": 104.69999998807907,
+        "max": 110.39999997615814
+      },
+      "cpuSubmitMs": {
+        "n": 668,
+        "mean": 7.965718563445314,
+        "p50": 6.699999988079071,
+        "p95": 16.399999976158142,
+        "p99": 22.69999998807907,
+        "max": 25.80000001192093
+      },
+      "calls": {
+        "n": 668,
+        "mean": 245.1377245508982,
+        "p50": 263,
+        "p95": 299,
+        "p99": 332,
+        "max": 333
+      },
+      "triangles": {
+        "n": 668,
+        "mean": 1127285.889221557,
+        "p50": 1134336,
+        "p95": 1353429,
+        "p99": 1409263,
+        "max": 1415711
+      },
+      "gpuWorldMs": {
+        "n": 111,
+        "mean": 21.13226513513513,
+        "p50": 17.712583,
+        "p95": 41.6545,
+        "p99": 56.921332,
+        "max": 61.523583
+      },
+      "missingAheadFrames": 0,
+      "natural": {
+        "heap": 167000000,
+        "geometries": 503,
+        "textures": 79,
+        "tiles": 123,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false
+      },
+      "afterGC": {
+        "heap": 25465024,
+        "geometries": 503,
+        "textures": 79,
+        "tiles": 123,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false,
+        "cdpHeap": {
+          "usedSize": 25465024,
+          "totalSize": 26832896,
+          "embedderHeapUsedSize": 52602304,
+          "backingStorageSize": 119389407
+        }
+      },
+      "processBefore": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 121696,
+            "peakWorkingSetSize": 154336
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 367952,
+            "peakWorkingSetSize": 422000
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29388,
+            "peakWorkingSetSize": 29404
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 459876,
+            "peakWorkingSetSize": 810220
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 47003,
+          "memory": {
+            "workingSetSize": 28284,
+            "peakWorkingSetSize": 28396
+          }
+        }
+      ],
+      "processAfter": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 121748,
+            "peakWorkingSetSize": 154336
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 382364,
+            "peakWorkingSetSize": 422000
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29388,
+            "peakWorkingSetSize": 29404
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 449020,
+            "peakWorkingSetSize": 810220
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 47003,
+          "memory": {
+            "workingSetSize": 28284,
+            "peakWorkingSetSize": 28396
+          }
+        }
+      ],
+      "gpuShadowMs": {
+        "n": 110,
+        "mean": 1.6316639818181817,
+        "p50": 1.249832,
+        "p95": 3.1655,
+        "p99": 15.288583,
+        "max": 15.582167
+      }
+    },
+    {
+      "index": 4,
+      "startM": 8000,
+      "endM": 8901.483999999762,
+      "seconds": 45.07419999998808,
+      "speedMs": 20,
+      "fps": 15.209783998859127,
+      "onePercentLowFps": 8.050603795284646,
+      "frameMs": {
+        "n": 685,
+        "mean": 65.74715328468893,
+        "p50": 65.39999997615814,
+        "p95": 93.29999995231628,
+        "p99": 119.10000002384186,
+        "max": 132
+      },
+      "cpuSubmitMs": {
+        "n": 686,
+        "mean": 14.455830904207145,
+        "p50": 15.800000011920929,
+        "p95": 22.30000001192093,
+        "p99": 28.30000001192093,
+        "max": 51.09999996423721
+      },
+      "calls": {
+        "n": 686,
+        "mean": 169.01457725947523,
+        "p50": 161,
+        "p95": 191,
+        "p99": 208,
+        "max": 210
+      },
+      "triangles": {
+        "n": 686,
+        "mean": 616370.9489795918,
+        "p50": 620948,
+        "p95": 677749,
+        "p99": 698257,
+        "max": 700375
+      },
+      "gpuWorldMs": {
+        "n": 113,
+        "mean": 19.097457469026548,
+        "p50": 17.181082,
+        "p95": 32.549666,
+        "p99": 52.565416,
+        "max": 54.221166
+      },
+      "missingAheadFrames": 0,
+      "natural": {
+        "heap": 167000000,
+        "geometries": 485,
+        "textures": 79,
+        "tiles": 123,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false
+      },
+      "afterGC": {
+        "heap": 50479272,
+        "geometries": 485,
+        "textures": 79,
+        "tiles": 123,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false,
+        "cdpHeap": {
+          "usedSize": 50479272,
+          "totalSize": 52260864,
+          "embedderHeapUsedSize": 52559864,
+          "backingStorageSize": 119389437
+        }
+      },
+      "processBefore": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 121784,
+            "peakWorkingSetSize": 154336
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 382368,
+            "peakWorkingSetSize": 422000
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29388,
+            "peakWorkingSetSize": 29404
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 448992,
+            "peakWorkingSetSize": 810220
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 47003,
+          "memory": {
+            "workingSetSize": 28284,
+            "peakWorkingSetSize": 28396
+          }
+        }
+      ],
+      "processAfter": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 121840,
+            "peakWorkingSetSize": 154336
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 382876,
+            "peakWorkingSetSize": 422000
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29388,
+            "peakWorkingSetSize": 29404
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 473820,
+            "peakWorkingSetSize": 810220
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 47003,
+          "memory": {
+            "workingSetSize": 28284,
+            "peakWorkingSetSize": 28396
+          }
+        }
+      ],
+      "gpuShadowMs": {
+        "n": 114,
+        "mean": 1.1734592631578948,
+        "p50": 0.858583,
+        "p95": 2.602916,
+        "p99": 12.526916,
+        "max": 14.992
+      }
+    },
+    {
+      "index": 5,
+      "startM": 180,
+      "endM": 630.3139999997616,
+      "seconds": 45.03139999997616,
+      "speedMs": 10,
+      "fps": 15.99516590540678,
+      "onePercentLowFps": 9.420631181760232,
+      "frameMs": {
+        "n": 720,
+        "mean": 62.518888888922,
+        "p50": 61.69999998807907,
+        "p95": 89.39999997615814,
+        "p99": 95.80000001192093,
+        "max": 115.80000001192093
+      },
+      "cpuSubmitMs": {
+        "n": 721,
+        "mean": 7.828155339838893,
+        "p50": 5.199999988079071,
+        "p95": 15.099999964237213,
+        "p99": 17.099999964237213,
+        "max": 26
+      },
+      "calls": {
+        "n": 721,
+        "mean": 166.7891816920943,
+        "p50": 166,
+        "p95": 171,
+        "p99": 174,
+        "max": 174
+      },
+      "triangles": {
+        "n": 721,
+        "mean": 662827.9459084604,
+        "p50": 662845,
+        "p95": 743253,
+        "p99": 753001,
+        "max": 753539
+      },
+      "gpuWorldMs": {
+        "n": 119,
+        "mean": 18.8218363697479,
+        "p50": 16.417083,
+        "p95": 38.331,
+        "p99": 51.580749,
+        "max": 53.399
+      },
+      "missingAheadFrames": 0,
+      "natural": {
+        "heap": 167000000,
+        "geometries": 450,
+        "textures": 79,
+        "tiles": 124,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false
+      },
+      "afterGC": {
+        "heap": 41645204,
+        "geometries": 450,
+        "textures": 79,
+        "tiles": 124,
+        "quality": {
+          "size": [
+            2880,
+            1694
+          ],
+          "dpr": 2,
+          "samples": 0,
+          "shadowSize": 2048,
+          "forestRange": 54,
+          "visibility": "visible"
+        },
+        "lost": false,
+        "cdpHeap": {
+          "usedSize": 41645204,
+          "totalSize": 42823680,
+          "embedderHeapUsedSize": 52540896,
+          "backingStorageSize": 119487394
+        }
+      },
+      "processBefore": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 121872,
+            "peakWorkingSetSize": 154336
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 382868,
+            "peakWorkingSetSize": 422000
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29388,
+            "peakWorkingSetSize": 29404
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 473688,
+            "peakWorkingSetSize": 810220
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 47003,
+          "memory": {
+            "workingSetSize": 28284,
+            "peakWorkingSetSize": 28396
+          }
+        }
+      ],
+      "processAfter": [
+        {
+          "type": "Browser",
+          "pid": 46933,
+          "memory": {
+            "workingSetSize": 121928,
+            "peakWorkingSetSize": 154336
+          }
+        },
+        {
+          "type": "GPU",
+          "pid": 46934,
+          "memory": {
+            "workingSetSize": 383524,
+            "peakWorkingSetSize": 422000
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 46935,
+          "memory": {
+            "workingSetSize": 29388,
+            "peakWorkingSetSize": 29404
+          }
+        },
+        {
+          "type": "Tab",
+          "pid": 46936,
+          "memory": {
+            "workingSetSize": 466508,
+            "peakWorkingSetSize": 810220
+          }
+        },
+        {
+          "type": "Utility",
+          "pid": 47003,
+          "memory": {
+            "workingSetSize": 28284,
+            "peakWorkingSetSize": 28396
+          }
+        }
+      ],
+      "gpuShadowMs": {
+        "n": 120,
+        "mean": 1.1794807333333337,
+        "p50": 0.997583,
+        "p95": 2.71425,
+        "p99": 3.373417,
+        "max": 5.57525
+      }
+    }
+  ],
+  "target": {
+    "frameP95Ms": 16.666666666666668,
+    "onePercentLowFps": 55
+  },
+  "absolutePerformanceTargetMet": false
+}

@@ -60,5 +60,27 @@
       "m": 8500,
       "label": "Koppenberg cobbles"
     }
+  ],
+  "richmond-park": [
+    {
+      "m": 180,
+      "label": "Sheen Cross approach"
+    },
+    {
+      "m": 2000,
+      "label": "Parkland meadows"
+    },
+    {
+      "m": 4500,
+      "label": "Woodland and verges"
+    },
+    {
+      "m": 6500,
+      "label": "Return across the park"
+    },
+    {
+      "m": 10820,
+      "label": "Lap closure"
+    }
   ]
 }

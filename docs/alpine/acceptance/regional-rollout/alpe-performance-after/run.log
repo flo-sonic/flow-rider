@@ -1,0 +1,60 @@
+{
+  gpu: 'ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)',
+  forestRange: 54,
+  shadowSize: 2048,
+  timer: true,
+  dpr: 2,
+  size: [ 2880, 1694 ],
+  samples: 0,
+  finish: {
+    distanceFromStartM: 13868.214767833559,
+    elevationM: 1828.2333333333336,
+    gradientPercent: 0.5868457097925124,
+    lat: 45.09315,
+    lon: 6.067205,
+    x: 1228.32977222405,
+    z: 1930.2353977737882
+  },
+  liveLighting: false,
+  ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Switchback/0.1.0 Chrome/156.0.8078.129 Electron/45.6.1 Safari/537.36',
+  assets: {
+    plan: {
+      coniferViews: true,
+      broadleafViews: true,
+      closeConiferM: 36,
+      closeConiferFadeM: 12,
+      scannedRocks: true,
+      groundDetail: true,
+      groundColour: true,
+      shoulderBlend: 0.82
+    },
+    closeFir: true,
+    rocks: true,
+    groundDetail: true,
+    groundColour: true
+  },
+  canopies: { fir: true, broadleaf: true },
+  routeId: 'alpe-dhuez',
+  worldMode: 'current',
+  stations: [ 7000 ]
+}
+7000 {
+  distance: 7007.734997585435,
+  tiles: 87,
+  heap: 177000000,
+  geometries: 212,
+  textures: 42,
+  trees: [
+    2689, 367, 9145, 133,  0,
+       0,   0,   10,   0, 45,
+      10,   0,   45, 513
+  ],
+  visible: 'visible'
+}
+frames 328 [
+  18271.099999964237,
+  4.800000011920929,
+  7027.415877608937,
+  210,
+  509202
+]

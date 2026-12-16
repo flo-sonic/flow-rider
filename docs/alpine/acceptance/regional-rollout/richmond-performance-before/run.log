@@ -1,0 +1,47 @@
+{
+  gpu: 'ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)',
+  forestRange: undefined,
+  shadowSize: 2048,
+  timer: true,
+  dpr: 2,
+  size: [ 2880, 1694 ],
+  samples: 0,
+  finish: {
+    distanceFromStartM: 10897.541123932668,
+    elevationM: 14.02,
+    gradientPercent: -7.199598902225592,
+    lat: 51.451901,
+    lon: -0.267341,
+    x: 1284.3702758134596,
+    z: 3342.8576970605213
+  },
+  liveLighting: false,
+  ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Switchback/0.1.0 Chrome/156.0.8078.129 Electron/45.6.1 Safari/537.36',
+  assets: {
+    plan: undefined,
+    closeFir: false,
+    rocks: false,
+    groundDetail: false,
+    groundColour: false
+  },
+  canopies: { fir: false, broadleaf: false },
+  routeId: 'richmond-park',
+  worldMode: 'current',
+  stations: [ 4500 ]
+}
+4500 {
+  distance: 4511.487458358775,
+  tiles: 59,
+  heap: 44700000,
+  geometries: 92,
+  textures: 12,
+  trees: [ 84, 0, 0, 403, 87, 46 ],
+  visible: 'visible'
+}
+frames 271 [
+  15209.599999964237,
+  8.100000023841858,
+  4549.858007729105,
+  129,
+  779458
+]

@@ -1,0 +1,17 @@
+
+> spinroad@0.1.0 test
+> vitest run --testTimeout=30000
+
+
+ RUN  v5.1.2 /Users/floriansonneck/orca/flow-rider
+
+(node:46127) Warning: `--localstorage-file` was provided without a valid path
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  60 passed (60)
+      Tests  427 passed (427)
+   Start at  08:47:45
+   Duration  81.55s (tests 78%, import 15%, transform 5%, worker 2%)
+
+    Isolate  60 workers spawned · ~2.46s startup each (spawn + environment, per file)
+             at least ~18.62s faster with isolate: false — reuses workers across files instead of one per file

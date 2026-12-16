@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-for (const [name, checkpoint] of [["Alpe d'Huez", 'Preview lower switchbacks'], ['Flemish Ardennes', 'Preview kwaremont cobbles']]) {
+for (const [name, checkpoint] of [["Alpe d'Huez", 'Preview lower switchbacks'], ['Flemish Ardennes', 'Preview kwaremont cobbles'], ['Richmond Park', 'Preview woodland and verges']]) {
   test(`${name} offers enhanced scenery, rollback and a working checkpoint ride`, async () => {
     test.setTimeout(90000)
     const profile = await mkdtemp(join(tmpdir(), 'switchback-pilot-'))
@@ -12,12 +12,15 @@ for (const [name, checkpoint] of [["Alpe d'Huez", 'Preview lower switchbacks'], 
       const page = await app.firstWindow()
       const issues: string[] = []
       const canopies = new Set<string>()
+      const assets = new Set<string>()
       page.on('response', response => {
         const asset = /\/(fir|broadleaf)-views[^/]*\.png/.exec(response.url())
         if (asset && response.ok()) canopies.add(asset[1])
+        const detail = /\/(fir-near|rock-albedo|rock-normal|terrain-chroma|terrain-detail)[^/]*\.(png|jpg|glb)/.exec(response.url())
+        if (detail && response.ok()) assets.add(detail[1])
       })
       page.on('pageerror', e => issues.push(e.message))
-      page.on('console', m => { if (/using procedural terrain|using elevation colours|shader error|context lost/i.test(m.text())) issues.push(m.text()) })
+      page.on('console', m => { if (/using procedural terrain|using elevation colours|optional landscape asset|shader error|context lost/i.test(m.text())) issues.push(m.text()) })
       await page.getByRole('button', { name: 'Skip setup' }).click()
       await page.getByRole('link', { name: 'Settings' }).click()
       await page.getByRole('checkbox', { name: /Detailed scenery performance mode/ }).check()
@@ -40,7 +43,9 @@ for (const [name, checkpoint] of [["Alpe d'Huez", 'Preview lower switchbacks'], 
       await page.keyboard.press('d')
       await expect(page.locator('.debug-overlay')).toContainText(/m \/ \d+/)
       expect(issues).toEqual([])
-      expect(canopies.has('broadleaf')).toBe(name === 'Flemish Ardennes')
+      expect(canopies.has('broadleaf')).toBe(true)
+      for (const asset of ['terrain-detail', 'terrain-chroma']) expect(assets.has(asset), asset).toBe(true)
+      for (const asset of ['fir-near', 'rock-albedo', 'rock-normal']) expect(assets.has(asset), asset).toBe(name === "Alpe d'Huez")
       expect(canopies.has('fir')).toBe(name === "Alpe d'Huez")
     } finally {
       await app.close()

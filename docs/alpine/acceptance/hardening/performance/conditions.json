@@ -1,0 +1,9 @@
+{
+  "recordedAtUTC": "2026-12-16T07:56:56.852589+00:00",
+  "exclusiveGPU": false,
+  "otherGraphicalApplicationsPresent": true,
+  "existingUserDevelopmentRideRunning": true,
+  "ourGpuFixturesSequential": true,
+  "purpose": "Bounded streaming and memory characterization. Not a clean speed comparison or hardware certification.",
+  "qualityAdaptation": false
+}

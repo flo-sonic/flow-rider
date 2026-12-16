@@ -1,8 +1,13 @@
 import twigUrl from './assets/fir-twig.png?url'
+import firModelUrl from './assets/fir-near.glb?url'
+import type { FirModel } from './firModel'
+import type { ScannedRock } from './scannedRock'
 import firUrl from './assets/fir-views.png?url'
 import broadleafUrl from './assets/broadleaf-views.png?url'
 import groundUrl from './assets/terrain-detail.png?url'
+import chromaUrl from './assets/terrain-chroma.png?url'
 import { environmentStyle, roadHalfWidth, routeEnvironment } from './environment/Environment'
+import { assetPlan } from './environment/AssetPlan'
 import { faceRelief } from './alpineMaterials'
 import * as THREE from 'three'
 import type { RoutePoint } from '../route/RouteBuilder'
@@ -46,26 +51,7 @@ export async function loadLandscape(id: string | undefined, route: RoutePoint[])
     const mid = route[Math.floor(route.length / 2)]
     if (mid.lat !== file.lat || mid.lon !== file.lon) return
     const landscape = await Landscape.decode(file, id)
-    if (landscape.style.scannedSurface && typeof Image !== 'undefined') {
-      const image = new Image()
-      image.src = groundUrl
-      await image.decode()
-      landscape.surfaceMap = new THREE.Texture(image)
-      landscape.surfaceMap.wrapS = landscape.surfaceMap.wrapT = THREE.RepeatWrapping
-      landscape.surfaceMap.anisotropy = 8
-      landscape.surfaceMap.needsUpdate = true
-    }
-    if (landscape.style.naturalConifers && typeof Image !== 'undefined') {
-      const image = new Image(); image.src = firUrl; await image.decode()
-      landscape.firViews = image
-      const twig = new Image(); twig.src = twigUrl; await twig.decode(); landscape.firTwig = twig
-    }
-    if (landscape.style.naturalBroadleaf && typeof Image !== 'undefined') {
-      const image = new Image()
-      image.src = broadleafUrl
-      await image.decode()
-      landscape.broadleafViews = image
-    }
+    if (typeof Image !== 'undefined') await loadLandscapeAssets(landscape)
     const photo = relief[`../route/presets/landscape/${id}.jpg`]
     if (photo && typeof Image !== 'undefined') {
       try {
@@ -83,22 +69,71 @@ export async function loadLandscape(id: string | undefined, route: RoutePoint[])
   }
 }
 
+/** Optional appearance failures must never discard validated geographical data. */
+export async function loadLandscapeAssets(landscape: Landscape, loaders = landscapeAssetLoaders,
+  warn: (message: string, error: unknown) => void = console.warn) {
+  const a = landscape.assets
+  const jobs: Promise<void>[] = []
+  function optional<K extends keyof typeof loaders>(enabled: boolean, key: K,
+    assign: (value: Awaited<ReturnType<(typeof loaders)[K]>>) => void) {
+    if (enabled) jobs.push((async () => {
+      try { assign(await loaders[key]() as Awaited<ReturnType<(typeof loaders)[K]>>) }
+      catch (error) { warn(`Optional landscape asset ${key} unavailable; keeping existing appearance`, error) }
+    })())
+  }
+  optional(a.groundDetail, 'groundDetail', value => { landscape.surfaceMap = value })
+  optional(a.groundColour, 'groundColour', value => { landscape.surfaceColour = value })
+  optional(a.coniferViews, 'coniferViews', value => { landscape.firViews = value })
+  optional(a.coniferViews, 'coniferTwig', value => { landscape.firTwig = value })
+  optional(a.closeConiferM > 0, 'closeConifer', value => { landscape.firModel = value })
+  optional(a.scannedRocks, 'rocks', value => { landscape.rock = value })
+  optional(a.broadleafViews, 'broadleafViews', value => { landscape.broadleafViews = value })
+  await Promise.all(jobs)
+}
+
+async function assetImage(url: string) {
+  const image = new Image(); image.src = url; await image.decode(); return image
+}
+async function groundTexture(url: string, colour = false) {
+  const texture = new THREE.Texture(await assetImage(url))
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+  texture.anisotropy = 8
+  if (colour) texture.colorSpace = THREE.SRGBColorSpace
+  texture.needsUpdate = true
+  return texture
+}
+const landscapeAssetLoaders = {
+  groundDetail: () => groundTexture(groundUrl),
+  groundColour: () => groundTexture(chromaUrl, true),
+  coniferViews: () => assetImage(firUrl),
+  coniferTwig: () => assetImage(twigUrl),
+  closeConifer: async () => (await import('./firModel')).loadFirModel(firModelUrl),
+  rocks: async () => (await import('./scannedRock')).loadScannedRock(),
+  broadleafViews: () => assetImage(broadleafUrl),
+}
+
 /** World space metres, positive z south. Encoded by scripts/gen-landscape.py. */
 export class Landscape {
   readonly environment
   readonly style
+  readonly assets
   readonly meadowColour
   readonly rockColour
   firViews?: HTMLImageElement
   firTwig?: HTMLImageElement
+  firModel?: FirModel
+  rock?: ScannedRock
   broadleafViews?: HTMLImageElement
   surfaceMap?: THREE.Texture
+  surfaceColour?: THREE.Texture
   relief?: HTMLImageElement
   private detail?: THREE.DataTexture
   get faceMap() { return this.detail ??= faceRelief() }
   private colourMap?: THREE.Texture
 
-  // Terrain owns the texture lifetime. Skyline borrows it for the same ride.
+  // Terrain releases GPU resources. Keep source images/geometry available for
+  // another scene using this landscape (e.g. React remounts); Three reuploads them.
+  // Skyline borrows the derived relief texture for the same ride.
   get reliefMap() {
     if (!this.relief) return
     if (!this.colourMap) {
@@ -110,8 +145,10 @@ export class Landscape {
   }
 
   disposeRelief() {
+    this.firModel?.dispose()
+    this.rock?.dispose()
+    this.surfaceColour?.dispose()
     this.surfaceMap?.dispose()
-    this.surfaceMap = undefined
     this.detail?.dispose()
     this.detail = undefined
     this.colourMap?.dispose()
@@ -139,6 +176,7 @@ export class Landscape {
   ) {
     this.environment = routeEnvironment(id) ?? routeEnvironment('stelvio')!
     this.style = environmentStyle(id)
+    this.assets = assetPlan(this.style.assets)
     this.meadowColour = new THREE.Color(this.style.meadowColour)
     this.rockColour = new THREE.Color(this.style.nearRockColour)
   }

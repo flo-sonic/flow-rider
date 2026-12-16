@@ -123,10 +123,11 @@ export class GroundDetail {
   constructor(private readonly points: RoutePoint[], private readonly field: TerrainField, wind?: Wind) {
     this.centres = slotCentres(points, SLOT_M)
     this.meshes = KINDS.map((kind) => {
-      const geometry = kindGeometry(kind, !!field.landscape)
+      const rock = kind === 'boulder' ? field.landscape?.rock : undefined
+      const geometry = rock?.geometry.clone() ?? kindGeometry(kind, !!field.landscape)
       const mesh = new THREE.InstancedMesh(
         geometry,
-        kind === 'tuft' && field.landscape
+        rock ? rock.createMaterial() : kind === 'tuft' && field.landscape
           ? new THREE.MeshLambertMaterial({ map: meadow(), side: THREE.DoubleSide, alphaTest: 0.30 })
           : new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: kind === 'boulder' }),
         MAX_PER_KIND,
@@ -285,8 +286,9 @@ export class GroundDetail {
   dispose() {
     for (const mesh of this.meshes) {
       mesh.geometry.dispose()
-      const mat = mesh.material as THREE.MeshLambertMaterial
+      const mat = mesh.material as THREE.MeshStandardMaterial
       mat.map?.dispose()
+      mat.normalMap?.dispose()
       mat.dispose()
       mesh.customDepthMaterial?.dispose()
       mesh.dispose()

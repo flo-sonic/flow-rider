@@ -16,9 +16,16 @@ export const selected = args.values.stations?.split(',').map(Number)
 if (selected?.some(n => !Number.isFinite(n) || n < 0)) throw Error('Invalid stations')
 /** Change only a disposable audit build. Route inputs and user settings stay on disk. */
 export function worldTransform(code, id) {
-  if (id.endsWith('/world/environment/profiles.json') && worldMode !== 'current') {
+  if (id.endsWith('/world/environment/profiles.json') && (worldMode !== 'current' || process.argv.includes('--asset-baseline'))) {
     const data = JSON.parse(code)
-    data.routes[routeId].enabled = worldMode === 'candidate'
+    if (worldMode !== 'current') data.routes[routeId].enabled = worldMode === 'candidate'
+    if (process.argv.includes('--asset-baseline')) {
+      const style = data.styles[data.routes[routeId].style]
+      style.surfaceReliefM = 0
+      Object.assign(style.assets, { closeConiferM: 0, scannedRocks: false, groundDetail: false, groundColour: false, shoulderBlend: 0 })
+      if (routeId === 'alpe-dhuez') style.assets.broadleafViews = false
+      if (routeId === 'richmond-park') data.routes[routeId].enabled = false
+    }
     return JSON.stringify(data)
   }
   // Match AA and shadow configuration for performance-mode comparisons with legacy.

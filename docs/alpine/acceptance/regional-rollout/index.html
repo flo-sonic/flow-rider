@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regional cycling environments — comparison</title>
+<style>
+:root { color-scheme:dark; font:16px/1.5 system-ui,sans-serif; background:#151b1a; color:#e7eeea }
+body { margin:24px auto; max-width:1440px; padding:0 20px }
+h1 { font-size:26px; font-weight:550; margin-bottom:8px } p { color:#b5c3bb }
+a { color:#b9d1c5 } select { font:inherit; padding:7px; background:#25312b; color:inherit; border:1px solid #53675b; border-radius:4px }
+nav { display:flex; flex-wrap:wrap; gap:18px; align-items:center; margin:22px 0 }
+label { display:flex; gap:8px; align-items:center } .view { position:relative; aspect-ratio:2880/1694; background:#222; overflow:hidden; border-radius:6px }
+.view img { position:absolute; width:100%; height:100%; object-fit:contain; top:0; left:0 }
+#before { clip-path:inset(0 50% 0 0) } #divider { position:absolute; left:50%; top:0; bottom:0; border-left:2px solid white; pointer-events:none }
+.tag { position:absolute; top:12px; background:#13231be6; padding:5px 12px; border-radius:4px } .left { left:12px } .right { right:12px }
+#slider { width:100%; margin-top:15px; accent-color:#bad5c2 } .note { font-size:14px }
+</style>
+<h1>Alpe, Flemish Ardennes and Richmond Park</h1>
+<p>Fixed cyclist camera and daylight. Move the divider to compare the previous environment with the regional rollout. <a href="README.md">Validation report</a></p>
+<nav><label>Route <select id="route"><option value="alpe">Alpe d’Huez</option><option value="flanders">Flemish Ardennes</option><option value="richmond">Richmond Park</option></select></label><label>Position <select id="station"></select></label></nav>
+<div class="view"><img id="after" alt="Updated environment"><img id="before" alt="Previous environment"><div id="divider"></div><span class="tag left">Before</span><span class="tag right">After</span></div>
+<label>Before / after <input id="slider" type="range" min="0" max="100" value="50" aria-label="Comparison divider"></label>
+<p class="note" id="note"></p>
+<script>
+const stations={alpe:[2300,7000],flanders:[1700,7000],richmond:[2000,4500,10820]};
+const route=document.querySelector('#route'),station=document.querySelector('#station'),slider=document.querySelector('#slider');
+function show(){for(const version of ['before','after'])document.querySelector('#'+version).src=route.value+'-'+version+'/'+station.value+'.jpg';document.querySelector('#note').textContent=route.value==='richmond'?'Richmond before uses its former procedural world; after uses the new mapped geographical package.':'Both views use the same mapped geography. The asset and ground settings change.';}
+function changeRoute(){station.replaceChildren(...stations[route.value].map(m=>{const option=document.createElement('option');option.value=m;option.textContent=(m/1000).toFixed(2)+' km';return option;}));show();}
+route.onchange=changeRoute;station.onchange=show;slider.oninput=()=>{document.querySelector('#before').style.clipPath='inset(0 '+(100-slider.value)+'% 0 0)';document.querySelector('#divider').style.left=slider.value+'%';};changeRoute();
+</script>

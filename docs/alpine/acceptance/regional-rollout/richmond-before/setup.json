@@ -1,0 +1,19 @@
+{
+  "gpu": "ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics 645, Unspecified Version)",
+  "size": [
+    2880,
+    1694
+  ],
+  "dpr": 2,
+  "samples": 1,
+  "shadowSize": 4096,
+  "liveLighting": false,
+  "routeId": "richmond-park",
+  "worldMode": "current",
+  "stations": [
+    2000,
+    4500,
+    10820
+  ],
+  "date": "2026-12-16T08:17:15.019Z"
+}

@@ -26,3 +26,22 @@ The eight-view fir canopy and needle texture are derived from [Fir Tree 01](http
 tree model or photographic leaf asset. Run `node scripts/bake-broadleaf.mjs` to
 reproduce the eight views and their conservative canopy envelope. These are
 illustrative broadleaf forms rather than a botanical survey of Flanders or Alpe.
+
+# Close fir structure and scanned boulders
+
+`fir-near.glb` contains reduced trunk and branch geometry from the same CC0
+Fir Tree 01 B source credited above. Run `node scripts/prepare-fir-lod.mjs` after
+source preparation. Its foliage is a 3D envelope projected from the full-source
+canopy views. Reducing the original needles by triangle count does not preserve
+their visible coverage, so that sparse geometry is not used for close foliage.
+
+`scanned-rock.json`, `rock-albedo.jpg` and `rock-normal.jpg` derive from
+[Boulder 01](https://polyhaven.com/a/boulder_01) by Rico Cilliers, CC0. The original
+1k diffuse and normal photographs are retained; the mesh is reduced offline to
+360 triangles. `node scripts/prepare-rock.mjs` downloads and verifies the pinned
+glTF, geometry and texture checksums. These are illustrative geological assets,
+rather than scans of individual rocks on Stelvio.
+
+`terrain-chroma.png` uses the Aerial Grass Rock source credited above to preserve
+restrained small-scale colour variation. The route's regional palette still
+supplies the overall ground colour. Its derivation is in `gen-material-detail.py`.
