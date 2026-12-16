@@ -101,7 +101,7 @@ function Ride({ landscape }: { landscape?: Landscape }) {
   const ergMode = SettingsStore((s) => s.ergMode)
   const radioOn = RadioStore((s) => s.on)
   const finish = useFinishCard()
-  const showClock = SettingsStore((s) => s.showClock)
+  const hideClock = SettingsStore((s) => s.hideClock)
   // Automatic screenshots wait while the end-ride prompt or the controls panel covers the ride.
   const covered = useRef(false)
   covered.current = confirmEnd || panelOpen
@@ -185,7 +185,7 @@ function Ride({ landscape }: { landscape?: Landscape }) {
     if (fromPanel) setPanelOpen(false)
     setTimeout(() => void takeScreenshot(false).then((ok) => ok && toast('Screenshot taken')), fromPanel ? PANEL_CLOSE_MS : 0)
   }
-  const toggleClock = () => SettingsStore.getState().update({ showClock: !SettingsStore.getState().showClock })
+  const toggleClock = () => SettingsStore.getState().update({ hideClock: !SettingsStore.getState().hideClock })
   // Ramp test: "next" ends the test (straight to the cool-down) instead of skipping one step.
   const nextStep = () => (WorkoutStore.getState().workout?.test ? endRampTest() : skipStep())
   // Keyboard handlers read the latest closures through a ref.
@@ -239,7 +239,18 @@ function Ride({ landscape }: { landscape?: Landscape }) {
       {loading && <LoadingScreen step={loading.step} done={loading.done} leaving={loading.leaving} />}
       <ErrorBoundary fallback={<div className="ride-warnings"><span className="ride-warning">The ride display hit an error. Your ride is still recording; end it with Esc.</span></div>}>
         {/* Banners and the finish card go below the training panel, not over it. */}
-        <HUD>
+        <HUD
+          controls={
+            <button
+              className={`ride-control ride-panel-toggle ${showControls ? 'visible' : ''}`}
+              onClick={() => setPanelOpen((v) => !v)}
+              aria-expanded={panelOpen}
+              aria-controls="ride-panel"
+            >
+              Controls
+            </button>
+          }
+        >
           {status === 'waiting' && !confirmEnd && (
             <div className="ride-banner">
               <strong>Start pedalling to begin</strong>
@@ -256,14 +267,6 @@ function Ride({ landscape }: { landscape?: Landscape }) {
         </HUD>
       </ErrorBoundary>
       <DeviceWarnings />
-      <button
-        className={`ride-control ride-panel-toggle ${showControls ? 'visible' : ''}`}
-        onClick={() => setPanelOpen((v) => !v)}
-        aria-expanded={panelOpen}
-        aria-controls="ride-panel"
-      >
-        Controls
-      </button>
       <aside id="ride-panel" className={`ride-panel ${panelOpen ? 'open' : ''}`} aria-hidden={!panelOpen}>
         <div className="ride-panel-header">
           <span>Ride controls</span>
@@ -285,7 +288,7 @@ function Ride({ landscape }: { landscape?: Landscape }) {
           </>
         )}
         <button className="ride-control" onClick={toggleRadio} aria-pressed={radioOn}>Radio {radioOn ? 'on' : 'off'} <kbd>R</kbd></button>
-        <button className="ride-control" onClick={toggleClock} aria-pressed={showClock}>Clock {showClock ? 'on' : 'off'} <kbd>T</kbd></button>
+        <button className="ride-control" onClick={toggleClock} aria-pressed={!hideClock}>Clock {hideClock ? 'off' : 'on'} <kbd>T</kbd></button>
         {bridge && <button className="ride-control" onClick={() => screenshot(true)}>Screenshot <kbd>S</kbd></button>}
         <button className="ride-control" onClick={toggleFullscreen}>Fullscreen <kbd>F</kbd></button>
       </aside>
