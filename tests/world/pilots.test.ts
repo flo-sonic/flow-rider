@@ -55,3 +55,37 @@ for (const [id, file] of [['alpe-dhuez', alpe], ['flanders', flanders]] as const
     }
   }, 30000)
 })
+
+// The rest of the presets: mapped ground stays under the asphalt, and the coast's sea lies at sea level.
+const worlds = import.meta.glob<Parameters<typeof Landscape.decode>[0]>('../../src/route/presets/landscape/*.json', { import: 'default', eager: true })
+for (const id of ['zoncolan', 'tourmalet', 'mont-ventoux', 'chianti', 'sa-calobra', 'oosterschelde']) describe(id, () => {
+  it('keeps terrain below the centre and both road edges, and the sea flat at sea level', async () => {
+    const route = PRESETS.find(p => p.id === id)!
+    const file = worlds[`../../src/route/presets/landscape/${id}.json`]
+    expect(file.routeHash).toBe(await routeFingerprint(route.points))
+    const map = await Landscape.decode(file, id)
+    const path = new RoutePath(roundRoadBends(new RoutePath(smoothRoutePoints(route.points))))
+    const field = new TerrainField(path.densify(5, 100), map)
+    const p = new THREE.Vector3(), t = new THREE.Vector3()
+    let worst = -Infinity, where = 0
+    for (let d = 0; d < path.length; d += 1.25) {
+      path.sample(d, p, t)
+      const length = Math.hypot(t.x, t.z), half = map.roadHalfWidth(d)
+      for (const off of [-half, 0, half]) {
+        const delta = field.surfaceAt(p.x - t.z * off / length, p.z + t.x * off / length) - p.y
+        if (delta > worst) { worst = delta; where = d }
+      }
+    }
+    expect(worst, `terrain over asphalt at ${where} m`).toBeLessThan(0)
+    if (id === 'sa-calobra' || id === 'oosterschelde') {
+      // Out at sea, well clear of the road: open water, level at 0 m.
+      let sea = 0
+      for (let x = file.x; x < file.x + file.cols * file.step; x += 240) for (let z = file.z; z < file.z + file.rows * file.step; z += 240) {
+        if (map.water(x, z) < 0.99 || map.elevation(x, z) >= 10 || field.distanceToRoad(x, z, 60) < 60) continue
+        expect(field.heightAt(x, z)).toBeCloseTo(0, 6)
+        sea++
+      }
+      expect(sea).toBeGreaterThan(50)
+    }
+  }, 60000)
+})

@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('bridge', {
   saveRides: (rides) => ipcRenderer.invoke('rides:save', rides),
   cacheRead: (key) => ipcRenderer.invoke('cache:read', key),
   cacheWrite: (key, text) => ipcRenderer.invoke('cache:write', key, text),
+  landCoverBlock: (name, col, row) => ipcRenderer.invoke('landcover:block', name, col, row),
   stravaStatus: () => ipcRenderer.invoke('strava:status'),
   stravaConnect: (clientId, clientSecret) => ipcRenderer.invoke('strava:connect', clientId, clientSecret),
   stravaDisconnect: () => ipcRenderer.invoke('strava:disconnect'),

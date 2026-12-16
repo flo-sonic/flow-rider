@@ -37,12 +37,16 @@ forest = np.empty_like(h)
 codes = list(style.get('coverCodes', [10, 50, 60]))
 crop_channel = codes.index(40) if 40 in codes and style['architecture'] == 'lowlands' else -1
 crop = np.zeros_like(h)
+water_channel = codes.index(80) if 80 in codes else -1
+water = np.zeros_like(h)
 for i in range(0, size, 64):
     counts = geo['cover'](lat[i:i+64], lon, geo['DEG'] * np.cos(np.radians(profile['lat'])))
     channels = np.frombuffer(counts, 'u1').reshape(len(codes), 64, size)
     forest[i:i+64] = channels[0] / 9
     if crop_channel >= 0:
         crop[i:i+64] = channels[crop_channel] / 9
+    if water_channel >= 0:
+        water[i:i+64] = channels[water_channel] / 9
 
 
 # A fine stochastic breakup represents talus and wind-scoured snow. It only
@@ -75,6 +79,8 @@ wood = forest * np.clip((style['treeline'] - 40 - h)/200, 0, 1) * (1 - 0.75 * ro
 grain = np.clip(1 + 0.11 * fine + 0.07 * rough, 0.65, 1.26)
 channels = []
 hay = [183 / 162, 163 / 166, 108 / 111]
+# Open water, flat and unshaded: the far skyline's and the near terrain's 0x3d6680.
+sea = [61, 102, 128]
 tints = field_tint(x[None, :], z[:, None]) if crop_channel >= 0 else None
 for k, (grass, tree, stone, ice) in enumerate(zip(style['grass'], style['trees'], style['stone'], style['ice'])):
     c = grass * (1 + rough * 0.048) * (1-rock) + stone * stone_detail * rock
@@ -83,5 +89,6 @@ for k, (grass, tree, stone, ice) in enumerate(zip(style['grass'], style['trees']
         c = c * (1 + (hay[k] - 1) * 0.62 * crop) * (1 + (tints[..., k] - 1) * crop)
     c = c * (1-wood) + tree * grain * wood
     c = c * (1-snow) * shade + ice * snow * np.clip(shade, 0.74, 1)
+    c = c * (1-water) + sea[k] * water
     channels.append(np.clip(c, 0, 255).astype('u1'))
 Image.fromarray(np.stack(channels, axis=2)).save(folder / f'{route}.jpg', quality=92)

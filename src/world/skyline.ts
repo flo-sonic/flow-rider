@@ -89,7 +89,7 @@ export function sampleGrid(bounds: Omit<SkylineGrid, 'heights'>, heightAtPixel: 
 const tileUrl = (z: number, x: number, y: number) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`
 
 /** Decoded heights of one 256 × 256 tile. */
-async function fetchTile(z: number, x: number, y: number): Promise<Float32Array> {
+export async function fetchTile(z: number, x: number, y: number): Promise<Float32Array> {
   const res = await fetch(tileUrl(z, x, y), { signal: AbortSignal.timeout(15_000) })
   if (!res.ok) throw new Error(`Terrain tile ${z}/${x}/${y}: ${res.status}`)
   const bitmap = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })

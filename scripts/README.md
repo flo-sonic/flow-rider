@@ -138,8 +138,29 @@ CLIP_SECONDS=12 CLIP_SPEED_MS=16 node docs/alpine/clip.mjs /tmp/stelvio-motion -
 
 Richmond Park now has a bundled schema-2 landscape and relief image, generated
 using the existing `gen-world.py` pipeline. Its OSM route JSON is unchanged.
-Alpe, Flemish Ardennes and Richmond use the current independent asset settings;
-other mapped worlds remain disabled. See the [regional validation report](../docs/alpine/acceptance/regional-rollout/README.md).
+See the [regional validation report](../docs/alpine/acceptance/regional-rollout/README.md).
+
+## Every route mapped
+
+Zoncolan, Tourmalet, Mont Ventoux, Chianti, Sa Calobra and Oosterschelde have bundled
+packages too (`python3 scripts/gen-world.py --route zoncolan tourmalet mont-ventoux chianti sa-calobra oosterschelde --publish`),
+so every preset is mapped. Pyrenean and limestone styles use the mountain assets (near fir,
+scanned rock); Mediterranean uses broadleaf views and scanned rock. Zoncolan and Sa Calobra
+have narrower roads (`roadWidthM`).
+
+Every style now also counts WorldCover water (class 80). The relief image paints it, and the
+near terrain lays water below 10 m flat at sea level (kept just under a causeway whose route
+heights are at sea level, as on the Oosterscheldekering). Packages baked before this have no
+water channel and are unchanged.
+
+Imported routes get the same world, made in the app on their first ride by
+`src/world/landscapeBake.ts`, a port of `gen-landscape.py` and `gen-relief.py` that gives
+byte-identical grids for the same inputs. Terrarium tiles come straight from AWS; WorldCover
+blocks are range-read from ESA's cloud-optimised GeoTIFFs by the Electron main process
+(`electron/landcover.mjs`, no CORS there) and kept in the app's cache, as is the finished
+landscape. The style follows the route's region and altitude (`importedStyle`). Routes over
+~48 km across get a coarser grid. Offline on a first ride, or outside Electron, the ride keeps
+the procedural world.
 
 Audit tools accept `--asset-baseline` to reconstruct the pre-rollout Alpe/Flanders
 asset settings, or Richmond's former procedural renderer, in a disposable build.

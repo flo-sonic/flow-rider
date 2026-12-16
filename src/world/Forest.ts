@@ -314,6 +314,7 @@ export class Forest {
       const random = rng(Math.floor(hash2(i * GRID + a, j * GRID + b, 41) * 4294967296))
       const x = (i + (a + random()) / GRID) * CELL
       const z = (j + (b + random()) / GRID) * CELL
+      if (this.map.water(x, z) > 0.3) continue
       const h = this.map.elevation(x, z)
       const forest = this.map.forest(x, z) * edgeScale(h, this.map.style.treeline, this.map.style.treelineFade)
       const bare = this.map.bare(x, z)

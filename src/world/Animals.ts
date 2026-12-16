@@ -119,7 +119,7 @@ export function placeHerds(points: RoutePoint[], field: TerrainField, region: Re
 /** Open meadow on gentle ground, clear of roads and buildings. */
 function open(field: TerrainField, blocked: ((x: number, z: number, margin: number) => boolean) | null, x: number, z: number, margin: number): boolean {
   if (field.distanceToRoad(x, z, CLEAR_OF_ROAD + margin) < CLEAR_OF_ROAD) return false
-  if ((field.landscape?.forest(x, z) ?? forestDensity(x, z)) > 0.3 || (field.landscape?.bare(x, z) ?? 0) > 0.35) return false
+  if ((field.landscape?.forest(x, z) ?? forestDensity(x, z)) > 0.3 || (field.landscape?.bare(x, z) ?? 0) > 0.35 || (field.landscape?.water(x, z) ?? 0) > 0.1) return false
   if (blocked?.(x, z, margin + 2)) return false
   const s = 4
   const h = [field.heightAt(x + s, z), field.heightAt(x - s, z), field.heightAt(x, z + s), field.heightAt(x, z - s)]

@@ -38,6 +38,8 @@ export interface Bridge {
   saveRides(rides: unknown[]): Promise<void>
   cacheRead(key: string): Promise<string | null>
   cacheWrite(key: string, text: string): Promise<void>
+  /** One 1024² block of ESA WorldCover classes (WorldCover tile name, block column and row); null over open sea. */
+  landCoverBlock(name: string, col: number, row: number): Promise<Uint8Array | null>
   stravaStatus(): Promise<StravaStatus>
   /** Opens Strava's consent page in the browser; resolves once the athlete has approved. */
   stravaConnect(clientId: string, clientSecret: string): Promise<StravaStatus>

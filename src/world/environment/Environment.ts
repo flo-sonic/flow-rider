@@ -17,8 +17,37 @@ export function routeEnvironment(id?: string): RouteEnvironment | undefined {
   return id ? (profiles.routes as Record<string, RouteEnvironment>)[id] : undefined
 }
 export function environmentStyle(id?: string): EnvironmentStyle {
-  const name = routeEnvironment(id)?.style ?? 'alpine'
-  return (profiles.styles as Record<string, EnvironmentStyle>)[name] ?? profiles.styles.alpine
+  return styleOf(routeEnvironment(id))
+}
+export function styleOf(env?: RouteEnvironment): EnvironmentStyle {
+  return (profiles.styles as Record<string, EnvironmentStyle>)[env?.style ?? 'alpine'] ?? profiles.styles.alpine
+}
+
+/**
+ * The regional style an imported route is drawn in, from where it is and how high it climbs:
+ * the presets' regions where it lies in one, otherwise by climate and altitude.
+ */
+export function importedStyle(points: { lat: number; lon: number; elevationM: number }[]): string {
+  const mid = points[Math.floor(points.length / 2)]
+  const { lat, lon } = mid
+  const top = Math.max(...points.map(p => p.elevationM))
+  const within = (s: number, n: number, w: number, e: number) => lat >= s && lat <= n && lon >= w && lon <= e
+  if (within(49.8, 61, -11, 1.8)) return 'english'
+  if (top >= 900 && within(42.2, 43.6, -2.5, 3.3)) return 'pyrenean'
+  if (top >= 900 && within(44, 46.5, 5.3, 7.2)) return 'french-alps'
+  if (top >= 900 && within(45.5, 48, 7, 16.5)) return 'alpine'
+  const south = Math.abs(lat) < 44.7
+  if (south && top >= 1200) return 'limestone'
+  if (south) return 'mediterranean'
+  return top >= 1200 ? 'alpine' : 'lowlands'
+}
+
+/** The full mapped world for an imported route, in its region's style. */
+export function importedEnvironment(points: { lat: number; lon: number; elevationM: number }[]): RouteEnvironment {
+  return {
+    style: importedStyle(points), enabled: true, hairpinLabel: null,
+    features: { terrain: true, vegetation: true, buildings: true, road: true, atmosphere: true },
+  }
 }
 export function architecture(style: EnvironmentStyle): Region {
   return style.architecture as Region

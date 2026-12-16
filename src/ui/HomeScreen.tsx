@@ -328,7 +328,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
           </div>
           <div className="preview-actions">
             <button className="primary-button big start-button" onClick={() => void start(true)}>Start demo ride</button>
-            {routeEnvironment(route.id)?.preview && (
+            {(routeEnvironment(route.id)?.preview || imported) && (
               <label className="erg-toggle">
                 <input type="checkbox" checked={!settings.legacyWorlds.includes(route.id)} onChange={e => settings.update({ legacyWorlds: e.target.checked ? settings.legacyWorlds.filter(id => id !== route.id) : [...settings.legacyWorlds, route.id] })} />
                 <span>Enhanced scenery (preview)</span>

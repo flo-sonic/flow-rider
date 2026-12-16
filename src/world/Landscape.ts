@@ -6,13 +6,15 @@ import firUrl from './assets/fir-views.png?url'
 import broadleafUrl from './assets/broadleaf-views.png?url'
 import groundUrl from './assets/terrain-detail.png?url'
 import chromaUrl from './assets/terrain-chroma.png?url'
-import { environmentStyle, roadHalfWidth, routeEnvironment } from './environment/Environment'
+import { importedEnvironment, roadHalfWidth, routeEnvironment, styleOf, type RouteEnvironment } from './environment/Environment'
 import { assetPlan } from './environment/AssetPlan'
 import { faceRelief } from './alpineMaterials'
 import * as THREE from 'three'
 import type { RoutePoint } from '../route/RouteBuilder'
+import { bridge } from '../bridge'
+import { fetchTile } from './skyline'
 
-interface Raster {
+export interface Raster {
   coverCodes?: number[]
   version?: number
   routeHash?: string
@@ -35,12 +37,20 @@ interface Raster {
 const relief = import.meta.glob<string>('../route/presets/landscape/*.jpg', { import: 'default' })
 const profiles = import.meta.glob<Raster>('../route/presets/landscape/*.json', { import: 'default' })
 
+/** Presets ship their landscape; imported routes (any other id) have theirs made in the app. */
+const imported = (id?: string): id is string => !!id && !routeEnvironment(id) && !!bridge
+
 export function hasLandscape(id?: string) {
+  if (imported(id)) return true
   return !!routeEnvironment(id)?.enabled && !!profiles[`../route/presets/landscape/${id}.json`]
 }
 
-/** Load before scene construction so every consumer sees the same field on the first frame. */
-export async function loadLandscape(id: string | undefined, route: RoutePoint[]) {
+/**
+ * Load before scene construction so every consumer sees the same field on the first frame.
+ * `progress` (0–1) reports an imported route's landscape being made.
+ */
+export async function loadLandscape(id: string | undefined, route: RoutePoint[], progress?: (done: number) => void) {
+  if (imported(id)) return loadImportedLandscape(id, route, progress)
   const load = profiles[`../route/presets/landscape/${id}.json`]
   if (!load || !routeEnvironment(id)?.enabled || !routeEnvironment(id)?.features.terrain) return
   try {
@@ -53,20 +63,79 @@ export async function loadLandscape(id: string | undefined, route: RoutePoint[])
     const landscape = await Landscape.decode(file, id)
     if (typeof Image !== 'undefined') await loadLandscapeAssets(landscape)
     const photo = relief[`../route/presets/landscape/${id}.jpg`]
-    if (photo && typeof Image !== 'undefined') {
-      try {
-        const image = new Image()
-        image.src = await photo()
-        await image.decode()
-        landscape.relief = image
-      } catch (error) {
-        console.warn('Using elevation colours for the distant ranges', error)
-      }
-    }
+    if (photo) await loadRelief(landscape, await photo())
     return landscape
   } catch (error) {
     console.warn('Using procedural terrain for this ride', error)
   }
+}
+
+async function loadRelief(landscape: Landscape, url: string) {
+  if (typeof Image === 'undefined') return
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    landscape.relief = image
+  } catch (error) {
+    console.warn('Using elevation colours for the distant ranges', error)
+  }
+}
+
+// Bump when the bake changes, so cached landscapes are made again.
+const BAKE_VERSION = 1
+
+/**
+ * An imported route's landscape: from the app's cache, else made from the same public sources as
+ * the presets' (Terrarium heights, ESA WorldCover via the main process) and cached. Undefined
+ * when it can't be made (offline on a first ride): the ride then has the procedural world.
+ */
+async function loadImportedLandscape(id: string, route: RoutePoint[], progress: (done: number) => void = () => {}) {
+  const environment = importedEnvironment(route)
+  try {
+    const hash = await routeFingerprint(route)
+    const key = `landscape_v${BAKE_VERSION}_${environment.style}_${hash.slice(0, 32)}`
+    let file: Raster | undefined, photo: string | undefined
+    try {
+      const [cachedFile, cachedPhoto] = await Promise.all([bridge!.cacheRead(key), bridge!.cacheRead(`${key}_relief`)])
+      if (cachedFile && cachedPhoto) { file = JSON.parse(cachedFile) as Raster; photo = cachedPhoto }
+    } catch {
+      // unreadable cache entry: make it again
+    }
+    if (!file || !photo) {
+      const { bakeLandscape } = await import('./landscapeBake')
+      const baked = await bakeLandscape(route, id, hash, styleOf(environment), {
+        terrain: fetchTile,
+        landCover: (name, col, row) => bridge!.landCoverBlock(name, col, row),
+      }, done => progress(0.95 * done))
+      file = baked.raster
+      photo = await jpegDataUrl(baked.relief, baked.reliefSize)
+      await Promise.all([bridge!.cacheWrite(key, JSON.stringify(file)), bridge!.cacheWrite(`${key}_relief`, photo)]).catch(() => {})
+    }
+    const landscape = await Landscape.decode(file, id, environment)
+    await loadLandscapeAssets(landscape)
+    await loadRelief(landscape, photo)
+    progress(1)
+    return landscape
+  } catch (error) {
+    console.warn('Using procedural terrain for this ride', error)
+  }
+}
+
+async function jpegDataUrl(rgb: Uint8Array, size: number) {
+  const canvas = new OffscreenCanvas(size, size)
+  const pixels = new ImageData(size, size)
+  for (let i = 0, n = size * size; i < n; i++) {
+    pixels.data[i * 4] = rgb[i * 3]; pixels.data[i * 4 + 1] = rgb[i * 3 + 1]; pixels.data[i * 4 + 2] = rgb[i * 3 + 2]; pixels.data[i * 4 + 3] = 255
+  }
+  canvas.getContext('2d')!.putImageData(pixels, 0, 0)
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 })
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
 }
 
 /** Optional appearance failures must never discard validated geographical data. */
@@ -171,11 +240,11 @@ export class Landscape {
     private heights: Int16Array,
     private cover: Uint8Array,
     readonly ridges: Int16Array,
-    readonly offsets?: Int8Array,
-    id = 'stelvio',
+    readonly offsets: Int8Array | undefined,
+    environment: RouteEnvironment,
   ) {
-    this.environment = routeEnvironment(id) ?? routeEnvironment('stelvio')!
-    this.style = environmentStyle(id)
+    this.environment = environment
+    this.style = styleOf(environment)
     this.assets = assetPlan(this.style.assets)
     this.meadowColour = new THREE.Color(this.style.meadowColour)
     this.rockColour = new THREE.Color(this.style.nearRockColour)
@@ -188,7 +257,7 @@ export class Landscape {
   get east() { return this.grid.east }
   get south() { return this.grid.south }
 
-  static async decode(file: Raster, id = 'stelvio') {
+  static async decode(file: Raster, id = 'stelvio', environment = routeEnvironment(id) ?? routeEnvironment('stelvio')!) {
     const bytes = Uint8Array.from(atob(file.data), c => c.charCodeAt(0))
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
     const buffer = await new Response(stream).arrayBuffer()
@@ -199,7 +268,7 @@ export class Landscape {
     if (buffer.byteLength !== offset + count * (file.crestOffsets ? 4 : 2)) throw Error('Invalid landscape grid')
     return new Landscape(file, new Int16Array(buffer, 0, n), new Uint8Array(buffer, 2 * n, channels * n),
       new Int16Array(buffer.slice(offset, offset + count * 2)),
-      file.crestOffsets ? new Int8Array(buffer, offset + count * 2) : undefined, id)
+      file.crestOffsets ? new Int8Array(buffer, offset + count * 2) : undefined, environment)
   }
 
   private sample(x: number, z: number, channel = -1) {
@@ -223,6 +292,11 @@ export class Landscape {
     return channel < 0 ? 0 : this.sample(x, z, channel) / 9
   }
   bare(x: number, z: number) { return this.sample(x, z, 2) / 9 }
+  /** Open water (WorldCover class 80), 0–1; packages baked without it have none. */
+  water(x: number, z: number) {
+    const channel = this.grid.coverCodes?.indexOf(80) ?? -1
+    return channel < 0 ? 0 : this.sample(x, z, channel) / 9
+  }
 }
 
 /** Shared with the offline bake. Decimal rounding is explicit in both runtimes. */

@@ -3,7 +3,20 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-for (const [name, checkpoint] of [["Alpe d'Huez", 'Preview lower switchbacks'], ['Flemish Ardennes', 'Preview kwaremont cobbles'], ['Richmond Park', 'Preview woodland and verges']]) {
+// Which regional assets each world loads: near fir and scanned rock in the mountains, broadleaf views below them.
+const ROUTES: [name: string, checkpoint: string, assets: { fir: boolean; rock: boolean; broadleaf: boolean }][] = [
+  ["Alpe d'Huez", 'Preview lower switchbacks', { fir: true, rock: true, broadleaf: true }],
+  ['Flemish Ardennes', 'Preview kwaremont cobbles', { fir: false, rock: false, broadleaf: true }],
+  ['Richmond Park', 'Preview woodland and verges', { fir: false, rock: false, broadleaf: true }],
+  ['Monte Zoncolan', 'Preview forest walls', { fir: true, rock: true, broadleaf: false }],
+  ['Col du Tourmalet', 'Preview barèges', { fir: true, rock: true, broadleaf: true }],
+  ['Mont Ventoux', 'Preview chalet reynard', { fir: true, rock: true, broadleaf: true }],
+  ['Chiantigiana', 'Preview vineyards and olives', { fir: false, rock: true, broadleaf: true }],
+  ['Sa Calobra', 'Preview lower hairpins', { fir: false, rock: true, broadleaf: true }],
+  ['Oosterscheldekering', 'Preview storm barrier', { fir: false, rock: false, broadleaf: true }],
+]
+
+for (const [name, checkpoint, expected] of ROUTES) {
   test(`${name} offers enhanced scenery, rollback and a working checkpoint ride`, async () => {
     test.setTimeout(90000)
     const profile = await mkdtemp(join(tmpdir(), 'switchback-pilot-'))
@@ -43,10 +56,11 @@ for (const [name, checkpoint] of [["Alpe d'Huez", 'Preview lower switchbacks'], 
       await page.keyboard.press('d')
       await expect(page.locator('.debug-overlay')).toContainText(/m \/ \d+/)
       expect(issues).toEqual([])
-      expect(canopies.has('broadleaf')).toBe(true)
+      expect(canopies.has('broadleaf')).toBe(expected.broadleaf)
       for (const asset of ['terrain-detail', 'terrain-chroma']) expect(assets.has(asset), asset).toBe(true)
-      for (const asset of ['fir-near', 'rock-albedo', 'rock-normal']) expect(assets.has(asset), asset).toBe(name === "Alpe d'Huez")
-      expect(canopies.has('fir')).toBe(name === "Alpe d'Huez")
+      expect(assets.has('fir-near'), 'fir-near').toBe(expected.fir)
+      for (const asset of ['rock-albedo', 'rock-normal']) expect(assets.has(asset), asset).toBe(expected.rock)
+      expect(canopies.has('fir')).toBe(expected.fir)
     } finally {
       await app.close()
       await rm(profile, { recursive: true, force: true })
