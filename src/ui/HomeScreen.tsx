@@ -356,7 +356,7 @@ type PaceMode = 'none' | 'ghost' | 'friends' | 'plan'
 function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean): { pacer: Pacer | null; picker: JSX.Element | null } {
   const settings = SettingsStore()
   const rides = HistoryStore((s) => s.rides)
-  const [mode, setMode] = useState<PaceMode>('none')
+  const [mode, setMode] = useState<PaceMode>('ghost')
   const [ghostId, setGhostId] = useState<string | null>(null)
   const [targetText, setTargetText] = useState('')
   const u = settings.units
