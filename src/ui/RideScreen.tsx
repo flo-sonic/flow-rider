@@ -133,7 +133,7 @@ function Ride({ landscape }: { landscape?: Landscape }) {
     let stopRadio = () => {}
     let fade: ReturnType<typeof setTimeout> | undefined
     // The ride (and its clock) starts once the world around the start is complete.
-    void world.prepare(startM, { skyline: loadSkyline(route.points, route.meta.id), buildings: loadBuildings(route.meta.id) },
+    void world.prepare(startM, { skyline: loadSkyline(route.points, route.meta.id), buildings: loadBuildings(route.meta.id, route.points) },
       (step, done) => { if (alive) setLoading({ step, done }) },
     ).then(() => {
       if (!alive) return

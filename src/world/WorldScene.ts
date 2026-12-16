@@ -1,5 +1,4 @@
 import { riderEnvironment } from './riderEnvironment'
-import { architecture } from './environment/Environment'
 import * as THREE from 'three'
 import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
 import type { RouteMeta } from '../route/RouteStore'
@@ -507,7 +506,7 @@ export class WorldScene {
     if (!field || !this.routePoints.length) return
     this.removeBuildings()
     const mid = this.routePoints[Math.floor(this.routePoints.length / 2)]
-    const built = buildBuildings(decodeBuildings(file, this.routePoints), field, field.landscape ? architecture(field.landscape.style) : regionAt(mid.lat, mid.lon))
+    const built = buildBuildings(decodeBuildings(file, this.routePoints), field, field.landscape ? field.landscape.architecture : regionAt(mid.lat, mid.lon))
     this.buildings = built.group
     if (field.landscape) this.useStructureDepth(built.group)
     this.world.add(built.group)

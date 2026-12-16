@@ -6,7 +6,7 @@ import firUrl from './assets/fir-views.png?url'
 import broadleafUrl from './assets/broadleaf-views.png?url'
 import groundUrl from './assets/terrain-detail.png?url'
 import chromaUrl from './assets/terrain-chroma.png?url'
-import { importedEnvironment, roadHalfWidth, routeEnvironment, styleOf, type RouteEnvironment } from './environment/Environment'
+import { architecture, importedEnvironment, roadHalfWidth, routeEnvironment, styleOf, type RouteEnvironment } from './environment/Environment'
 import { assetPlan } from './environment/AssetPlan'
 import { faceRelief } from './alpineMaterials'
 import * as THREE from 'three'
@@ -254,6 +254,8 @@ export class Landscape {
   roadHalfWidth(distanceM: number) { return roadHalfWidth(this.environment, distanceM) }
 
   get hairpinLabel() { return this.grid.hairpinLabel }
+  /** The building tradition: the route's own (imported routes), else its style's. */
+  get architecture() { return this.environment.architecture ?? architecture(this.style) }
   get east() { return this.grid.east }
   get south() { return this.grid.south }
 
