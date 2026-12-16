@@ -80,3 +80,19 @@ export function swingToward(v: THREE.Vector3, want: THREE.Vector3, k: number): T
   const r = THREE.MathUtils.lerp(Math.hypot(v.x, v.z), Math.hypot(want.x, want.z), k)
   return v.set(r * Math.sin(angle), THREE.MathUtils.lerp(v.y, want.y, k), r * Math.cos(angle))
 }
+
+/**
+ * Where the chase camera at `cam` (an offset from the rider) should look, given the point it eases
+ * towards (`target`, also from the rider): turned round the vertical through the camera until the
+ * rider is at most `maxRad` off the line of sight. In a hairpin the road a few metres ahead lies
+ * round the bend, and looking at it turned the view away from the rider and off the screen.
+ */
+export function keepInView(cam: THREE.Vector3, target: THREE.Vector3, maxRad: number, out = new THREE.Vector3()): THREE.Vector3 {
+  const toRider = Math.atan2(-cam.x, -cam.z)
+  const look = Math.atan2(target.x - cam.x, target.z - cam.z)
+  const off = wrap(look - toRider)
+  if (Math.abs(off) <= maxRad) return out.copy(target)
+  const r = Math.hypot(target.x - cam.x, target.z - cam.z)
+  const angle = toRider + Math.sign(off) * maxRad
+  return out.set(cam.x + r * Math.sin(angle), target.y, cam.z + r * Math.cos(angle))
+}

@@ -20,7 +20,7 @@ import type { Lighting } from './lighting'
 import { Precipitation } from './Precipitation'
 import { RiderAvatar } from './RiderAvatar'
 import { buildRoadMesh, ROAD_HALF_WIDTH } from './RoadMesh'
-import { Cornering, swingToward } from './cornering'
+import { Cornering, keepInView, swingToward } from './cornering'
 import { LanePacing } from './lanePacing'
 import { ROAD_STEP_M, roundRoadBends } from './roadBends'
 import { RoutePath, smoothRoutePoints } from './RoutePath'
@@ -42,6 +42,7 @@ const TERRAIN_STEP_M = 5 // resolution of the path the terrain is shaped around
 const ROAD_EXTEND_M = 100 // road continues this far before the start and past the finish
 const CAMERA_TAU_S = 0.35 // chase camera lags the rider's turns with this time constant
 const CAMERA_ROLL = 0.2 // share of the rider's lean the camera banks with
+const CAMERA_MAX_OFF_AXIS = THREE.MathUtils.degToRad(20) // the rider stays this close to the centre of the view
 // Share of the road's rise and fall the chase camera follows. Following all of it tilts the view by
 // the road's own angle, so a 10 % ramp looked as flat on screen as the valley road; at this share
 // the camera stays nearer level and the road ahead visibly climbs (or drops away) in front of it.
@@ -116,6 +117,7 @@ export class WorldScene {
   private cornering: Cornering | null = null
   private pacing: LanePacing | null = null // where on the path to draw a rider at a route distance
   private camOffset = new THREE.Vector3() // camera position relative to the rider (smoothed)
+  private lookAt = new THREE.Vector3() // where the chase camera looks this frame, the rider kept in view
   private camTarget = new THREE.Vector3() // look-at point relative to the rider (smoothed)
   private camReady = false
   private lastDistanceM = 0
@@ -199,8 +201,7 @@ export class WorldScene {
     }
     this.routePoints = points
     // The whole world (road, terrain, scenery, rider line) uses the same rounded geometry.
-    this.points = smoothRoutePoints(points)
-    if (landscape?.environment.features.roundBends) this.points = roundRoadBends(new RoutePath(this.points))
+    this.points = roundRoadBends(new RoutePath(smoothRoutePoints(points)))
     this.path = new RoutePath(this.points)
     this.camReady = false
     this.lastDistanceM = startM
@@ -394,7 +395,7 @@ export class WorldScene {
         swingToward(this.camTarget, wantTarget, k)
       }
       this.camera.position.copy(this.camOffset)
-      this.camera.lookAt(this.camTarget)
+      this.camera.lookAt(keepInView(this.camOffset, this.camTarget, CAMERA_MAX_OFF_AXIS, this.lookAt))
       this.camera.rotateZ(cornering.lean * CAMERA_ROLL)
     }
     this.sky.position.copy(this.camera.position)

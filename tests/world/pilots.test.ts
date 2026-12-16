@@ -14,14 +14,12 @@ for (const [id, file] of [['alpe-dhuez', alpe], ['flanders', flanders]] as const
   it('uses the exact stored route profile and preserves heights and stations after bend treatment', async () => {
     expect(file.routeHash).toBe(await routeFingerprint(route.points))
     const path = new RoutePath(smoothRoutePoints(route.points))
-    const rendered = id === 'alpe-dhuez' ? new RoutePath(roundRoadBends(path)) : path
-    if (id === 'alpe-dhuez') {
-      const anchors = path.densify(2.5)
-      rendered.points.forEach((p, i) => {
-        expect(p.distanceFromStartM).toBe(anchors[i].distanceFromStartM)
-        expect(p.elevationM).toBe(anchors[i].elevationM)
-      })
-    }
+    const rendered = new RoutePath(roundRoadBends(path))
+    const anchors = path.densify(2.5)
+    rendered.points.forEach((p, i) => {
+      expect(p.distanceFromStartM).toBe(anchors[i].distanceFromStartM)
+      expect(p.elevationM).toBe(anchors[i].elevationM)
+    })
     expect(rendered.length).toBeCloseTo(path.length, 6)
     const p = new THREE.Vector3(), q = new THREE.Vector3()
     for (let d = 0; d < path.length; d += 11) {
@@ -35,7 +33,7 @@ for (const [id, file] of [['alpe-dhuez', alpe], ['flanders', flanders]] as const
   it('keeps terrain below the centre and both road edges over the complete route', async () => {
     const map = await Landscape.decode({ ...file, reliefBounds: file.reliefBounds as [number, number, number, number], hairpinLabel: file.hairpinLabel ?? undefined }, id)
     const original = new RoutePath(smoothRoutePoints(route.points))
-    const path = id === 'alpe-dhuez' ? new RoutePath(roundRoadBends(original)) : original
+    const path = new RoutePath(roundRoadBends(original))
     const field = new TerrainField(path.densify(5, 100), map)
     const p = new THREE.Vector3(), t = new THREE.Vector3()
     let worst = -Infinity, where = 0

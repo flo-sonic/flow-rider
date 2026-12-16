@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { MAP_AHEAD_M, MAP_BEHIND_M, fitFrame, roadWindow, scaleBar } from '../../src/ride/routeMap'
+import { fitFrame, scaleBar } from '../../src/ride/routeMap'
 import { PRESETS } from '../../src/route/presets'
-import { sampleRoute } from '../../src/route/RouteBuilder'
-
-const stelvio = PRESETS.find((p) => p.id === 'stelvio')!
 
 describe('route map', () => {
   it('fits the points inside the padding, centred, north up and east right', () => {
@@ -14,28 +11,19 @@ describe('route map', () => {
     expect(f.project({ x: 1000, z: 500 })).toEqual([360, 120])
   })
 
-  it('does not zoom in past the minimum span, nor divide by zero on one point', () => {
-    expect(fitFrame([{ x: 0, z: 0 }, { x: 100, z: 0 }], 400, 40, 500).pxPerM).toBeCloseTo(320 / 500)
+  it('does not divide by zero on one point', () => {
     expect(Number.isFinite(fitFrame([{ x: 5, z: 5 }], 400, 40).pxPerM)).toBe(true)
   })
 
-  it('frames the road from a little behind the rider to a couple of km ahead', () => {
-    const atM = 16_140
-    const here = sampleRoute(stelvio.points, atM)
-    const win = roadWindow(stelvio.points, atM, here)
-    const ds = stelvio.points.filter((p) => win.includes(p)).map((p) => p.distanceFromStartM)
-    expect(Math.min(...ds)).toBeGreaterThanOrEqual(atM - MAP_BEHIND_M)
-    expect(Math.min(...ds)).toBeLessThan(atM - MAP_BEHIND_M + 50)
-    expect(Math.max(...ds)).toBeLessThanOrEqual(atM + MAP_AHEAD_M)
-    expect(Math.max(...ds)).toBeGreaterThan(atM + MAP_AHEAD_M - 50)
-    expect(win.at(-1)).toBe(here)
-  })
-
-  it('zooms in on the Stelvio hairpins and out on the valley road below them', () => {
-    const pxPerMAt = (atM: number) => fitFrame(roadWindow(stelvio.points, atM, sampleRoute(stelvio.points, atM)), 400, 44, 500).pxPerM
-    const valley = scaleBar(pxPerMAt(2000), 120, 'metric')
-    const hairpins = scaleBar(pxPerMAt(22_000), 120, 'metric')
-    expect(valley.lengthM).toBeGreaterThan(hairpins.lengthM)
+  // The map framed only the road just ahead, so most of the route was off it and the rider could
+  // not see how far along it they were.
+  it.each(PRESETS.map((p) => [p.id, p.points] as const))('shows the whole of %s inside the padding', (_, points) => {
+    const f = fitFrame(points, 400, 44)
+    for (const p of points) {
+      const [x, y] = f.project(p)
+      expect(Math.min(x, y)).toBeGreaterThanOrEqual(44 - 1e-6)
+      expect(Math.max(x, y)).toBeLessThanOrEqual(356 + 1e-6)
+    }
   })
 
   it('picks the longest round scale bar that fits, in the rider’s units', () => {
