@@ -3,14 +3,14 @@
 <p align="center">
   <b>Indoor cycling on real mountain roads.</b><br>
   Pair a smart trainer and climb the Stelvio, Alpe d'Huez or Sa Calobra, rebuilt in 3D from<br>
-  OpenStreetMap and terrain data. A desktop app for macOS, with a browser demo that needs no hardware.
+  OpenStreetMap, terrain and land-cover data. A desktop app for macOS, with a browser demo that needs no hardware.
 </p>
 
 <p align="center">
   <a href="https://flo-sonic.github.io/flow-rider/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.webp">
-      <img src="docs/media/hero-light.webp" width="880" alt="Switchback: a hairpin on the Stelvio, the Paterberg cobbles, racing a ghost on Alpe d'Huez, an ERG training on Sa Calobra and snow at nightfall on Mont Ventoux">
+      <img src="docs/media/hero-light.webp" width="880" alt="Switchback: forest and meadows on the Stelvio, the cobbles and brick houses of the Oude Kwaremont, racing a ghost on Alpe d'Huez, an ERG training on Sa Calobra, the finish line at Alpe d'Huez and snow at dusk on Mont Ventoux">
     </picture>
   </a>
 </p>
@@ -33,23 +33,42 @@
 - **A speed model**: your watts, weight, position, the slope and the live wind decide your speed,
   with momentum when you stop pedalling.
 - **Structured trainings**: twenty-four sessions, from a recovery spin and 30-minute express
-  sessions to Seiler 4 × 8s, hard starts and over-unders, plus a ramp FTP test, with ERG mode, live targets, 5 s countdowns into every effort, and an
-  easier/harder nudge mid-session.
-- **Pace partner**: race a see-through ghost of your own past ride or a plan for a target time.
-  On a loop, from lap 2 on, a ghost of your last lap rides with you.
+  sessions to Seiler 4 × 8s, hard starts and over-unders, plus a ramp FTP test. ERG mode, an
+  interval panel with your power against the target and the workout ahead, 5 s countdowns into
+  every effort, and an easier/harder nudge mid-session.
+- **Pace partner**: race a see-through ghost of your fastest past ride on the route (the default),
+  a friend's, or a plan for a target time. On a loop, from lap 2 on, a ghost of your last lap
+  rides with you.
+- **A finish line**: a gantry at the top (ARRIVÉE, ARRIVO or FINISH), confetti as you cross it and
+  a card with your time; the ride carries on into the next lap.
+- **A map on the pause screen**: the whole route, north up, with the part you've ridden in orange
+  and the hairpins numbered as on the signs.
 - **Friends leaderboard**: race your friends' fastest laps on each route. Still solo, nothing is
   live: a tiny server shares ghosts and ranks them ([Friends server](#friends-server)).
 - **Strava segments** timed on the route: built-in segments on the big climbs and your starred
   segments, with your PR and the KOM / QOM to beat.
 
 **The world**
+- **Mapped landscapes on every route**: real terrain heights and ESA WorldCover land cover put the
+  forests, meadows, fields, rock and water where they really are, with retaining walls and earth
+  banks along the road, a baked colour relief of the middle distance and a 35 km skyline of real
+  terrain. Each region has its own look: firs and scanned rock in the Alps, Mediterranean woods
+  and limestone on Mallorca, farmland in Flanders. The presets ship theirs; an imported route
+  gets its own, buildings included, on its first ride in the desktop app.
+- **Real buildings** within 220 m of the road from OpenStreetMap, in the region's tradition:
+  chalets in the Alps, Flemish brick, ochre and terracotta in Provence, Tuscany and Mallorca,
+  London stock brick in Richmond.
+- **A living landscape**: trees and grass bend in the real wind, birds cross the road, and the
+  animals of the place graze beside it: red deer in Richmond Park, cows on Alpine pastures,
+  sheep in Provence.
 - **Live sun and weather** at the route's real location: dusk, night, rain, snow, fog and wind.
 - **Real road surfaces** from OpenStreetMap: the cobbles of the Oude Kwaremont, Paterberg and
   Koppenberg, and concrete slabs where the road has them.
 - **Roadside detail generated from the route**: guard rails on hairpins, numbered hairpin signs,
-  kilometre posts, town signs, a 35 km skyline of real terrain.
-- **A rider that moves like one**: leans and eases through bends, gets out of the saddle on hard
-  surges, and the bike pitches with the slope. Ghosts corner the same way.
+  kilometre posts and town signs.
+- **A rider that looks and moves like one**: a sculpted face, muscles, road shoes and hands that
+  grip the hoods, the drops and the bottle. The rider leans and eases through bends, gets out of
+  the saddle on hard surges, and the bike pitches with the slope. Ghosts corner the same way.
 - **Race radio**: a team director calls out climbs, gaps, wind and when to eat.
 
 **After the ride**
@@ -75,10 +94,15 @@ network call is optional; the one backend is the opt-in friends server (a Vercel
   command, since trainers don't report the grade they applied).
 - **A world that streams**: the rider stays at the origin to keep float precision, terrain builds
   within a 4 ms per-frame budget, and the far skyline is drawn in its own depth pass.
+- **One world pipeline, run twice**: Python scripts bake each preset's landscape, relief,
+  buildings and skyline offline from public data (Terrarium heights, ESA WorldCover,
+  OpenStreetMap), and the app makes an imported route's on its first ride with TypeScript ports
+  of the same scripts, then caches it.
 - **A hand-written FIT encoder**, checked against an independent decoder.
-- **Tests**: 300+ unit tests on the pure modules (BLE parsers, physics, routes, FIT, training,
-  radio), a Playwright end-to-end test of a demo ride in the real Electron app, and CI on macOS
-  for every pull request.
+- **Tests**: 480+ unit tests on the pure modules (BLE parsers, physics, routes, FIT, training,
+  radio, world placement and the landscape bake), Playwright end-to-end tests in the real
+  Electron app (a demo ride, and a ride in each preset's mapped world), and CI on macOS for
+  every pull request.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) has the data-flow diagram and the design decisions behind it.
 
@@ -87,17 +111,18 @@ network call is optional; the one backend is the opt-in friends server (a Vercel
 `npx vite build` produces a static site (`dist/`) that runs the same renderer without Electron.
 GitHub Pages publishes it from `main` (`.github/workflows/pages.yml`). Demo rides, trainings,
 the 3D world and the summary all work; settings and history stay in the browser's storage. In
-Chrome you can also try pairing a trainer over Web Bluetooth. Strava upload, saving files, and
-the race radio's macOS voices need the desktop app.
+Chrome you can also try pairing a trainer over Web Bluetooth. Strava upload, saving files, the
+race radio's macOS voices and the mapped world of an imported route (its land cover is read by
+the main process) need the desktop app.
 
 ## Run
 
 ```bash
 npm install
 npm run dev        # Vite + Electron window
-npm test           # vitest: parsers, physics, routes, FIT, summary
+npm test           # vitest: parsers, physics, routes, FIT, training, world
 npm run typecheck
-npm run e2e        # Playwright drives the Electron app through a demo ride
+npm run e2e        # Playwright drives the Electron app: a demo ride, every mapped world
 npx vite build     # the web demo alone (dist/, any static host)
 npm run build      # vite build + electron-builder (.dmg in release/)
 ```
@@ -115,9 +140,11 @@ If `npm run dev` reports that Electron failed to install, run `node node_modules
 
 1. **First launch**: a short setup (weight, units, trainer, optionally Strava); every step can be skipped.
 2. **Home**: pick a free ride or one of the trainings, then a route (a preset, or import a GPX file
-   or OSM relation). Free rides can have a **pace partner**: a ghost of your past ride, a friend's
-   ghost from the leaderboard, or a target time.
-3. **Ride**: the clock starts with your first pedal stroke. `Space` pause · `Esc` end · `F` fullscreen.
+   or OSM relation). Free rides have a **pace partner**: by default a ghost of your fastest past
+   ride on the route, or a friend's ghost from the leaderboard, or a target time, or none.
+3. **Ride**: the clock starts with your first pedal stroke. `Space` pause (with the route map) ·
+   `Esc` end · `F` fullscreen · `T` hides the clock. At the top you cross the finish line and
+   carry on into the next lap.
 4. **Summary**: power curve, zones and efforts; upload to Strava, save the FIT file or render a
    flyover video. Real rides go to **History**.
 
@@ -146,7 +173,8 @@ it works: [server/README.md](server/README.md).
 
 ## Preset routes
 
-Built once, offline, from OpenStreetMap roads and terrain elevation, and committed
+Built once, offline, from OpenStreetMap roads and buildings, terrain elevation and ESA WorldCover
+land cover, and committed with their landscape, buildings and skyline
 (how: [scripts/README.md](scripts/README.md)).
 
 | Preset | Distance | Gain | Real-world reference |
@@ -162,7 +190,9 @@ Built once, offline, from OpenStreetMap roads and terrain elevation, and committ
 | Flemish Ardennes: Oude Kwaremont, Paterberg, Koppenberg | 9.0 km | ~180 m | Tour of Flanders cobbles |
 | Richmond Park, anticlockwise lap | 10.9 km | ~90 m | Strava lap: 10.9 km |
 
-Road geometry © OpenStreetMap contributors (ODbL). Elevation: AWS Open Data terrain tiles.
+Roads and buildings © OpenStreetMap contributors (ODbL). Elevation: AWS Open Data terrain tiles.
+Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021)
+processed by the ESA WorldCover consortium (CC BY 4.0). Rock and fir models: Poly Haven (CC0).
 
 ## Manual checks (not automated)
 

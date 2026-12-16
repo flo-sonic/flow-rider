@@ -18,7 +18,13 @@ is ready. Paired devices are remembered and reconnect on their own; the chips in
 their status and open the **Devices** panel. With no trainer connected, **Start demo ride** uses
 simulated power (scripted intervals, or interactive: ↑/↓ = ±10 W, Shift = ±50 W).
 
-Past the top of a route you start again at the bottom; the ride ends when you end it.
+At the top you ride under a finish gantry (ARRIVÉE, ARRIVO or FINISH, after the local
+language): confetti, a card with your time, and a call from the race radio. You carry on from the
+bottom for another lap; the ride ends when you end it.
+
+Routes with a mapped world list **Preview** buttons (e.g. "Preview lower switchbacks") that start
+a demo ride at that point, and every route but the Stelvio shows **Enhanced scenery (preview)**:
+untick it to ride that route in the older procedural world.
 
 ## Trainings
 
@@ -56,14 +62,18 @@ starts at the line with you each time you go round.
 
 ## The ride
 
-The clock starts with your first pedal stroke and pauses itself when you stop. Move the mouse for
-on-screen controls, or use `Space` pause · `Esc` end · `F` fullscreen · `D` debug overlay (raw
-readings, physics, commanded grade, fps).
+The clock starts with your first pedal stroke and pauses itself when you stop; it shows top left
+(`T` hides it). Move the mouse for the **Controls** button beside it, or use `Space` pause ·
+`Esc` end · `F` fullscreen · `D` debug overlay (raw readings, physics, commanded grade, fps).
+Paused, the screen shows a map of the whole route, north up, with the part you've ridden in
+orange and the hairpins numbered as on the signs.
 
 The HUD shows W/kg, your power zone (from FTP), the ride's average power, calories (estimated
 from your work, ~1 kcal per kJ), the share of the route's distance and climbing done and, with a
-max heart rate set in Settings, your heart-rate zone. In a training, a 5 s countdown runs into
-and out of every effort, and each finished effort's average power is shown (as bars once there
+max heart rate set in Settings, your heart-rate zone. In a training, the interval panel in the
+middle shows the step's target, your power and the time left, a gauge of your power against the
+target, the workout chart and the next step. A 5 s countdown runs into and out of every effort,
+and each finished effort's average power is shown (as bars once there
 are several; the summary and History chart them too). The Mac's display stays awake during a ride.
 
 ## Summary and history
@@ -100,6 +110,18 @@ equivalent drag. Offline or off: a clear morning, no wind.
 
 ## The world around the road
 
+Every route is a **mapped landscape**: the real terrain and ESA WorldCover land cover put forests,
+meadows, fields, bare rock and water where they are, in the region's style (firs and scanned rock
+in the Alps, Mediterranean woods and limestone on Mallorca and in Provence, farmland in Flanders
+and Zeeland). The **buildings** within 220 m of the road come from OpenStreetMap and are built in
+the local tradition: chalets, Flemish brick, ochre and terracotta, London stock brick. Herds graze
+in the open meadows (red deer in Richmond Park, cows on Alpine pastures, sheep in Provence, Tuscany
+and Mallorca) and look up as you pass; birds cross the road; trees and grass bend in the live wind.
+Imported routes get the same world on their first ride in the desktop app (downloading heights,
+land cover and buildings, then cached); offline, they ride in the procedural world.
+Settings → **Detailed scenery performance mode** trades smoother edges and sharper shadows for
+speed.
+
 Roadside detail is derived from the route itself: guard rails on the outside of hairpins and
 tight bends, low stone walls where the ground drops away, kilometre posts (on climbs, cyclist
 signs with the distance to the summit and the next kilometre's gradient), numbered hairpin signs
@@ -107,7 +129,7 @@ signs with the distance to the summit and the next kilometre's gradient), number
 location), a summit sign, town signs from the route's subtitle, painted cheers on the steep
 parts, and grass, flowers and boulders within 20 m of the road.
 
-Beyond the streamed terrain (700 m), a **skyline** of real terrain reaches 35 km past the route
+Beyond the streamed terrain, a **skyline** of real terrain reaches 35 km past the route
 (AWS Open Data terrain tiles, 400 m grid), drawn in its own pass behind the near world and hazed
 with distance. Presets ship with it baked ([scripts/README.md](../scripts/README.md)); imported
 routes download it once and keep it in the cache, or ride without it offline.
