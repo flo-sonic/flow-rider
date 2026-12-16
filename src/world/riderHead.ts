@@ -62,8 +62,8 @@ const K22 = [0, -0.054, 0.115] as const
 const K23 = [0.019, 0.0075, 0.009] as const
 const K24 = [0, -0.047, 0.126] as const
 const K25 = [0.02, 0.0014, 0.012] as const
-const K26 = [0, -0.05, -0.012] as const
-const K27 = [0, -0.1, -0.03] as const
+const K26 = [0, -0.05, -0.02] as const
+const K27 = [0, -0.08, -0.034] as const
 
 export function headSdf(x: number, y: number, z: number): number {
   const ax = Math.abs(x)
@@ -80,7 +80,7 @@ export function headSdf(x: number, y: number, z: number): number {
   d = smin(d, ell(x, y, z, K20, K21), 0.006) // upper lip
   d = smin(d, ell(x, y, z, K22, K23), 0.006) // lower lip
   d = smax(d, -ell(x, y, z, K24, K25), 0.003) // mouth line
-  d = smin(d, cone(x, y, z, K26, K27, 0.047, 0.047), 0.03) // top of the neck: the nape
+  d = smin(d, cone(x, y, z, K26, K27, 0.045, 0.045), 0.025) // top of the neck: the nape, set back from the jaw
   return d
 }
 

@@ -644,6 +644,15 @@ export class RiderAvatar {
       const h = smoothstep(0.05, 0.11, np.getY(i) + 0.012 * Math.sin(9 * Math.atan2(x, z))) * smoothstep(0.35, -0.35, z / r)
       neckHair[i] = h
       KIT.skin.clone().lerp(HAIR_COLOR, 0.92 * h).toArray(neckColor, i * 3)
+      // A slimmer throat: the front flattened to four fifths, the back left round.
+      np.setZ(i, z * (0.9 - 0.1 * z / r))
+    }
+    neckGeo.computeVertexNormals()
+    // The lathe's seam runs down the throat: share its normals so no line shows.
+    const neckNormals = neckGeo.getAttribute('normal'), rows = np.count / 25, throatSeam = new THREE.Vector3()
+    for (let j = 0; j < rows; j++) {
+      throatSeam.fromBufferAttribute(neckNormals, j).add(tmp.fromBufferAttribute(neckNormals, 24 * rows + j)).normalize()
+      neckNormals.setXYZ(j, throatSeam.x, throatSeam.y, throatSeam.z); neckNormals.setXYZ(24 * rows + j, throatSeam.x, throatSeam.y, throatSeam.z)
     }
     neckGeo.setAttribute('hair', new THREE.BufferAttribute(neckHair, 1))
     neckGeo.setAttribute('color', new THREE.BufferAttribute(neckColor, 3))
@@ -1166,7 +1175,7 @@ export class RiderAvatar {
     headPos.y -= 0.03 * this.tuck.x
     this.head.position.copy(headPos)
     this.head.rotation.set(this.headPitch.x - DRINK_HEAD_TILT * (drink?.tilt ?? 0) - DRINK_EYES_UP * dip, this.headYaw.x, this.headRoll.x, 'YXZ')
-    placeTube(this.neck, shoulder.clone().add(new THREE.Vector3(0, 0.02, 0.02)), headPos)
+    placeTube(this.neck, shoulder.clone().add(new THREE.Vector3(0, 0.02, 0.01)), headPos)
 
     // Arms: from the shoulders to the hands on the bars (the right one may be drinking).
     for (const arm of this.arms) {
