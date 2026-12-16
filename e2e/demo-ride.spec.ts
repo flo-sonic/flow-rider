@@ -38,10 +38,19 @@ test('first launch, a demo ride and its summary', async () => {
   await expect(page.locator('canvas.world-canvas')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('progressbar', { name: 'Loading the ride' })).toBeHidden({ timeout: 30_000 })
   await expect(page.getByText('Start pedalling to begin')).toBeHidden({ timeout: 20_000 })
-  // The ride clock is off until T brings it up, top left.
-  await expect(page.locator('.hud-top-item', { hasText: 'Time' })).toBeHidden()
-  await page.keyboard.press('t')
+  // The time ridden runs top left; T hides it and brings it back.
   await expect.poll(() => rideSeconds(page), { timeout: 20_000 }).toBeGreaterThanOrEqual(5)
+  const clock = page.locator('.hud-top-item', { hasText: 'Time' })
+  await page.keyboard.press('t')
+  await expect(clock).toBeHidden()
+  await page.keyboard.press('t')
+  await expect(clock).toBeVisible()
+  // The ride controls sit beside it, clear of the panels down the sides.
+  await page.mouse.move(400, 400)
+  const controls = await page.getByRole('button', { name: 'Controls' }).boundingBox()
+  const time = await clock.boundingBox()
+  expect(controls!.x).toBeGreaterThan(time!.x + time!.width)
+  expect(controls!.y + controls!.height).toBeLessThan(96) // above the side column (.hud-side)
   const fps = await page.evaluate(() => new Promise<number>((resolve) => {
     let frames = 0
     const t0 = performance.now()

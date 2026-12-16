@@ -505,14 +505,18 @@ function IntervalResults({ workout, current }: { workout: Workout; current: Step
 
 /**
  * The HUD. `children` (the ride's banners and finish card) go in the middle column below the
- * training or pacing panel, so they never cover it.
+ * training or pacing panel, so they never cover it. `controls` (the ride controls button) goes
+ * top left beside the clock, where no panel can grow into it.
  */
-export default function HUD({ children }: { children?: ReactNode }) {
-  const showClock = SettingsStore((s) => s.showClock)
+export default function HUD({ children, controls }: { children?: ReactNode; controls?: ReactNode }) {
+  const hideClock = SettingsStore((s) => s.hideClock)
   return (
     <div className="hud">
       <div className="hud-top">
-        {showClock ? <ElapsedTime /> : <span />}
+        <div className="hud-top-left">
+          {!hideClock && <ElapsedTime />}
+          {controls}
+        </div>
         <RouteProgress />
         <ElevationGain />
       </div>
