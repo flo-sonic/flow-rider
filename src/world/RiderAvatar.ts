@@ -1,6 +1,6 @@
 import { batchRigid, cyclingShoe, knitNormal } from './riderAppearance'
 import { HAIR_COLOR, HEAD_CENTRE, hairNormal, headSurface, onHead, riderHead } from './riderHead'
-import { WRIST_BEND, riderHand } from './riderHand'
+import { type HandShape, WRIST_BEND, grasp, riderHand } from './riderHand'
 import * as THREE from 'three'
 
 // Rider on a road bike. The bike is built from primitives; the body (torso, arms, legs) is
@@ -47,6 +47,10 @@ const GRIPS = {
   drops: { x: HOOD_X + 0.02, y: 0.858, z: 0.57, shoulder: new THREE.Vector3(0, -0.08, 0.03) },
 }
 type Grip = keyof typeof GRIPS
+// Centre line of the drop bar under the drops grip; it runs straight forward there.
+const DROP_BAR = { x: HOOD_X + 0.02, y: 0.845, z: 0.565 }
+const HAND_REACH = 0.045 // from the wrist to the end of the forearm bone (the grip spot)
+const WRIST_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -WRIST_BEND) // open hand on the hood
 const GRIP_MOVE_S = 0.4 // one hand to the new position
 const GRIP_HOLD_S = 6 // stays in a position at least this long
 const TUCK_SHOULDER = new THREE.Vector3(0, -0.05, 0.04) // lower still, freewheeling fast downhill
@@ -446,7 +450,31 @@ interface Leg {
 }
 
 /** One hand on the bars: moving from one grip to another (t 0..1; 1 = settled). */
-interface Arm { side: number; bones: THREE.Bone[]; from: Grip; to: Grip; t: number }
+interface Arm {
+  side: number; bones: THREE.Bone[]; from: Grip; to: Grip; t: number
+  hands: Record<HandShape, THREE.Mesh>
+  /** Forearm direction last frame: the fist's wrist is placed from it. */
+  fore: THREE.Vector3
+}
+
+/** A fist round the drop bar or the bottle: how far into it (0..1), a point on the axis and the axis towards the index finger (body frame). */
+interface Fist { shape: Exclude<HandShape, 'hood'>; weight: number; at: THREE.Vector3; axis: THREE.Vector3 }
+
+/**
+ * Turn (hand frame to body frame) of a fist holding a cylinder along `axis`, rolled about it so the
+ * wrist lies towards the forearm coming in along `fore`. `handAxis` and `centre` are the fist's own.
+ */
+function fistTurn(handAxis: THREE.Vector3, centre: THREE.Vector3, axis: THREE.Vector3, fore: THREE.Vector3): THREE.Quaternion {
+  const off = centre.clone().negate()
+  off.addScaledVector(handAxis, -off.dot(handAxis)).normalize()
+  const back = fore.clone().negate()
+  back.addScaledVector(axis, -back.dot(axis))
+  if (back.lengthSq() < 1e-8) back.set(0, 1, 0).addScaledVector(axis, -axis.y)
+  back.normalize()
+  const hand = new THREE.Matrix4().makeBasis(handAxis, off, handAxis.clone().cross(off))
+  const body = new THREE.Matrix4().makeBasis(axis, back, axis.clone().cross(back))
+  return new THREE.Quaternion().setFromRotationMatrix(body.multiply(hand.transpose()))
+}
 
 interface Glance { yaw: number; pitch: number; leftS: number }
 
@@ -628,13 +656,13 @@ export class RiderAvatar {
     // Arms: long aero sleeve with a contrast cuff and bare forearm, ending inside the hand.
     const sleeveEnd = 0.225
     const cuff = sleeveEnd - 0.025
-    const wrist = UPPER_ARM + FOREARM - 0.045
+    const wrist = UPPER_ARM + FOREARM - HAND_REACH
     for (const side of [-1, 1]) {
       const arm = skinnedTube({
         lengths: [UPPER_ARM, FOREARM + 0.05],
         // Starts inside the torso: the top of the sleeve is a rounded shoulder, not a cap at the joint.
         profile: [[-0.05, 0, 0], [-0.04, 0.038, 0.042], [-0.015, 0.054, 0.056], [0.06, 0.055, 0.053], [0.2, 0.047, 0.046], [UPPER_ARM, 0.039, 0.037],
-          [0.36, 0.042, 0.04], [wrist, 0.026, 0.021], [wrist + 0.02, 0.023, 0.018], [wrist + 0.03, 0, 0]],
+          [0.36, 0.042, 0.04], [wrist, 0.026, 0.021], [wrist + 0.01, 0.022, 0.017], [wrist + 0.016, 0, 0]],
         breaks: [cuff, sleeveEnd],
         zone: 1,
         segs: 32,
@@ -649,15 +677,17 @@ export class RiderAvatar {
         fabric: s => s < sleeveEnd ? 1 : 0,
         color: (s) => (s < cuff ? KIT.jersey : s < sleeveEnd ? KIT.collar : KIT.skin),
       }, mat.body)
-      this.arms.push({ side, bones: arm.bones, from: 'hoods', to: 'hoods', t: 1 })
       this.addSkinned(arm)
-      // Hand on the forearm bone (+z out of the palm), from the wrist; the wrist is bent back so the
-      // palm lies on top of the hood and the fingers curl down round its front.
-      const hand = new THREE.Mesh(riderHand(side, KIT.skin), mat.head)
-      hand.name = 'rider-hand'
-      hand.position.set(0, wrist - UPPER_ARM, 0)
-      hand.rotation.x = -WRIST_BEND
-      arm.bones[1].add(hand)
+      // Hands, placed at the wrist every frame: open on the hoods and tops, a fist round the drop bar
+      // or the bottle. One shows at a time.
+      const hands = {} as Record<HandShape, THREE.Mesh>
+      for (const shape of ['hood', 'bar', 'bottle'] as const) {
+        hands[shape] = new THREE.Mesh(riderHand(side, KIT.skin, shape), mat.head)
+        hands[shape].name = 'rider-hand'
+        hands[shape].visible = shape === 'hood'
+        this.body.add(hands[shape])
+      }
+      this.arms.push({ side, bones: arm.bones, from: 'hoods', to: 'hoods', t: 1, hands, fore: new THREE.Vector3(0, -0.55, 0.835) })
     }
 
     // Legs: bibs to just above the knee with a gripper band, bare skin, white socks.
@@ -1143,13 +1173,22 @@ export class RiderAvatar {
       const { side, bones } = arm
       const s = shoulder.clone().addScaledVector(roll, SHOULDER_HALF_WIDTH * side).add(new THREE.Vector3(0, -0.055, -0.01))
       const hand = side < 0 && drink ? drink.hand.clone() : hoodRest(side)
+      // A fist: the forearm reaches to the fist's wrist, placed round the bar or bottle.
+      const fist = this.fist(arm, drink)
+      const turn = fist && fistTurn(grasp(fist.shape, side).axis, grasp(fist.shape, side).centre, fist.axis, arm.fore)
+      if (fist && turn) {
+        const wristAt = fist.at.clone().sub(grasp(fist.shape, side).centre.applyQuaternion(turn))
+        hand.lerp(wristAt.addScaledVector(arm.fore, HAND_REACH), fist.weight)
+      }
       // Out of reach: the hand stops at the end of the straight arm (the bottle goes with it).
       const reach = UPPER_ARM + FOREARM - 1e-3
       if (s.distanceTo(hand) > reach) hand.sub(s).setLength(reach).add(s)
       const elbow = solveJoint(s, hand, UPPER_ARM, FOREARM, new THREE.Vector3(0.5 * side, -1, -0.2))
       orient(bones[0], s, elbow)
       orient(bones[1], elbow, hand)
-      if (side < 0) this.poseBottle(hand, drink?.bottle ?? null)
+      arm.fore.copy(hand).sub(elbow).normalize()
+      const held = this.poseHand(arm, elbow, fist, turn)
+      if (side < 0) this.poseBottle(held ?? hand, drink?.bottle ?? null)
     }
 
     this.legs.forEach(({ side, bones, shoe, pedal }, i) => {
@@ -1163,6 +1202,42 @@ export class RiderAvatar {
       orient(bones[0], legHip, knee)
       orient(bones[1], knee, ankle)
     })
+  }
+
+  /**
+   * The fist an arm makes, if any: round the bottle while drinking (closing as the hand reaches the
+   * cage, opening once it is back), round the drop bar as the hand settles there.
+   */
+  private fist(arm: Arm, drink: ReturnType<RiderAvatar['drinkPose']> | null): Fist | null {
+    if (arm.side < 0 && drink) {
+      const t = this.drinkS, { reach, lower, done } = DRINK
+      const weight = smoothstep(0.4 * reach, 0.9 * reach, t) * (1 - smoothstep(lower + 0.05, (lower + done) / 2, t))
+      const axis = Y.clone().applyQuaternion(drink.bottle ?? this.sway.clone().multiply(this.cageQuat))
+      return weight > 0 ? { shape: 'bottle', weight, at: drink.hand.clone(), axis } : null
+    }
+    const e = smoothstep(0, 1, arm.t)
+    const weight = (arm.from === 'drops' ? 1 - e : 0) + (arm.to === 'drops' ? e : 0)
+    if (weight <= 0) return null
+    const at = new THREE.Vector3(DROP_BAR.x * arm.side, DROP_BAR.y, DROP_BAR.z).applyQuaternion(this.sway)
+    return { shape: 'bar', weight, at, axis: new THREE.Vector3(0, 0, 1).applyQuaternion(this.sway) }
+  }
+
+  /**
+   * The hand at the wrist: the open hand bent back on the forearm, turning into the fist. Returns
+   * where the fist holds its bar or bottle.
+   */
+  private poseHand(arm: Arm, elbow: THREE.Vector3, fist: Fist | null, turn: THREE.Quaternion | null): THREE.Vector3 | null {
+    const wrist = elbow.clone().addScaledVector(arm.fore, FOREARM - HAND_REACH)
+    const q = arm.bones[1].quaternion.clone().multiply(WRIST_TURN)
+    if (fist && turn) q.slerp(turn, fist.weight)
+    const show: HandShape = fist && fist.weight > 0.5 ? fist.shape : 'hood'
+    for (const shape of ['hood', 'bar', 'bottle'] as const) {
+      const mesh = arm.hands[shape]
+      mesh.visible = shape === show
+      mesh.position.copy(wrist)
+      mesh.quaternion.copy(q)
+    }
+    return fist ? grasp(fist.shape, arm.side).centre.applyQuaternion(q).add(wrist) : null
   }
 
   /** The bottle in the right hand (held a little below its cap; body frame) or back in its cage. */
