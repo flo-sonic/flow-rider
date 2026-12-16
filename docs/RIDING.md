@@ -36,7 +36,8 @@ test). The summary and History show each effort's target against what you rode.
 
 ## Pace partner
 
-Free rides only (not trainings). It starts on **None** for every route; pick one before you start.
+Free rides only (not trainings). It starts on **Past ride** for every route (your fastest lap there),
+or pick another before you start.
 You race one partner at a time.
 
 - **Past ride**: a see-through **ghost** of one of your past rides on the same route (each ride
@@ -50,7 +51,7 @@ You race one partner at a time.
 
 The HUD shows the partner's name and how far ahead or behind you are.
 
-With **None** on a free ride, you race yourself from lap 2 on: a ghost of your previous lap
+With **None**, or no past ride on the route yet, you race yourself from lap 2 on: a ghost of your previous lap
 starts at the line with you each time you go round.
 
 ## The ride
