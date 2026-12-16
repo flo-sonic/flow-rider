@@ -243,7 +243,7 @@ export class GroundDetail {
           const z = -(a.z + b.z) / 2 + (dx / len) * off * side
           const map = this.field.landscape
           const forest = map?.forest(x, z) ?? forestDensity(x, z)
-          if (map && keep < map.built(x, z) * 0.9) continue
+          if (map && (keep < map.built(x, z) * 0.9 || map.water(x, z) > 0.3)) continue
           // Crops grow in the fields; wild plants keep to the strip along the road.
           if (map && off > near + 2.5 && keep < map.cropland(x, z) * 0.92) continue
           if (keep > 0.75 - 0.35 * forest) continue // the forest floor is darker and barer

@@ -59,7 +59,13 @@
         "groundDetail": true,
         "groundColour": true,
         "shoulderBlend": 0.82
-      }
+      },
+      "coverCodes": [
+        10,
+        50,
+        60,
+        80
+      ]
     },
     "pyrenean": {
       "architecture": "alpine",
@@ -109,17 +115,23 @@
       "nearRockColour": 11182224,
       "faceDetail": 1,
       "scatterRocks": true,
-      "surfaceReliefM": 0,
+      "surfaceReliefM": 0.028,
       "assets": {
-        "coniferViews": false,
-        "broadleafViews": false,
-        "closeConiferM": 0,
+        "coniferViews": true,
+        "broadleafViews": true,
+        "closeConiferM": 36,
         "closeConiferFadeM": 12,
-        "scannedRocks": false,
-        "groundDetail": false,
-        "groundColour": false,
-        "shoulderBlend": 0
-      }
+        "scannedRocks": true,
+        "groundDetail": true,
+        "groundColour": true,
+        "shoulderBlend": 0.82
+      },
+      "coverCodes": [
+        10,
+        50,
+        60,
+        80
+      ]
     },
     "limestone": {
       "architecture": "mediterranean",
@@ -169,17 +181,23 @@
       "nearRockColour": 12367008,
       "faceDetail": 1,
       "scatterRocks": true,
-      "surfaceReliefM": 0,
+      "surfaceReliefM": 0.028,
       "assets": {
-        "coniferViews": false,
-        "broadleafViews": false,
-        "closeConiferM": 0,
+        "coniferViews": true,
+        "broadleafViews": true,
+        "closeConiferM": 36,
         "closeConiferFadeM": 12,
-        "scannedRocks": false,
-        "groundDetail": false,
-        "groundColour": false,
-        "shoulderBlend": 0
-      }
+        "scannedRocks": true,
+        "groundDetail": true,
+        "groundColour": true,
+        "shoulderBlend": 0.82
+      },
+      "coverCodes": [
+        10,
+        50,
+        60,
+        80
+      ]
     },
     "mediterranean": {
       "architecture": "mediterranean",
@@ -229,17 +247,23 @@
       "nearRockColour": 10131600,
       "faceDetail": 1,
       "scatterRocks": true,
-      "surfaceReliefM": 0,
+      "surfaceReliefM": 0.022,
       "assets": {
         "coniferViews": false,
-        "broadleafViews": false,
+        "broadleafViews": true,
         "closeConiferM": 0,
         "closeConiferFadeM": 12,
-        "scannedRocks": false,
-        "groundDetail": false,
-        "groundColour": false,
-        "shoulderBlend": 0
-      }
+        "scannedRocks": true,
+        "groundDetail": true,
+        "groundColour": true,
+        "shoulderBlend": 0.6
+      },
+      "coverCodes": [
+        10,
+        50,
+        60,
+        80
+      ]
     },
     "lowlands": {
       "architecture": "lowlands",
@@ -293,7 +317,8 @@
         50,
         60,
         30,
-        40
+        40,
+        80
       ],
       "scatterRocks": false,
       "surfaceReliefM": 0.018,
@@ -366,7 +391,13 @@
         "groundDetail": true,
         "groundColour": true,
         "shoulderBlend": 0.45
-      }
+      },
+      "coverCodes": [
+        10,
+        50,
+        60,
+        80
+      ]
     },
     "french-alps": {
       "architecture": "french-alpine",
@@ -426,7 +457,13 @@
         "groundDetail": true,
         "groundColour": true,
         "shoulderBlend": 0.82
-      }
+      },
+      "coverCodes": [
+        10,
+        50,
+        60,
+        80
+      ]
     }
   },
   "routes": {
@@ -459,19 +496,21 @@
     },
     "zoncolan": {
       "style": "alpine",
-      "enabled": false,
+      "enabled": true,
       "hairpinLabel": null,
+      "roadWidthM": 4.5,
       "features": {
         "terrain": true,
         "vegetation": true,
         "buildings": true,
         "road": true,
         "atmosphere": true
-      }
+      },
+      "preview": true
     },
     "tourmalet": {
       "style": "pyrenean",
-      "enabled": false,
+      "enabled": true,
       "hairpinLabel": null,
       "features": {
         "terrain": true,
@@ -479,11 +518,12 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      }
+      },
+      "preview": true
     },
     "mont-ventoux": {
       "style": "limestone",
-      "enabled": false,
+      "enabled": true,
       "hairpinLabel": null,
       "features": {
         "terrain": true,
@@ -491,11 +531,12 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      }
+      },
+      "preview": true
     },
     "chianti": {
       "style": "mediterranean",
-      "enabled": false,
+      "enabled": true,
       "hairpinLabel": null,
       "features": {
         "terrain": true,
@@ -503,19 +544,22 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      }
+      },
+      "preview": true
     },
     "sa-calobra": {
       "style": "mediterranean",
-      "enabled": false,
+      "enabled": true,
       "hairpinLabel": null,
+      "roadWidthM": 6,
       "features": {
         "terrain": true,
         "vegetation": true,
         "buildings": true,
         "road": true,
         "atmosphere": true
-      }
+      },
+      "preview": true
     },
     "flanders": {
       "style": "lowlands",
@@ -560,7 +604,7 @@
     },
     "oosterschelde": {
       "style": "lowlands",
-      "enabled": false,
+      "enabled": true,
       "hairpinLabel": null,
       "features": {
         "terrain": true,
@@ -568,7 +612,8 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      }
+      },
+      "preview": true
     },
     "richmond-park": {
       "style": "english",

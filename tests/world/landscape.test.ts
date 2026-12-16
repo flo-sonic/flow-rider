@@ -97,7 +97,10 @@ describe('Stelvio corridor', () => {
   it('only enables matching maps, projected around the route midpoint', async () => {
     expect(hasLandscape('stelvio')).toBe(true)
     expect(hasLandscape('alpe-dhuez')).toBe(true)
-    expect(hasLandscape('tourmalet')).toBe(false)
+    expect(hasLandscape('tourmalet')).toBe(true)
+    expect(hasLandscape(undefined)).toBe(false)
+    // Imported routes' landscapes are made through the Electron bridge only.
+    expect(hasLandscape('gpx-somewhere.gpx-100')).toBe(false)
     expect(await loadLandscape('stelvio', raw.slice(200))).toBeUndefined()
     expect(map.ridges.length).toBe(map.east.length * map.south.length)
     expect(Math.abs(map.elevation(0, 0) - raw[Math.floor(raw.length / 2)].elevationM)).toBeLessThan(35)

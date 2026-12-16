@@ -14,6 +14,7 @@ const CELL = 50 // spatial-hash cell size (m)
 const BLEND_RADIUS = 150 // road segments that shape the terrain around a point
 export const ROAD_CLEARANCE = 6 // within this distance the terrain sits just under the road
 const ROAD_EDGE = 4.5 // road half-width plus verge (m)
+const SEA_LEVEL_WATER_M = 10 // mapped water below this is the sea
 
 /**
  * Height field around the route. Near the road the ground sits just below the tarmac;
@@ -145,6 +146,14 @@ export class TerrainField {
       // switchbacks and keep the 5 m grid below the shoulders even on a steep cutting.
       if (sample) sample.clearance = nearDist
       let dem = this.landscape.elevation(x, z)
+      // The tiles carry the sea floor, and a few metres of noise along the shore: the sea and
+      // the estuaries lie flat at 0 m. Lakes and rivers higher up keep the DEM's surface.
+      const water = dem < SEA_LEVEL_WATER_M ? this.landscape.water(x, z) : 0
+      if (water > 0) {
+        // Where the route's heights put a causeway at sea level, the water stays below it.
+        const level = Math.min(0, nearElev - 1.2) * (1 - smoothstep(20, 46, nearDist))
+        dem += (level - dem) * smoothstep(0.2, 0.6, water)
+      }
       // Fractured ledges on exposed Alpine slopes only. Deform the same
       // surface sampled by rocks and plants, leaving the road bench intact.
       if (dem > this.landscape.style.fractureStart && nearDist > 13) {
@@ -219,6 +228,8 @@ const GRASS_DRY = new THREE.Color(0x8c9150)
 const FOREST_FLOOR = new THREE.Color(0x2f4a24)
 const ROCK = new THREE.Color(0x8a8378)
 const SNOW = new THREE.Color(0xf1f4f7)
+// As the far skyline's water; the shader tells water by its blue (see waterMask).
+const WATER = new THREE.Color(0x3d6680)
 const tint: [number, number, number] = [1, 1, 1]
 
 /**
@@ -267,12 +278,14 @@ export class TerrainMesh {
               // The grain is projected from above; on cut faces and cliffs that
               // stretches it into streaks. Project it from the side there instead.
               vec4 sampledDiffuseColor = vec4(1.0);
+              // Water: no ground grain, gravel shoulder or rock detail.
+              float waterMask = smoothstep(0.03, 0.08, vColor.b - max(vColor.r, vColor.g));
               vec2 sideX = vSide.zy, sideZ = vSide.xy;
               vec2 gxX = dFdx(sideX), gyX = dFdy(sideX), gxZ = dFdx(sideZ), gyZ = dFdy(sideZ);
               vec2 gx = dFdx(vMapUv), gy = dFdy(vMapUv);
               vec3 n = normalize(vSideNormal);
               float wall = smoothstep(0.78, 0.5, n.y);
-              float shoulder = (1.0 - smoothstep(4.4, 8.5, vRoadDistance)) * (1.0 - vFace.z);
+              float shoulder = (1.0 - smoothstep(4.4, 8.5, vRoadDistance)) * (1.0 - vFace.z) * (1.0 - waterMask);
               // At full regional blend colour_fragment replaces this albedo
               // entirely. Skip those discarded lookups on distant terrain.
               if (vFace.z < 1.0) {
@@ -294,7 +307,7 @@ export class TerrainMesh {
                 }
               }
               }
-              diffuseColor *= sampledDiffuseColor;
+              diffuseColor *= mix(sampledDiffuseColor, vec4(1.0), waterMask);
             `).replace('#include <normal_fragment_maps>', `
               #include <normal_fragment_maps>
               // Reuse the filtered albedo height. Derivatives supply a small
@@ -304,12 +317,12 @@ export class TerrainMesh {
               vec3 r0 = cross(dp1, normal), r1 = cross(normal, dp0);
               float determinant = dot(dp0, r0);
               vec3 gradient = dFdx(sampledDiffuseColor.r) * r0 + dFdy(sampledDiffuseColor.r) * r1;
-              normal = normalize(abs(determinant) * normal - sign(determinant) * surfaceRelief * (1.0 - vFace.z) * gradient);
+              normal = normalize(abs(determinant) * normal - sign(determinant) * surfaceRelief * (1.0 - vFace.z) * (1.0 - waterMask) * gradient);
               }
             `).replace('#include <color_fragment>', `
               float detail = texture2D(faceMap, vFace.xy).r - 0.5;
               float green = smoothstep(0.0, 0.02, vColor.g - max(vColor.r, vColor.b));
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), vFace.z) * (1.0 + 1.5 * detail * vFace.w * faceStrength * (1.0 - 0.7 * green));
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), vFace.z) * (1.0 + 1.5 * detail * vFace.w * faceStrength * (1.0 - 0.7 * green) * (1.0 - waterMask));
               #include <color_fragment>
               // Weathered gravel and soil merge into the meadow at the road
               // bench. The carriageway remains the existing road mesh.
@@ -432,6 +445,8 @@ export class TerrainMesh {
         c.lerp(STREET, built * 0.82 * (1 - lawn))
         c.lerp(SNOW, smoothstep(map.style.snowStart, map.style.snowFull, y + band * 135))
         c.multiplyScalar(1.28 + v * 0.58 + band * 0.57)
+        const water = map.water(x, z)
+        if (water > 0) c.lerp(WATER, smoothstep(0.25, 0.75, water))
         c.toArray(p.col, k)
         continue
       }

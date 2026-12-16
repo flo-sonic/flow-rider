@@ -5,11 +5,11 @@ import { routeFingerprint, loadLandscape, hasLandscape } from '../../src/world/L
 import hashes from './route-hashes.json'
 
 describe('regional environment migration', () => {
-  it('keeps new worlds behind per-route enablement and supplies valid climate ranges', async () => {
+  it('maps every preset route and supplies valid climate ranges', async () => {
     for (const route of PRESETS) {
       const config = routeEnvironment(route.id)!
       expect(config).toBeDefined()
-      expect(config.enabled).toBe(['stelvio', 'alpe-dhuez', 'flanders', 'richmond-park'].includes(route.id))
+      expect(config.enabled).toBe(true)
       const style = environmentStyle(route.id)
       for (const [low, high] of [[style.snowStart, style.snowFull], [style.bareStart, style.bareFull], [style.fractureStart, style.fractureFull]]) expect(high).toBeGreaterThan(low)
       expect(await routeFingerprint(route.points)).toBe((hashes as Record<string, string>)[route.id])
@@ -57,7 +57,8 @@ describe('regional environment migration', () => {
   })
   it('narrows the Flemish cobbled climbs and tapers smoothly, leaving other roads at 7 m', () => {
     const flanders = routeEnvironment('flanders')
-    for (const id of ['stelvio', 'alpe-dhuez', 'zoncolan']) expect(roadHalfWidth(routeEnvironment(id), 5000)).toBe(3.5)
+    for (const id of ['stelvio', 'alpe-dhuez', 'tourmalet']) expect(roadHalfWidth(routeEnvironment(id), 5000)).toBe(3.5)
+    expect(roadHalfWidth(routeEnvironment('zoncolan'), 5000)).toBe(2.25)
     expect(roadHalfWidth({ ...flanders!, features: { ...flanders!.features, road: false } }, 8700)).toBe(3.5)
     expect(roadHalfWidth(flanders, 8700)).toBeCloseTo(1.7, 6) // Koppenberg
     expect(roadHalfWidth(flanders, 6000)).toBeCloseTo(2.75, 6)

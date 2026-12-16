@@ -82,5 +82,113 @@
       "m": 10820,
       "label": "Lap closure"
     }
+  ],
+  "zoncolan": [
+    {
+      "m": 180,
+      "label": "Ovaro"
+    },
+    {
+      "m": 2600,
+      "label": "Liariis"
+    },
+    {
+      "m": 6000,
+      "label": "Forest walls"
+    },
+    {
+      "m": 9000,
+      "label": "Summit ridge"
+    }
+  ],
+  "tourmalet": [
+    {
+      "m": 180,
+      "label": "Luz-Saint-Sauveur"
+    },
+    {
+      "m": 7500,
+      "label": "Barèges"
+    },
+    {
+      "m": 13000,
+      "label": "Open pastures"
+    },
+    {
+      "m": 17500,
+      "label": "Final hairpins"
+    }
+  ],
+  "mont-ventoux": [
+    {
+      "m": 180,
+      "label": "Bédoin"
+    },
+    {
+      "m": 7000,
+      "label": "Forest"
+    },
+    {
+      "m": 15000,
+      "label": "Chalet Reynard"
+    },
+    {
+      "m": 19500,
+      "label": "Bare summit"
+    }
+  ],
+  "chianti": [
+    {
+      "m": 180,
+      "label": "Grassina"
+    },
+    {
+      "m": 6000,
+      "label": "Hills above Florence"
+    },
+    {
+      "m": 12000,
+      "label": "Vineyards and olives"
+    },
+    {
+      "m": 18500,
+      "label": "Greve approach"
+    }
+  ],
+  "sa-calobra": [
+    {
+      "m": 180,
+      "label": "Port"
+    },
+    {
+      "m": 2500,
+      "label": "Lower hairpins"
+    },
+    {
+      "m": 6000,
+      "label": "Limestone gorge"
+    },
+    {
+      "m": 9000,
+      "label": "Coll dels Reis approach"
+    }
+  ],
+  "oosterschelde": [
+    {
+      "m": 180,
+      "label": "Burgh-Haamstede"
+    },
+    {
+      "m": 4200,
+      "label": "Storm barrier"
+    },
+    {
+      "m": 8000,
+      "label": "Neeltje Jans"
+    },
+    {
+      "m": 11000,
+      "label": "Open water crossing"
+    }
   ]
 }

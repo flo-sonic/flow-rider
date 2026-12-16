@@ -43,12 +43,15 @@ export default function RideScreen() {
 
 function MappedRide({ id }: { id?: string }) {
   const [field, setField] = useState<Landscape | null>()
+  // An imported route's landscape is made on its first ride, which takes a while.
+  const [done, setDone] = useState(0.02)
   useEffect(() => {
     let alive = true
-    void loadLandscape(id, RouteStore.getState().points).then(data => { if (alive) setField(data ?? null); else data?.disposeRelief() })
+    void loadLandscape(id, RouteStore.getState().points, d => { if (alive) setDone(Math.max(0.02, d)) })
+      .then(data => { if (alive) setField(data ?? null); else data?.disposeRelief() })
     return () => { alive = false }
   }, [id])
-  return field === undefined ? <div className="ride-screen"><LoadingScreen step="landscape" done={0.02} /></div> : <Ride landscape={field ?? undefined} />
+  return field === undefined ? <div className="ride-screen"><LoadingScreen step="landscape" done={done} /></div> : <Ride landscape={field ?? undefined} />
 }
 
 const LOADING_STEPS: Record<PrepareStep | 'landscape', string> = {

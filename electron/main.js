@@ -183,6 +183,31 @@ ipcMain.handle('cache:write', async (_e, key, text) => {
   await fs.rename(`${file}.tmp`, file)
 })
 
+// Land cover for imported routes' landscapes (see landcover.mjs). Compressed blocks stay on disk.
+const landCoverApi = import('./landcover.mjs')
+const landCoverPath = (key) => path.join(app.getPath('userData'), 'cache', 'landcover', String(key).replace(/[^a-zA-Z0-9_-]/g, '_') + '.bin')
+let readLandCover = null
+ipcMain.handle('landcover:block', async (_e, name, col, row) => {
+  readLandCover ??= (await landCoverApi).landCoverReader(
+    async (url, offset, length) => {
+      const res = await fetch(url, { headers: { Range: `bytes=${offset}-${offset + length - 1}` }, signal: AbortSignal.timeout(30_000) })
+      if (res.status === 404 || res.status === 403) return null
+      if (res.status !== 206) throw new Error(`Land cover answered ${res.status}`)
+      return new Uint8Array(await res.arrayBuffer())
+    },
+    {
+      read: async (key) => { try { return new Uint8Array(await fs.readFile(landCoverPath(key))) } catch { return null } },
+      write: async (key, bytes) => {
+        const file = landCoverPath(key)
+        await fs.mkdir(path.dirname(file), { recursive: true })
+        await fs.writeFile(`${file}.tmp`, bytes)
+        await fs.rename(`${file}.tmp`, file)
+      },
+    },
+  )
+  return readLandCover(String(name), Number(col), Number(row))
+})
+
 // Race radio voice: macOS renders speech to a WAV with `say`, so the renderer can play it
 // through its earpiece effect. Other platforms return nothing and the renderer falls back to
 // the browser's speech engine.
