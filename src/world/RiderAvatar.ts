@@ -400,7 +400,7 @@ function buildEyewear(mat: Record<string, THREE.Material>): THREE.Group {
   }
   lensGeo.setAttribute('color', new THREE.BufferAttribute(col, 3))
   glasses.add(new THREE.Mesh(lensGeo, mat.lens))
-  // Frame: thick top bar, thin bottom rim, along the lens edges.
+  // Frame: slim dark top bar, finer bottom rim, along the lens edges.
   const edge = (y: (a: number) => number, scale: number) => {
     const pts: THREE.Vector3[] = []
     for (let k = 0; k <= 24; k++) {
@@ -410,14 +410,14 @@ function buildEyewear(mat: Record<string, THREE.Material>): THREE.Group {
     return new THREE.CatmullRomCurve3(pts)
   }
   glasses.add(
-    new THREE.Mesh(new THREE.TubeGeometry(edge(() => H / 2, 1.01), 48, 0.0035, 6), mat.eyewearFrame),
-    new THREE.Mesh(new THREE.TubeGeometry(edge((a) => H / 2 - height(a), 1.005), 48, 0.0018, 6), mat.eyewearFrame),
+    new THREE.Mesh(new THREE.TubeGeometry(edge(() => H / 2, 1.01), 48, 0.002, 6), mat.eyewearFrame),
+    new THREE.Mesh(new THREE.TubeGeometry(edge((a) => H / 2 - height(a), 1.005), 48, 0.0012, 6), mat.eyewearFrame),
   )
   // Arms from the lens ends back to the ears, below the helmet's rim.
   for (const side of [-1, 1]) {
     const a = (side * span) / 2
     const start = new THREE.Vector3(Math.sin(a) * R.x * 1.01, H / 2 - height(a) * 0.8, Math.cos(a) * R.z * 1.01)
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6).translate(0, 0.5, 0), mat.helmetDark)
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 1, 6).translate(0, 0.5, 0), mat.eyewearFrame)
     placeTube(arm, start, new THREE.Vector3(side * 0.08, -0.055, -0.045)) // under the helmet rim, over the ear
     arm.scale.x = arm.scale.z = 1.4
     glasses.add(arm)
@@ -433,7 +433,7 @@ const SKIN_SHEEN_LINEAR = SKIN_SHEEN.toArray().map(v => v.toFixed(4)).join(', ')
 // deeper), black bibs with leg grippers, white socks. Deliberately no logos or wordmarks.
 const KIT = {
   jersey: c(0x94b9d6), pocket: c(0x8aafcc), panel: c(0x86abc8), collar: c(0x7c9fbc),
-  bibs: c(0x1b1c1f), gripper: c(0x111214), skin: c(0xa97556), glove: c(0x2c2f34),
+  bibs: c(0x1b1c1f), gripper: c(0x111214), skin: c(0xa97556),
   sock: c(0xf1f1ee),
 }
 
@@ -516,7 +516,7 @@ export class RiderAvatar {
       helmetDark: new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.7 }), // vents, EPS rim, straps
       helmetLiner: new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.9, side: THREE.BackSide }),
       lens: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.1, clearcoat: 1, side: THREE.DoubleSide }),
-      eyewearFrame: new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.3 }),
+      eyewearFrame: new THREE.MeshStandardMaterial({ color: 0x1c1e21, roughness: 0.35 }),
     }
 
     mat.body.normalMap = knitNormal()
@@ -624,7 +624,7 @@ export class RiderAvatar {
     this.head.add(head, buildHelmet(mat), buildEyewear(mat))
     this.body.add(this.neck, this.head)
 
-    // Arms: long aero sleeve with a contrast cuff, bare forearm, gloved hand on the hoods.
+    // Arms: long aero sleeve with a contrast cuff, bare forearm and hand on the hoods.
     const sleeveEnd = 0.225
     const cuff = sleeveEnd - 0.025
     const wrist = UPPER_ARM + FOREARM - 0.045
@@ -634,7 +634,7 @@ export class RiderAvatar {
         // Starts inside the torso: the top of the sleeve is a rounded shoulder, not a cap at the joint.
         profile: [[-0.05, 0, 0], [-0.04, 0.038, 0.042], [-0.015, 0.054, 0.056], [0.06, 0.055, 0.053], [0.2, 0.047, 0.046], [UPPER_ARM, 0.039, 0.037],
           [0.36, 0.042, 0.04], [wrist, 0.026, 0.021], [wrist + 0.04, 0.034, 0.02], [wrist + 0.08, 0.028, 0.017], [wrist + 0.1, 0, 0]],
-        breaks: [cuff, sleeveEnd, wrist],
+        breaks: [cuff, sleeveEnd],
         zone: 1,
         segs: 32,
         // Bone +z is the biceps side. Deltoid, biceps, triceps, the point of the elbow, and the
@@ -645,8 +645,8 @@ export class RiderAvatar {
             + 0.08 * bump(s, 0.13, 0.07) * d(0, -1) + 0.07 * bump(s, UPPER_ARM, 0.02) * d(0, -1, 3)
             + 0.14 * bump(s, 0.35, 0.045) * d(0.7, 0.7, 0.8) + 0.08 * bump(s, 0.36, 0.05)
         },
-        fabric: s => s < sleeveEnd || s >= wrist ? 1 : 0,
-        color: (s) => (s < cuff ? KIT.jersey : s < sleeveEnd ? KIT.collar : s < wrist ? KIT.skin : KIT.glove),
+        fabric: s => s < sleeveEnd ? 1 : 0,
+        color: (s) => (s < cuff ? KIT.jersey : s < sleeveEnd ? KIT.collar : KIT.skin),
       }, mat.body)
       this.arms.push({ side, bones: arm.bones, from: 'hoods', to: 'hoods', t: 1 })
       this.addSkinned(arm)
