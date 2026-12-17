@@ -12,6 +12,7 @@ import { clearRideSnapshot } from '../ride/recovery'
 import { ScreenshotStore } from '../ride/screenshots'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { summarize } from '../ride/summary'
+import { trainingStress } from '../ride/load'
 import { RouteStore } from '../route/RouteStore'
 import { DeviceStore } from '../sensors/DeviceStore'
 import {
@@ -88,6 +89,7 @@ export default function SummaryScreen() {
     if (ride) HistoryStore.getState().linkStrava(ride, id).catch(() => {}) // no-op for demo rides (not in history)
   }
   const maxCurve = Math.max(1, ...s.powerCurve.map((p) => p.watts ?? 0))
+  const stress = trainingStress(s, settings.ftpW)
 
   return (
     <div className="screen summary">
@@ -107,6 +109,7 @@ export default function SummaryScreen() {
           <Stat label="Avg speed" value={fmtSpeed(s.avgSpeedKmh / 3.6, u).toFixed(1)} unit={speedUnit(u)} />
           <Stat label="Avg power" value={String(s.avgPower)} unit="W" sub={`max ${s.maxPower} W`} />
           <Stat label="Normalized power" value={String(s.normalizedPower)} unit="W" />
+          {stress && <Stat label="Training stress" value={String(stress.tss)} unit="TSS" sub={`IF ${stress.intensityFactor.toFixed(2)} at FTP ${settings.ftpW} W`} />}
           <Stat label="Heart rate" value={s.avgHeartRate ? String(s.avgHeartRate) : '--'} unit="bpm" sub={s.maxHeartRate ? `max ${s.maxHeartRate}` : 'no sensor'} />
           <Stat label="Cadence" value={s.avgCadence ? String(s.avgCadence) : '--'} unit="rpm" sub={s.maxCadence ? `max ${s.maxCadence}` : undefined} />
           <Stat label="Calories" value={String(s.calories ?? 0)} unit="kcal" sub="estimated from your power" />

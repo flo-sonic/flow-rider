@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { bridge, bridgeError } from '../bridge'
 import { HistoryStore } from '../ride/HistoryStore'
 import { totals, type RideRecord } from '../ride/history'
+import { rideStress } from '../ride/load'
 import { historyItems } from '../ride/weeks'
 import {
   SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, type Settings,
 } from '../settings/SettingsStore'
 import AppHeader from './AppHeader'
+import FitnessCard from './FitnessCard'
 import ApplyFtpButton from './ApplyFtpButton'
 import { AllTime, ProgressChart, WeekGap, WeekHeader } from './HistoryWeeks'
 import TrainingResultTable, { trainingStatus } from './TrainingResultTable'
@@ -47,6 +49,7 @@ export default function HistoryScreen() {
         ) : (
           <>
             <ProgressChart rides={rides} current={current?.kind === 'week' ? current : undefined} nowMs={nowMs} onPick={showWeek} />
+            <FitnessCard rides={rides} nowMs={nowMs} />
             {items.map((item) => item.kind === 'gap' ? <WeekGap key={`gap-${item.fromS}`} item={item} nowMs={nowMs} /> : (
               <section key={item.week.startS} id={`week-${item.week.startS}`} className="week">
                 <WeekHeader item={item} units={units} nowMs={nowMs} />
@@ -70,6 +73,7 @@ function RideRow({ ride, units }: { ride: RideRecord; units: Settings['units'] }
   const [open, setOpen] = useState(false)
   const s = ride.summary
   const { day, time } = fmtDate(ride.startedAt)
+  const stress = rideStress(ride, SettingsStore.getState().ftpW)
   const remove = () =>
     HistoryStore.getState().remove(ride.id).catch((e) => toast(`Could not delete the ride: ${bridgeError(e)}`, 'error'))
 
@@ -81,7 +85,7 @@ function RideRow({ ride, units }: { ride: RideRecord; units: Settings['units'] }
         {ride.ftpTest && (
           <span className="ride-training">Ramp FTP Test · FTP {ride.ftpTest.ftpW} W <small>(best minute {ride.ftpTest.bestMinuteW} W)</small></span>
         )}
-        <small>{day} · {time}</small>
+        <small>{day} · {time}{stress && <> · <span title={`Training stress: intensity ${stress.intensityFactor.toFixed(2)} of FTP`}>{stress.tss} TSS</span></>}</small>
       </span>
       <span>{fmtDuration(s.movingTimeS)}</span>
       <span>{fmtDistance(s.distanceM, units).toFixed(2)} <small>{distanceUnit(units)}</small></span>

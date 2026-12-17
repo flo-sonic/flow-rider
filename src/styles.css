@@ -305,6 +305,16 @@ code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg
 .progress-caption .delta { font-size: inherit; color: var(--fg-2); }
 .progress-caption .delta.up { color: var(--fg-success); }
 .progress-caption b { color: var(--fg-1); font-family: var(--font-mono); font-weight: var(--weight-medium); }
+.fitness-stats { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-6); margin-bottom: var(--space-3); }
+.fitness-stat { display: flex; flex-direction: column; gap: 1px; }
+.fitness-stat span { font-size: var(--text-2xs); font-weight: var(--weight-medium); letter-spacing: var(--tracking-widest); text-transform: uppercase; color: var(--fg-3); }
+.fitness-stat b { font-family: var(--font-mono); font-weight: var(--weight-medium); font-size: var(--text-lg); font-variant-numeric: tabular-nums; color: var(--fg-1); }
+.fitness-stat.fitness span { color: var(--fg-accent); }
+.fitness-verdict { flex: 1 1 16rem; margin: 0; font-size: var(--text-sm); color: var(--fg-2); }
+.fitness-chart .tss-bar { fill: var(--fg-3); opacity: 0.45; }
+.fitness-chart .load-line { fill: none; stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.fitness-chart .load-line.fitness { stroke: var(--accent-500); }
+.fitness-chart .load-line.fatigue { stroke: var(--fg-2); stroke-dasharray: 5 4; stroke-width: 1.5; }
 .week { margin-bottom: var(--space-5); }
 /* Same columns as the rides below (plus the list's 1px border), so each total sits above its column */
 .week-head { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: var(--ride-cols); align-items: center; gap: var(--space-3); padding: var(--space-3) calc(var(--space-4) + 1px); background: var(--bg-base); border-bottom: 1px solid var(--border-subtle); margin-bottom: var(--space-2); }
