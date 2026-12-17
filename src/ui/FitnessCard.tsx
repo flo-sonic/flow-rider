@@ -60,7 +60,6 @@ export default function FitnessCard({ rides, nowMs }: { rides: RideRecord[]; now
         <span>Fitness (line): your load over about six weeks</span>
         <span>Fatigue (dashed): over the last week</span>
         <span>Form: fitness minus fatigue</span>
-        <span>From your rides in Switchback only</span>
       </p>
     </section>
   )
