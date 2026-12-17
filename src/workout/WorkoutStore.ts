@@ -13,12 +13,13 @@ export interface Adjustment {
 interface WorkoutState {
   workout: Workout | null // the training the current (or next) ride follows; null for a free ride
   ergActive: boolean // the trainer accepted the last ERG target (set by the ride engine)
+  ergReleased: boolean // the stall guard let go of ERG until the rider spins again (set by the ride engine)
   intensity: number // multiplier on every target, 1 = as planned
   skippedS: number // workout time skipped so far
   adjustments: Adjustment[] // so the result compares each effort with what was actually asked
 }
 
-export const WorkoutStore = create<WorkoutState>(() => ({ workout: null, ergActive: false, intensity: 1, skippedS: 0, adjustments: [] }))
+export const WorkoutStore = create<WorkoutState>(() => ({ workout: null, ergActive: false, ergReleased: false, intensity: 1, skippedS: 0, adjustments: [] }))
 
 export const INTENSITY_STEP = 0.05
 const MIN_INTENSITY = 0.5
@@ -29,7 +30,7 @@ const ERG_MAX_FRACTION = 1.6
 
 /** Clears intensity and skips for a new ride. */
 export function resetTrainingSession(): void {
-  WorkoutStore.setState({ ergActive: false, intensity: 1, skippedS: 0, adjustments: [] })
+  WorkoutStore.setState({ ergActive: false, ergReleased: false, intensity: 1, skippedS: 0, adjustments: [] })
 }
 
 /** Where the training is: moving time plus whatever was skipped. */
