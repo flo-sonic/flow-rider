@@ -13,24 +13,38 @@ export interface Adjustment {
 interface WorkoutState {
   workout: Workout | null // the training the current (or next) ride follows; null for a free ride
   ergActive: boolean // the trainer accepted the last ERG target (set by the ride engine)
+  ergReleased: boolean // the stall guard let go of ERG until the rider spins again (set by the ride engine)
   intensity: number // multiplier on every target, 1 = as planned
   skippedS: number // workout time skipped so far
   adjustments: Adjustment[] // so the result compares each effort with what was actually asked
 }
 
-export const WorkoutStore = create<WorkoutState>(() => ({ workout: null, ergActive: false, intensity: 1, skippedS: 0, adjustments: [] }))
+export const WorkoutStore = create<WorkoutState>(() => ({ workout: null, ergActive: false, ergReleased: false, intensity: 1, skippedS: 0, adjustments: [] }))
 
 export const INTENSITY_STEP = 0.05
-const MIN_INTENSITY = 0.5
-const MAX_INTENSITY = 1.5
+export const MIN_INTENSITY = 0.5
+export const MAX_INTENSITY = 1.5
 
 /** Above this the step is an all-out sprint: ERG would fight the jump, so the road takes over. */
-const ERG_MAX_FRACTION = 1.6
+export const ERG_MAX_FRACTION = 1.6
 
-/** Clears intensity and skips for a new ride. */
+/**
+ * Clears skips for a new ride and starts at the intensity the rider chose for this training
+ * last time (see the summary's "Next time"). A start other than 100 % is kept as an adjustment
+ * at 0 s, so the result compares each effort with what was asked.
+ */
 export function resetTrainingSession(): void {
-  WorkoutStore.setState({ ergActive: false, intensity: 1, skippedS: 0, adjustments: [] })
+  const { workout } = WorkoutStore.getState()
+  const saved = workout ? SettingsStore.getState().trainingIntensity?.[workout.id] : undefined
+  const intensity = typeof saved === 'number' && saved >= MIN_INTENSITY && saved <= MAX_INTENSITY ? saved : 1
+  WorkoutStore.setState({
+    ergActive: false, ergReleased: false, intensity, skippedS: 0, adjustments: intensity === 1 ? [] : [{ atS: 0, intensity }],
+  })
 }
+
+/** The intensity the training ended at: the last one set, else 100 %. */
+export const finalIntensity = (adjustments: Adjustment[]) =>
+  adjustments.reduce((v, a) => a.intensity ?? v, 1)
 
 /** Where the training is: moving time plus whatever was skipped. */
 export const workoutClockS = () => RideStore.getState().elapsedS + WorkoutStore.getState().skippedS

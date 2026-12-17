@@ -24,7 +24,7 @@ import { bleSource } from '../sensors/bleSource'
 import {
   SettingsStore, type Settings, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, physicsConfig,
 } from '../settings/SettingsStore'
-import { WorkoutStore, currentTargetW } from '../workout/WorkoutStore'
+import { MAX_INTENSITY, MIN_INTENSITY, WorkoutStore, currentTargetW } from '../workout/WorkoutStore'
 import { WORKOUTS, averageFraction, powerZone, totalDurationS, watts, type Workout } from '../workout/workouts'
 import { bridge } from '../bridge'
 import AppHeader from './AppHeader'
@@ -475,6 +475,14 @@ function WorkoutCard({ workout, selected, onSelect }: { workout: Workout; select
 /** The selected training in detail, with targets at the rider's FTP. */
 function WorkoutPreview({ workout, onNext }: { workout: Workout; onNext: () => void }) {
   const ftpW = SettingsStore((s) => s.ftpW)
+  // The intensity chosen after the last one (the summary's "Next time"); the ride starts there.
+  const saved = SettingsStore((s) => s.trainingIntensity?.[workout.id])
+  const start = !workout.test && typeof saved === 'number' && saved >= MIN_INTENSITY && saved <= MAX_INTENSITY ? saved : 1
+  const resetStart = () => {
+    const all = { ...SettingsStore.getState().trainingIntensity }
+    delete all[workout.id]
+    SettingsStore.getState().update({ trainingIntensity: all })
+  }
   const work = workout.steps.filter((s) => s.kind === 'work')
   const workS = work.reduce((t, s) => t + s.durationS, 0)
   const hardest = Math.max(...work.map((s) => Math.max(s.from, s.to)))
@@ -495,8 +503,8 @@ function WorkoutPreview({ workout, onNext }: { workout: Workout; onNext: () => v
         <dl className="preview-stats">
           <div><dt>Duration</dt><dd>{fmtDuration(totalDurationS(workout))}</dd></div>
           <div><dt>Time in efforts</dt><dd>{fmtDuration(workS)}</dd></div>
-          <div><dt>Effort target</dt><dd className={`zone-text z${powerZone(hardest)}`}>{watts(hardest, ftpW)} <small>W · {Math.round(hardest * 100)} %</small></dd></div>
-          <div><dt>Average</dt><dd>{watts(averageFraction(workout), ftpW)} <small>W</small></dd></div>
+          <div><dt>Effort target</dt><dd className={`zone-text z${powerZone(hardest)}`}>{watts(hardest * start, ftpW)} <small>W · {Math.round(hardest * start * 100)} %</small></dd></div>
+          <div><dt>Average</dt><dd>{watts(averageFraction(workout) * start, ftpW)} <small>W</small></dd></div>
         </dl>
       )}
       <p className="preview-note">
@@ -504,6 +512,12 @@ function WorkoutPreview({ workout, onNext }: { workout: Workout; onNext: () => v
           ? `Steps are based on your current FTP of ${ftpW} W; the result replaces it if you choose.`
           : <>Targets for an FTP of {ftpW} W. <Link to="/settings">Change FTP</Link></>}
       </p>
+      {start !== 1 && (
+        <p className="preview-note">
+          Starts at {Math.round(start * 100)} % of the plan, as you chose after the last one.
+          <button className="link-button" onClick={resetStart}>Back to 100 %</button>
+        </p>
+      )}
       <div className="workout-improves">
         <h3>What it improves</h3>
         <div className="workout-meta">{workout.focus.map((f) => <span key={f} className="focus-tag">{f}</span>)}</div>

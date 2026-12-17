@@ -9,6 +9,7 @@ import { physicsConfig, SettingsStore } from '../settings/SettingsStore'
 import { WeatherStore } from '../weather/WeatherStore'
 import type { WorldScene } from '../world/WorldScene'
 import { WorkoutStore, ergTargetW } from '../workout/WorkoutStore'
+import { ErgGuard, type ErgGuardInput } from '../workout/ergGuard'
 import { LapRecorder } from './ghost'
 import { metricsBuffer } from './MetricsBuffer'
 import { PacerStore, pacerDistanceAt } from './PacerStore'
@@ -25,6 +26,7 @@ const FALLBACK_TICK_MS = 250 // rAF stops while the window is hidden; a timer ke
 
 export interface EngineDebug {
   targetGrade: number; commandedGrade: number; ergTargetW: number | null; speedMs: number; stale: boolean
+  ergReleased: boolean // the stall guard let go of ERG: the rider stalled or stopped
   headwindMs: number // at rider height, along the road: > 0 headwind
 }
 
@@ -35,7 +37,7 @@ export interface EngineDebug {
  * has run for a while.
  */
 export class RideEngine {
-  readonly debug: EngineDebug = { targetGrade: 0, commandedGrade: 0, ergTargetW: null, speedMs: 0, stale: false, headwindMs: 0 }
+  readonly debug: EngineDebug = { targetGrade: 0, commandedGrade: 0, ergTargetW: null, speedMs: 0, stale: false, headwindMs: 0, ergReleased: false }
   private lastTickMs = 0
   private trainerCommandAccumMs = 0
   private sampleAccumMs = 0
@@ -45,6 +47,7 @@ export class RideEngine {
   private motion: Motion = initialMotion()
   private pid = createGradePID()
   private stand = new StandDetector() // the avatar stands up when the rider does
+  private ergGuard = new ErgGuard()
   private laps: LapRecorder | null = null // free ride without a pace partner: from lap 2 on, race the last lap
 
   constructor(
@@ -96,16 +99,21 @@ export class RideEngine {
 
   /**
    * Training in ERG mode: the trainer holds the step's target power. Otherwise (free ride,
-   * ERG off, sprints, or a trainer without ERG) it simulates the road's gradient.
+   * ERG off, sprints, or a trainer without ERG) it simulates the road's gradient. When the
+   * rider stalls or stops in ERG, the stall guard rides a flat road until they spin again.
    * A failed write is logged and the ride carries on.
    */
-  private commandTrainer(grade: number): void {
+  private commandTrainer(grade: number, rider: Omit<ErgGuardInput, 'targetW'>): void {
     const source = this.source
     if (!source) return
     const ergW = ergTargetW()
     this.debug.ergTargetW = ergW
-    const sendGrade = () => source.setGrade(grade)
-    const done = ergW === null
+    if (ergW === null) this.ergGuard.reset()
+    const released = ergW !== null && this.ergGuard.update(TRAINER_COMMAND_INTERVAL_MS / 1000, { ...rider, targetW: ergW })
+    this.debug.ergReleased = released
+    if (WorkoutStore.getState().ergReleased !== released) WorkoutStore.setState({ ergReleased: released })
+    const sendGrade = () => source.setGrade(released ? 0 : grade)
+    const done = ergW === null || released
       ? sendGrade().then(() => false)
       : source.setTargetPower(ergW).then(async (ok) => {
           if (!ok) await sendGrade()
@@ -162,7 +170,7 @@ export class RideEngine {
       const cmd = this.pid.update(target, this.debug.commandedGrade, 1.0)
       this.debug.targetGrade = target
       this.debug.commandedGrade = cmd
-      this.commandTrainer(cmd)
+      this.commandTrainer(cmd, { power, cadence: cadenceStale ? null : cadence })
     }
 
     const standing = this.stand.update(dtS, power, cadence)

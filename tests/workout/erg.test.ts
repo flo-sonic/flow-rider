@@ -79,3 +79,24 @@ describe('training controls', () => {
   })
 })
 
+describe('starting intensity', () => {
+  it('starts a training at the intensity chosen for it last time, kept as an adjustment at 0 s', () => {
+    const w = WORKOUTS.find((x) => x.id === 'threshold-2x20')!
+    SettingsStore.setState({ ftpW: 200, ergMode: true, trainingIntensity: { [w.id]: 1.05 } })
+    WorkoutStore.setState({ workout: w })
+    resetTrainingSession()
+    expect(WorkoutStore.getState().intensity).toBe(1.05)
+    expect(WorkoutStore.getState().adjustments).toEqual([{ atS: 0, intensity: 1.05 }])
+    at(600)
+    expect(ergTargetW()).toBe(200) // 95 % × 105 % of 200 W
+  })
+
+  it('starts at 100 % for other trainings and ignores a broken saved value', () => {
+    SettingsStore.setState({ trainingIntensity: { 'threshold-2x20': 9 } })
+    WorkoutStore.setState({ workout: WORKOUTS.find((x) => x.id === 'threshold-2x20')! })
+    resetTrainingSession()
+    expect(WorkoutStore.getState().intensity).toBe(1)
+    expect(WorkoutStore.getState().adjustments).toEqual([])
+  })
+})
+

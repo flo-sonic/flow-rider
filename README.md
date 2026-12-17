@@ -37,7 +37,8 @@
 - **Structured trainings**: twenty-four sessions, from a recovery spin and 30-minute express
   sessions to Seiler 4 × 8s, hard starts and over-unders, plus a ramp FTP test. ERG mode, an
   interval panel with your power against the target and the workout ahead, 5 s countdowns into
-  every effort, and an easier/harder nudge mid-session.
+  every effort, and an easier/harder nudge mid-session. ERG eases off when you stall or stop, so
+  you can get going again.
 - **Pace partner**: race a see-through ghost of your fastest past ride on the route (the default),
   a friend's, or a plan for a target time. On a loop, from lap 2 on, a ghost of your last lap
   rides with you.
@@ -74,7 +75,10 @@
 - **Race radio**: a team director calls out climbs, gaps, wind and when to eat.
 
 **After the ride**
-- **Summary** with normalized power, power curve, heart-rate zones and per-effort results.
+- **Summary** with normalized power, TSS, power curve, heart-rate zones and per-effort results;
+  it offers a higher FTP when your best 20 minutes show one, and after a training, how hard to
+  make it next time.
+- **Training load**: fitness, fatigue and form in History, from each ride's TSS.
 - **FIT export and Strava upload** (OAuth; secrets kept in the macOS Keychain).
 - **Ride screenshots and a 15 s portrait flyover video** for the Strava activity: six screenshots
   are taken as you ride (S takes more), the video is rendered on demand.

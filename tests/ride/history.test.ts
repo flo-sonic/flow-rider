@@ -43,6 +43,15 @@ describe('ride history records', () => {
     expect(bad.summary.movingTimeS).toBe(60)
   })
 
+  it("keeps the rider's FTP with the ride, and drops a malformed one on load", () => {
+    const r = toRecord(samples(1000, 60), 'Test climb', undefined, undefined, null, 260)!
+    expect(r.ftpW).toBe(260)
+    expect(rec(1000)).not.toHaveProperty('ftpW')
+    const [ok, bad] = parseRides([r, { ...rec(2000), ftpW: -5 }]).sort((a, b) => a.startedAt - b.startedAt)
+    expect(ok.ftpW).toBe(260)
+    expect(bad).not.toHaveProperty('ftpW')
+  })
+
   it('skips a ride without data', () => {
     expect(toRecord([], 'x')).toBeNull()
   })

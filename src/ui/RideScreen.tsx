@@ -477,7 +477,7 @@ function DebugOverlay({ engine, world }: { engine: React.RefObject<RideEngine | 
     ['look-ahead target', `${(dbg?.targetGrade ?? 0).toFixed(2)} %`],
     ['last commanded grade', `${(dbg?.commandedGrade ?? 0).toFixed(2)} %`],
     ['wind (along the road)', WeatherStore.getState().weather ? `${(dbg?.headwindMs ?? 0).toFixed(1)} m/s ${(dbg?.headwindMs ?? 0) >= 0 ? 'head' : 'tail'}` : 'off'],
-    ['ERG target', dbg?.ergTargetW == null ? 'off (road gradient)' : `${dbg.ergTargetW} W${WorkoutStore.getState().ergActive ? '' : ' (not accepted)'}`],
+    ['ERG target', dbg?.ergTargetW == null ? 'off (road gradient)' : `${dbg.ergTargetW} W${dbg.ergReleased ? ' (released: rider stalled)' : WorkoutStore.getState().ergActive ? '' : ' (not accepted)'}`],
     ['distance / index', `${route.currentDistanceM.toFixed(1)} m / ${route.currentIndex}`],
     ['samples logged', String(metricsBuffer.length)],
   ]

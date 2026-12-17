@@ -23,10 +23,11 @@ export interface Settings {
   radioVoice: string // speech voice for the race radio; '' = the most natural one installed
   hideClock: boolean // rides: the HUD leaves out the time ridden (top left)
   weeklyGoal: WeeklyGoal | null
+  trainingIntensity: Record<string, number> // per training id: the intensity the next one starts at (absent = 100 %)
 }
 
 const DEFAULTS: Settings = {
-  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', theme: 'dark', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, landscapePerformance: false, legacyWorlds: [], firstRunDone: false, raceRadio: true, radioVoice: '', hideClock: false, weeklyGoal: null,
+  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', theme: 'dark', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, landscapePerformance: false, legacyWorlds: [], firstRunDone: false, raceRadio: true, radioVoice: '', hideClock: false, weeklyGoal: null, trainingIntensity: {},
 }
 const LOCAL_KEY = 'spinroad.settings'
 

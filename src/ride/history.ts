@@ -15,6 +15,7 @@ export interface RideRecord {
   ftpTest?: FtpTestResult // set when the ride was a ramp FTP test with a result
   ghost?: GhostTrace // progress over time, so a later ride on the same route can race it
   zones?: ZoneSplit // time, distance and climbing per power zone (absent in rides saved before it was added)
+  ftpW?: number // the rider's FTP when riding it, for training load (absent in rides saved before it was added)
   stravaActivityId?: string
 }
 
@@ -40,7 +41,10 @@ export function toRecord(
   if (training) record.training = training
   if (ftpTest) record.ftpTest = ftpTest
   if (ghost) record.ghost = ghost
-  if (ftpW) record.zones = zoneSplit(samples, ftpW)
+  if (ftpW) {
+    record.zones = zoneSplit(samples, ftpW)
+    record.ftpW = ftpW
+  }
   return record
 }
 
@@ -88,6 +92,7 @@ export function parseRides(raw: unknown): RideRecord[] {
     if (f !== undefined && !(typeof f?.ftpW === 'number' && f.ftpW > 0 && typeof f.bestMinuteW === 'number')) delete out.ftpTest
     if (out.ghost !== undefined && !isGhostTrace(out.ghost)) delete out.ghost
     if (out.zones !== undefined && !isZoneSplit(out.zones)) delete out.zones
+    if (out.ftpW !== undefined && !(typeof out.ftpW === 'number' && out.ftpW > 0)) delete out.ftpW
     return out
   }
   return newestFirst(raw.filter(ok).map(clean))

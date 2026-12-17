@@ -369,6 +369,7 @@ function WorkoutPanel() {
   const elapsed = RideStore((s) => Math.floor(s.elapsedS)) + Math.floor(WorkoutStore((s) => s.skippedS))
   const power3s = RideStore((s) => Math.round(s.power3s))
   const erg = WorkoutStore((s) => s.ergActive)
+  const ergReleased = WorkoutStore((s) => s.ergReleased)
   if (!workout) return null
   const pos = positionAt(workout, elapsed)
   if (!pos) {
@@ -409,11 +410,15 @@ function WorkoutPanel() {
           <span className="wk-step">{pos.step.label}</span>
           <span className="wk-zone">Z{zone} {POWER_ZONE_NAMES[zone - 1]}</span>
           {intensity !== 1 && <span className="wk-intensity" title="All targets are scaled by this (− / + to change)">{Math.round(intensity * 100)} %</span>}
-          <span className={`wk-mode ${erg ? 'erg' : ''}`} title={erg ? 'The trainer holds the target power' : 'Riding the road gradient'}>
-            {erg ? 'ERG' : 'Road'}
+          <span
+            className={`wk-mode ${erg ? 'erg' : ''}`}
+            title={erg ? 'The trainer holds the target power' : ergReleased ? 'You stopped or slowed right down, so the trainer eased off. Pedal to bring ERG back.' : 'Riding the road gradient'}
+          >
+            {erg ? 'ERG' : ergReleased ? 'ERG paused' : 'Road'}
           </span>
         </div>
         {workout.test && pos.step.kind !== 'cooldown' && <span className="wk-next">Hold the target as long as you can. When you can't, press End test (N).</span>}
+        {ergReleased && <span className="wk-next">ERG eased off while you slowed down. Pedal steadily for a few seconds and it takes over again.</span>}
         <div className="wk-main">
           <div className="wk-stat">
             <span className="hud-label">Target</span>

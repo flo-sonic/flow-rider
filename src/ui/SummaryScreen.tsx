@@ -12,13 +12,15 @@ import { clearRideSnapshot } from '../ride/recovery'
 import { ScreenshotStore } from '../ride/screenshots'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { summarize } from '../ride/summary'
+import { trainingStress } from '../ride/load'
 import { RouteStore } from '../route/RouteStore'
 import { DeviceStore } from '../sensors/DeviceStore'
 import {
   SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, fmtSpeed, speedUnit,
 } from '../settings/SettingsStore'
 import { StravaStore } from '../strava/StravaStore'
-import { WorkoutStore } from '../workout/WorkoutStore'
+import { WorkoutStore, finalIntensity } from '../workout/WorkoutStore'
+import { ftpSuggestion, nextTime, type NextStep } from '../workout/progression'
 import { trainingResult } from '../workout/result'
 import { rampTestFtp } from '../workout/workouts'
 import { HR_ZONES, timeInHrZones } from '../ride/zones'
@@ -88,6 +90,14 @@ export default function SummaryScreen() {
     if (ride) HistoryStore.getState().linkStrava(ride, id).catch(() => {}) // no-op for demo rides (not in history)
   }
   const maxCurve = Math.max(1, ...s.powerCurve.map((p) => p.watts ?? 0))
+  // The FTP the ride was ridden at: applying a new one below doesn't change this ride's numbers.
+  const [rideFtpW] = useState(() => SettingsStore.getState().ftpW)
+  const stress = trainingStress(s, rideFtpW)
+  const ftpUp = useMemo(() => (rampTest === undefined ? ftpSuggestion(s, rideFtpW) : null), [])
+  const next = useMemo(() => {
+    const { workout, adjustments } = WorkoutStore.getState()
+    return training && workout ? nextTime(training, workout, finalIntensity(adjustments), SettingsStore.getState().ergMode) : null
+  }, [])
 
   return (
     <div className="screen summary">
@@ -107,6 +117,7 @@ export default function SummaryScreen() {
           <Stat label="Avg speed" value={fmtSpeed(s.avgSpeedKmh / 3.6, u).toFixed(1)} unit={speedUnit(u)} />
           <Stat label="Avg power" value={String(s.avgPower)} unit="W" sub={`max ${s.maxPower} W`} />
           <Stat label="Normalized power" value={String(s.normalizedPower)} unit="W" />
+          {stress && <Stat label="Training stress" value={String(stress.tss)} unit="TSS" sub={`IF ${stress.intensityFactor.toFixed(2)} at FTP ${rideFtpW} W`} />}
           <Stat label="Heart rate" value={s.avgHeartRate ? String(s.avgHeartRate) : '--'} unit="bpm" sub={s.maxHeartRate ? `max ${s.maxHeartRate}` : 'no sensor'} />
           <Stat label="Cadence" value={s.avgCadence ? String(s.avgCadence) : '--'} unit="rpm" sub={s.maxCadence ? `max ${s.maxCadence}` : undefined} />
           <Stat label="Calories" value={String(s.calories ?? 0)} unit="kcal" sub="estimated from your power" />
@@ -135,6 +146,8 @@ export default function SummaryScreen() {
           </section>
         )}
 
+        {ftpUp && !isDemo && <FtpSuggestionCard best20W={ftpUp.best20W} ftpW={ftpUp.ftpW} rideFtpW={rideFtpW} />}
+
         {training && (
           <section className="training-result">
             <h2>{training.name}</h2>
@@ -142,6 +155,7 @@ export default function SummaryScreen() {
             <TrainingResultTable result={training} />
           </section>
         )}
+        {training && next && !isDemo && <NextTimeCard trainingId={training.id} name={training.name} next={next} />}
 
         {segmentResults.length > 0 && <SegmentResults results={segmentResults} />}
 
@@ -404,6 +418,67 @@ function FtpResult({ bestMinuteW, ftpW, isDemo }: { bestMinuteW: number; ftpW: n
       <div className="summary-card-actions">
         <ApplyFtpButton ftpW={ftpW} />
       </div>
+    </section>
+  )
+}
+
+/** The ride's best 20 minutes point to a higher FTP than the one set. */
+function FtpSuggestionCard({ best20W, ftpW, rideFtpW }: { best20W: number; ftpW: number; rideFtpW: number }) {
+  return (
+    <section className="summary-card ftp-result">
+      <div>
+        <h3>Your FTP looks low</h3>
+        <p className="muted">
+          You averaged {best20W} W for 20 minutes. 95 % of that, {ftpW} W, is above your FTP of {rideFtpW} W.
+          Raising it makes training targets and zones fit you again.
+        </p>
+      </div>
+      <div className="summary-card-actions">
+        <ApplyFtpButton ftpW={ftpW} />
+      </div>
+    </section>
+  )
+}
+
+const NEXT_LABEL: Record<NextStep, string> = { easier: 'Easier', same: 'Same', harder: 'Harder' }
+
+/** How hard to make this training next time: a suggestion from the efforts, the rider's choice. */
+function NextTimeCard({ trainingId, name, next }: { trainingId: string; name: string; next: NonNullable<ReturnType<typeof nextTime>> }) {
+  const saved = SettingsStore((st) => st.trainingIntensity?.[trainingId])
+  const [chosen, setChosen] = useState<NextStep | null>(null)
+  const pct = (v: number) => `${Math.round(v * 100)} %`
+  const choose = (step: NextStep) => {
+    const v = next.options[step]
+    const all = { ...SettingsStore.getState().trainingIntensity }
+    if (v === 1) delete all[trainingId]
+    else all[trainingId] = v
+    SettingsStore.getState().update({ trainingIntensity: all })
+    setChosen(step)
+  }
+  const held = `You held ${next.held} of ${next.counted} effort${next.counted === 1 ? '' : 's'} at or near the target.`
+  const advice = next.suggest === 'harder' ? 'Ready for a step up?'
+    : next.suggest === 'easier' ? 'A step down would let you finish every effort.'
+    : SettingsStore.getState().ergMode && next.held === next.counted ? 'ERG held the targets for you, so only you know how hard it felt.'
+    : 'Keep it here until every effort feels in control.'
+  return (
+    <section className="summary-card next-time">
+      <div>
+        <h3>Next time: {name}</h3>
+        <p className="muted">
+          {chosen
+            ? `Your next ${name} starts at ${pct(saved ?? 1)} of its targets. The − and + keys still change it during the ride.`
+            : `${held} ${advice}`}
+        </p>
+      </div>
+      {!chosen && (
+        <div className="summary-card-actions">
+          {(['easier', 'same', 'harder'] as const).map((step) => (
+            <button key={step} className={step === next.suggest ? 'primary-button' : 'ghost-button'} onClick={() => choose(step)}>
+              {NEXT_LABEL[step]} · {pct(next.options[step])}
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
