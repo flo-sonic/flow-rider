@@ -52,6 +52,10 @@ test('training: compact panel in the middle, the steps ahead on the left', async
   const list = (await page.locator('.hud-steps').boundingBox())!
   const power = (await page.locator('.hud-panel.left').boundingBox())!
   expect(panel.height, 'training panel height').toBeLessThan(200)
+  // The three columns start on one line.
+  const side = (await page.locator('.hud-side').boundingBox())!
+  expect(list.y, 'step list top').toBe(panel.y)
+  expect(side.y, 'side column top').toBe(panel.y)
   expect(overlap(list, panel), 'step list vs training panel').toBe(false)
   expect(overlap(list, power), 'step list vs power panel').toBe(false)
 
