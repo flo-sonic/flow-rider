@@ -79,9 +79,10 @@ orange and the hairpins numbered as on the signs.
 
 The HUD shows W/kg, your power zone (from FTP), the ride's average power, calories (estimated
 from your work, ~1 kcal per kJ), the share of the route's distance and climbing done and, with a
-max heart rate set in Settings, your heart-rate zone. In a training, the interval panel in the
-middle shows the step's target, your power and the time left, a gauge of your power against the
-target, the workout chart and the next step. A 5 s countdown runs into and out of every effort,
+max heart rate set in Settings, your heart-rate zone. In a training, a compact interval panel
+at the top shows the step's target, your power, the time left in the step and a gauge of your
+power against the target, so the road ahead stays in view. The next steps are listed down the left,
+with how many more follow and the training's time left in total. A 5 s countdown runs into and out of every effort,
 and each finished effort's average power is shown (as bars once there
 are several; the summary and History chart them too). The Mac's display stays awake during a ride.
 

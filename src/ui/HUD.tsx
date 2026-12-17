@@ -21,7 +21,6 @@ import { effortFit, effortKey, trainingResult } from '../workout/result'
 import { POWER_ZONE_NAMES, positionAt, powerZone, stepStartS, totalDurationS, watts, type Step, type Workout } from '../workout/workouts'
 import ElevationProfile from './ElevationProfile'
 import { EffortBars } from './TrainingResultTable'
-import WorkoutChart from './WorkoutChart'
 
 // Every value is its own Zustand subscription with a rounded selector, so a component
 // only re-renders when its displayed number changes.
@@ -397,7 +396,6 @@ function WorkoutPanel() {
   let lastWork = pos.index - 1
   while (lastWork >= 0 && workout.steps[lastWork].kind !== 'work') lastWork--
   const showResults = pos.step.kind !== 'work' && lastWork >= 0 && elapsed - stepStartS(workout, lastWork + 1) < RESULTS_S
-  const nextZone = pos.next && powerZone(Math.max(pos.next.from, pos.next.to))
   return (
     // Stacked so the countdown sits below the panel, however tall the panel is.
     <div className="wk-stack">
@@ -434,17 +432,6 @@ function WorkoutPanel() {
           </div>
         </div>
         <PowerGauge ratio={ratio} fit={fit} diffW={power3s - target} />
-        <div className="wk-chart-wrap">
-          <WorkoutChart workout={workout} width={500} height={44} atS={elapsed} className="wk-chart" />
-        </div>
-        <div className="wk-foot">
-          <span className="wk-next">
-            {pos.next
-              ? <><span className="hud-label">Next</span> <i className={`wk-dot z${nextZone}`} /> {pos.next.label} · {fmtDuration(pos.next.durationS)} @ {watts(pos.next.from * intensity, ftpW)}{pos.next.to !== pos.next.from ? ` → ${watts(pos.next.to * intensity, ftpW)}` : ''} W</>
-              : <span className="hud-label">Last step</span>}
-          </span>
-          <span className="wk-next">{fmtDuration(Math.max(0, totalDurationS(workout) - elapsed))} left</span>
-        </div>
         {showResults && <IntervalResults workout={workout} current={pos.step} />}
       </div>
       {countdown !== null && (
@@ -453,6 +440,58 @@ function WorkoutPanel() {
           <b>{countdown}</b>
         </div>
       )}
+    </div>
+  )
+}
+
+const STEPS_AHEAD = 3
+
+/**
+ * The training's steps down the left side, out of the way of the road ahead: the current one
+ * with its progress, then the next few. Its time left is only in the training panel.
+ */
+function StepList() {
+  const workout = WorkoutStore((s) => s.workout)
+  const intensity = WorkoutStore((s) => s.intensity)
+  const ftpW = SettingsStore((s) => s.ftpW)
+  const elapsed = RideStore((s) => Math.floor(s.elapsedS)) + Math.floor(WorkoutStore((s) => s.skippedS))
+  if (!workout) return null
+  const pos = positionAt(workout, elapsed)
+  if (!pos) return null
+  const ahead = workout.steps.slice(pos.index + 1, pos.index + 1 + STEPS_AHEAD)
+  const more = workout.steps.length - (pos.index + 1) - ahead.length
+  const power = (s: Step) => {
+    const from = watts(s.from * intensity, ftpW)
+    const to = watts(s.to * intensity, ftpW)
+    return from === to ? `${from} W` : `${from} → ${to} W`
+  }
+  const totalLeft = `${fmtDuration(Math.max(0, totalDurationS(workout) - elapsed))} left in total`
+  return (
+    <div className="hud-steps">
+      <ol aria-label="Training steps">
+        <li className="step-now" style={{ '--zc': `var(--z${powerZone(pos.target)})` } as CSSProperties}>
+          <span className="step-fill" style={{ width: `${(1 - pos.remainingS / pos.step.durationS) * 100}%` }} />
+          <span className="step-name">{pos.step.label}</span>
+          <span className="step-power">{power(pos.step)}</span>
+        </li>
+        {ahead.map((s, i) => (
+          <li
+            key={pos.index + 1 + i} className={`step-ahead ${more > 0 && i === ahead.length - 1 ? 'fade' : ''}`}
+            style={{ '--zc': `var(--z${powerZone(Math.max(s.from, s.to))})` } as CSSProperties}
+          >
+            <span className="step-name">{s.label}</span>
+            <span className="step-dur">{fmtDuration(s.durationS)}</span>
+            <span className="step-power">{power(s)}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="steps-more">
+        {!ahead.length
+          ? <b>Last step</b>
+          : more > 0
+            ? <><b>+ {more} more {more === 1 ? 'step' : 'steps'}</b><span>{totalLeft}</span></>
+            : <span>{totalLeft}</span>}
+      </div>
     </div>
   )
 }
@@ -530,6 +569,7 @@ export default function HUD({ children, controls }: { children?: ReactNode; cont
         <PacerPanel />
         {children}
       </div>
+      <StepList />
       <div className="hud-side">
         <GhostPanel />
         <SegmentPanel />
