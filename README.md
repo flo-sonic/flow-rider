@@ -36,7 +36,7 @@
   with momentum when you stop pedalling.
 - **Structured trainings**: twenty-four sessions, from a recovery spin and 30-minute express
   sessions to Seiler 4 × 8s, hard starts and over-unders, plus a ramp FTP test. ERG mode, an
-  interval panel with your power against the target and the workout ahead, 5 s countdowns into
+  compact interval panel with your power against the target, the next steps down the side, 5 s countdowns into
   every effort, and an easier/harder nudge mid-session. ERG eases off when you stall or stop, so
   you can get going again.
 - **Pace partner**: race a see-through ghost of your fastest past ride on the route (the default),
