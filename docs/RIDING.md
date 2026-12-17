@@ -40,6 +40,15 @@ target power; all-out sprints and ERG off ride the road's gradient. During a tra
 make every target 5 % easier / harder and `N` skips to the next step (in the ramp test: ends the
 test). The summary and History show each effort's target against what you rode.
 
+If you stop or slow right down in ERG (under 40 rpm for 2 s), the trainer eases off to a flat
+road so you can get going again; ERG takes over after 3 s at 60 rpm or more. The HUD shows
+**ERG paused** meanwhile.
+
+After a training, **Next time** offers the same training 5 % easier, the same or 5 % harder,
+suggested from how your efforts went, and the next one starts there (shown on the training,
+with **Back to 100 %**). In ERG the trainer holds every target, so it never suggests harder on
+its own: only you know how hard it felt.
+
 ## Pace partner
 
 Free rides only (not trainings). It starts on **Past ride** for every route (your fastest lap there),
@@ -78,7 +87,10 @@ are several; the summary and History chart them too). The Mac's display stays aw
 
 ## Summary and history
 
-Totals, NP, power curve and time in heart-rate zones. Upload to Strava (title and description
+Totals, NP, training stress (TSS and IF at your FTP), power curve and time in heart-rate zones.
+When 95 % of your best 20 minutes beats your FTP, the summary offers to raise it (never to lower
+it). History charts **fitness** (your load over about six weeks), **fatigue** (the last week)
+and **form** (fitness minus fatigue) from the TSS of your rides in Switchback. Upload to Strava (title and description
 editable) or save the FIT file; nothing uploads to Strava on its own. Real rides are saved to
 **History**. **Create video** renders a 15 s portrait (1080×1920) flyover of the ride with your
 numbers as an MP4, on demand, in about half a minute. Strava's API only takes activity files, so
