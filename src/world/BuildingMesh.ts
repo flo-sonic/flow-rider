@@ -19,6 +19,16 @@ const PLINTH_M = 0.5 // the stone base shows this far above the floor
 // hairpins it can fall tens of metres under one house. A house stands at the mean height of its
 // corners (a stone basement shows on the downhill side); on ground steeper than this, none.
 const MAX_SPREAD_M = 6
+// A building with mapped water (0-1) this deep under a corner, a wall's middle or its centre
+// stands on a concrete pier (the machine houses on the Oosterscheldekering, boathouses): from
+// here the terrain is drawn more water than land, and nothing else would hold it up.
+const MAX_WATER = 0.5
+const PIER_ABOVE_M = 1.5 // the pier's deck above the water
+const PIER_BELOW_M = 3 // and its foot under it, so no gap shows at any angle
+const PIER_GROW_M = 0.8 // the deck reaches this far past the walls
+const PIER_TIDE_M = 0.6 // a darker, weathered band above the waterline
+const CONCRETE = 0x9a9890
+const WEATHERED = 0x5f6159
 const BASEMENT = 0x8d877d
 const OVERHANG_M = 0.4
 const WINDOW_W = 0.9
@@ -160,6 +170,7 @@ function approaches(b: Builder, field: TerrainField, houses: BuildingIndex, yard
       const px = x + d * nx, pz = z + d * nz
       const gap = field.distanceToRoad(px, pz, 22)
       if (gap >= previous || houses.blocked(px, pz, 0.66) || yards.blocked(px, pz, 0.66)) break
+      if ((field.landscape?.water(px, pz) ?? 0) >= MAX_WATER) break // no path across the water
       const row = [-0.65, 0.65].map(s => {
         const u = px - nz * s, w = pz + nx * s
         return v(u, field.surfaceAt(u, w) + 0.065, w)
@@ -298,7 +309,7 @@ const DOOR_TINTS = [0xffffff, 0xe2ead8, 0xf3dccd, 0xd9d3c6]
 function doorway(b: Builder, fine: Builder, at: (dx: number, y: number, depth?: number) => THREE.Vector3, out: THREE.Vector3, along: THREE.Vector3,
   floor: number, plan: Plan, shade: number, dress?: Dress) {
   const step = at(0, 0, 0.6)
-  const ground = dress ? dress.field.surfaceAt(step.x, step.z) : floor
+  const ground = dress ? dress.deck ?? dress.field.surfaceAt(step.x, step.z) : floor
   const bottom = Math.max(floor + 0.03, ground + 0.02)
   const top = bottom + DOOR_M
   const front = 0.045 // `at` is already 4 cm off the wall
@@ -339,7 +350,7 @@ function doorway(b: Builder, fine: Builder, at: (dx: number, y: number, depth?: 
 }
 
 /** Per-building details on mapped routes. */
-interface Dress { shutter: number; rand: () => number; field: TerrainField; surround: number | null; balconies: Set<number>; flowers: boolean; brick: boolean; shutters: boolean }
+interface Dress { shutter: number; rand: () => number; field: TerrainField; deck?: number; surround: number | null; balconies: Set<number>; flowers: boolean; brick: boolean; shutters: boolean }
 
 const wallSurface = (p: XZ, ex: number, ez: number, floor: number, id: Pattern): Surface =>
   ({ id, o: v(p.x, floor, p.z), u: v(ex, 0, ez), v: UP })
@@ -385,7 +396,7 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
         y1 === eave ? [1, 1, 0.68, 0.68] : stone ? [0.55, 0.55, 1, 1] : undefined)
       if (stone) b.quad(v(p.x, y1, p.z), v(q.x, y1, q.z), v(Q.x, y1, Q.z), v(P.x, y1, P.z), color, shade * 1.08, UP)
     }
-    if (dress) apron(fine, dress.field, p, nx, nz, ex, ez, len, shape)
+    if (dress && dress.deck === undefined) apron(fine, dress.field, p, nx, nz, ex, ez, len, shape)
     if (dress?.surround != null && plan.kind === 'house') {
       // Painted quoins at both corners, alternating long and short, wrapping round with the next wall.
       for (const [t, dir] of [[0, 1], [len, -1]] as const) {
@@ -562,6 +573,13 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
   }
 }
 
+/** A concrete pier out of the water around a footprint, `deck` its top; weathered above the
+ * waterline (that band a hair proud, so it never flickers into the concrete). */
+function pier(b: Builder, shape: ReturnType<typeof footprintShape>, water: number, deck: number) {
+  b.box(boxRing(shape, PIER_GROW_M), water - PIER_BELOW_M, deck, CONCRETE, 1)
+  b.box(boxRing(shape, PIER_GROW_M + 0.03), water - PIER_BELOW_M, water + PIER_TIDE_M, WEATHERED, 1)
+}
+
 function dressing(seed: number, plan: Plan, walls: XZ[], field: TerrainField): Dress {
   const rand = rng(seed ^ 0x5bd1e995)
   const balconies = new Set<number>()
@@ -626,19 +644,26 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
     })
     if (probes.some((p) => field.distanceToEdge(p.x, p.z, 20) < ROAD_GAP_M)) continue
     const heights = walls.map((p) => field.surfaceAt(p.x, p.z))
-    const ground = { min: Math.min(...heights), mean: heights.reduce((a, h) => a + h, 0) / heights.length }
+    let ground = { min: Math.min(...heights), mean: heights.reduce((a, h) => a + h, 0) / heights.length }
     if (Math.max(...heights) - ground.min > MAX_SPREAD_M) continue
+    const wet = [shape.centre, ...probes].some((p) => (field.landscape?.water(p.x, p.z) ?? 0) >= MAX_WATER)
     const key = `${Math.floor(shape.centre.x / CHUNK_M)},${Math.floor(shape.centre.z / CHUNK_M)}`
     let chunk = chunks.get(key)
     if (!chunk) chunks.set(key, (chunk = { builder: new Builder(detailed), fine: new Builder(detailed), x: 0, y: 0, z: 0, n: 0 }))
-    addBuilding(chunk.builder, walls, shape, plan, ground, 0.92 + ((fp.seed % 1000) / 1000) * 0.14,
-      detailed ? dressing(fp.seed, plan, walls, field) : undefined, chunk.fine)
+    const dress = detailed ? dressing(fp.seed, plan, walls, field) : undefined
+    if (wet) {
+      const deck = Math.max(...heights) + PIER_ABOVE_M
+      pier(chunk.builder, shape, ground.min, deck)
+      ground = { min: deck, mean: deck }
+      if (dress) dress.deck = deck
+    }
+    addBuilding(chunk.builder, walls, shape, plan, ground, 0.92 + ((fp.seed % 1000) / 1000) * 0.14, dress, chunk.fine)
     chunk.x += shape.centre.x
     chunk.y += ground.min
     chunk.z += shape.centre.z
     chunk.n++
     rings.push(walls)
-    if (detailed && (plan.kind === 'house' || plan.kind === 'large')) homes.push({ walls, seed: fp.seed, kind: plan.kind, fine: chunk.fine })
+    if (detailed && !wet && (plan.kind === 'house' || plan.kind === 'large')) homes.push({ walls, seed: fp.seed, kind: plan.kind, fine: chunk.fine })
   }
 
   // Gardens behind most houses of a mapped village, once every house is known.
