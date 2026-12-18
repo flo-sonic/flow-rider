@@ -9,6 +9,7 @@ import { DeviceStore } from '../sensors/DeviceStore'
 import { WorkoutStore, type Adjustment } from '../workout/WorkoutStore'
 import type { Workout } from '../workout/workouts'
 import { ghostLapTimeS, isGhostTrace, type GhostTrace } from './ghost'
+import { isPacingResult, type PacingResult } from './pacingResult'
 import { isHistoryRide } from './history'
 import { metricsBuffer, type RideSample } from './MetricsBuffer'
 import { SegmentTimer } from './segmentTimer'
@@ -23,6 +24,7 @@ export interface RideSnapshot {
   routeName: string
   routeMeta: RouteMeta
   routePoints: RoutePoint[]
+  pacing?: PacingResult
   workout: Workout | null
   adjustments: Adjustment[]
   samples: RideSample[]
@@ -44,6 +46,7 @@ export function parseSnapshot(text: string | null): RideSnapshot | null {
   if (!Array.isArray(s.routePoints) || s.routePoints.length < 2) return null
   if (!Array.isArray(s.samples) || !s.samples.every((x) => x && isNum(x.timestampS) && isNum(x.power) && isNum(x.distanceM))) return null
   if (!isHistoryRide(s.samples)) return null
+  if (s.pacing !== undefined && !isPacingResult(s.pacing)) delete s.pacing
   const { bestLap, ...snapshot } = s
   return {
     ...snapshot, routeMeta: s.routeMeta ?? {}, workout: s.workout ?? null,
@@ -60,6 +63,7 @@ export function currentSnapshot(nowMs = Date.now()): RideSnapshot | null {
   return {
     v: 1, savedAtMs: nowMs, routeName: route.name, routeMeta: route.meta, routePoints: route.points,
     workout, adjustments, samples: metricsBuffer.samples,
+    pacing: metricsBuffer.pacing ?? undefined,
     ...(metricsBuffer.bestLap ? { bestLap: metricsBuffer.bestLap } : {}),
   }
 }
@@ -105,4 +109,5 @@ export function restoreRide(snap: RideSnapshot): void {
   metricsBuffer.clear()
   for (const s of snap.samples) metricsBuffer.push(s)
   metricsBuffer.bestLap = snap.bestLap ?? null
+  metricsBuffer.pacing = snap.pacing ?? null
 }

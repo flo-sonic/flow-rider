@@ -5,6 +5,7 @@ export interface Weather {
   precipitation: Precipitation
   precipitationMmH: number
   fog: boolean
+  windUnavailable?: true
   windSpeedMs: number // 10 m above ground
   windFromDeg: number // where the wind comes from, clockwise from north
 }
@@ -31,13 +32,17 @@ export function parseOpenMeteo(json: unknown): Weather | null {
   const num = (k: string) => (typeof c[k] === 'number' && Number.isFinite(c[k]) ? (c[k] as number) : null)
   const code = num('weather_code')
   if (code === null) return null
+  const speed = num('wind_speed_10m')
+  const direction = num('wind_direction_10m')
+  const windUnavailable = speed === null || speed < 0 || (speed > 0 && (direction === null || direction < 0 || direction > 360))
   return {
+    ...(windUnavailable ? { windUnavailable: true as const } : {}),
     cloudCover: Math.max(0, Math.min(1, (num('cloud_cover') ?? 0) / 100)),
     precipitation: precipitationOf(code),
     precipitationMmH: Math.max(0, num('precipitation') ?? 0),
     fog: code === 45 || code === 48,
-    windSpeedMs: Math.max(0, num('wind_speed_10m') ?? 0),
-    windFromDeg: num('wind_direction_10m') ?? 0,
+    windSpeedMs: windUnavailable ? 0 : speed ?? 0,
+    windFromDeg: windUnavailable ? 0 : direction ?? 0,
   }
 }
 

@@ -4,6 +4,7 @@ import { bridge, bridgeError, type SubmitResult } from '../bridge'
 import { FriendsStore } from '../friends/FriendsStore'
 import { canRenderFlyover, renderFlyover } from '../flyover/render'
 import { HistoryStore } from '../ride/HistoryStore'
+import PacingResultCard from './PacingResultCard'
 import { saveFitFile } from '../ride/export'
 import { metricsBuffer } from '../ride/MetricsBuffer'
 import { buildGhostTrace, ghostLapTimeS, routeKey } from '../ride/ghost'
@@ -67,6 +68,7 @@ export default function SummaryScreen() {
     const ghost = metricsBuffer.bestLap ?? buildGhostTrace(metricsBuffer.samples, lapM)
     const record = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost, SettingsStore.getState().ftpW)
     // The ride is safe in the history now (or too short to keep): drop its crash-recovery copy.
+    if (record && metricsBuffer.pacing) record.pacing = metricsBuffer.pacing
     if (record) {
       HistoryStore.getState().save(record).then(
         () => clearRideSnapshot(),
@@ -160,6 +162,8 @@ export default function SummaryScreen() {
         {segmentResults.length > 0 && <SegmentResults results={segmentResults} />}
 
         {settings.maxHrBpm > 0 && s.avgHeartRate > 0 && <HrZones samples={metricsBuffer.samples} maxHr={settings.maxHrBpm} />}
+
+        {metricsBuffer.pacing && <PacingResultCard result={metricsBuffer.pacing} />}
 
         <h2>Power curve</h2>
         <svg className="power-curve" viewBox="0 0 700 200" role="img" aria-label="Best average power by duration">

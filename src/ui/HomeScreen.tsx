@@ -14,7 +14,8 @@ import { PacerStore, type Pacer } from '../ride/PacerStore'
 import { clearRideSnapshot, loadRideSnapshot, restoreRide, type RideSnapshot } from '../ride/recovery'
 import { summarize } from '../ride/summary'
 import { ghostLapTimeS, sameRoute } from '../ride/ghost'
-import { buildPacingPlan, parseDuration } from '../ride/pacing'
+import { MAX_POWER_W, parseDuration } from '../ride/pacing'
+import { usePacingPlan } from '../ride/usePacingPlan'
 import type { PhysicsConfig } from '../physics/SpeedModel'
 import { MAX_SIMULATION_S } from '../physics/RouteSimulation'
 import { fetchWeather, type Weather } from '../weather/weather'
@@ -369,7 +370,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   )
 }
 
-type PaceMode = 'none' | 'ghost' | 'friends' | 'plan'
+type PaceMode = 'none' | 'ghost' | 'friends' | 'effort' | 'plan'
 
 /**
  * Free rides: race a ghost of a past ride on this route or of a friend's fastest lap, or follow a
@@ -383,6 +384,10 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean, confi
   const [mode, setMode] = useState<PaceMode>('ghost')
   const [ghostId, setGhostId] = useState<string | null>(null)
   const [targetText, setTargetText] = useState('')
+  const [budgetText, setBudgetText] = useState('')
+  const [capText, setCapText] = useState('')
+  const [windMode, setWindMode] = useState<'calm' | 'snapshot'>(() => settings.liveWorld ? 'snapshot' : 'calm')
+  const [acceptedCap, setAcceptedCap] = useState<ReturnType<typeof usePacingPlan>['plan']>(null)
   const u = settings.units
 
   useEffect(() => {
@@ -405,23 +410,31 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean, confi
   const defaultTarget = Number.isFinite(etaS) ? fmtDuration(Math.max(60, Math.round(etaS / 60) * 60)) : ''
   const targetS = parseDuration(targetText || defaultTarget)
   const at = route.points[0]
-  const weatherKey = enabled && mode === 'plan' && settings.liveWorld ? `${at.lat},${at.lon}` : null
-  const [forecast, setForecast] = useState<{ key: string; weather: Weather | null } | null>(null)
+  const planning = enabled && (mode === 'plan' || mode === 'effort')
+  const weatherKey = planning && windMode === 'snapshot' ? `${at.lat},${at.lon}` : null
+  const [forecast, setForecast] = useState<{ key: string; weather: Weather | null; capturedAt: number } | null>(null)
   useEffect(() => {
     if (weatherKey === null) return
     const controller = new AbortController()
     void fetchWeather(at.lat, at.lon, controller.signal).then(
-      (weather) => { if (!controller.signal.aborted) setForecast({ key: weatherKey, weather }) },
-      () => { if (!controller.signal.aborted) setForecast({ key: weatherKey, weather: null }) },
+      (weather) => { if (!controller.signal.aborted) setForecast({ key: weatherKey, weather, capturedAt: Date.now() }) },
+      () => { if (!controller.signal.aborted) setForecast({ key: weatherKey, weather: null, capturedAt: Date.now() }) },
     )
     return () => controller.abort()
   }, [weatherKey, at.lat, at.lon])
   const weatherReady = weatherKey === null || forecast?.key === weatherKey
-  const weather = weatherKey !== null && forecast?.key === weatherKey ? forecast.weather : null
-  const plan = useMemo(
-    () => enabled && mode === 'plan' && targetS && weatherReady ? buildPacingPlan(route.points, targetS, config, weather) : null,
-    [enabled, mode, targetS, route.points, config, weatherReady, weather],
-  )
+  const weather = weatherKey !== null && forecast?.key === weatherKey && !forecast.weather?.windUnavailable ? forecast.weather : null
+  const defaultBudget = Math.max(5, typicalPowerW(settings.riderMassKg))
+  const defaultCap = Math.min(MAX_POWER_W, Math.max(defaultBudget, Math.floor(Math.max(300, settings.ftpW * 1.4) / 5) * 5))
+  const budgetW = Number(budgetText || defaultBudget)
+  const capW = Number(capText || defaultCap)
+  const value = mode === 'effort' ? budgetW : targetS
+  const valid = Number.isFinite(capW) && capW >= 5 && capW <= MAX_POWER_W && capW % 5 === 0 &&
+    (mode === 'effort' ? budgetW >= 5 && budgetW <= capW : targetS !== null && targetS <= MAX_SIMULATION_S)
+  const request = useMemo(() => planning && weatherReady && valid && value !== null ? {
+    mode: mode === 'effort' ? 'power' as const : 'time' as const, value, points: route.points, config, wind: weather, capW,
+  } : null, [planning, mode, value, route.points, config, weatherReady, weather, valid, capW])
+  const { plan, calculating } = usePacingPlan(request)
 
   if (!enabled) return { pacer: null, picker: null, ready: true }
 
@@ -434,13 +447,22 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean, confi
   let pacer: Pacer | null = null
   if (mode === 'ghost' && ghost) pacer = { kind: 'ghost', label: date(ghost.ride.startedAt), trace: ghost.ride.ghost! }
   if (mode === 'friends') pacer = friends.pacer
-  if (mode === 'plan' && plan?.feasible) pacer = { kind: 'plan', plan, points: route.points, weather }
+  if (planning && plan && (plan.feasible || acceptedCap === plan)) pacer = {
+    kind: 'plan', plan, points: route.points, weather, config,
+    pacing: {
+      version: 1, mode: mode === 'effort' ? 'power' : 'time',
+      targetS: mode === 'plan' ? plan.targetS : undefined, expectedS: plan.totalS, averageW: plan.averageW, capW, config,
+      conditions: weather ? 'snapshot' : weatherKey ? 'unavailable' : 'calm',
+      wind: weather ? { windSpeedMs: weather.windSpeedMs, windFromDeg: weather.windFromDeg } : null,
+      capturedAt: weather ? forecast?.capturedAt : undefined,
+    },
+  }
 
   const picker = (
     <div className="pace-picker">
       <div className="preview-kicker">Pace partner</div>
       <div className="segmented" role="radiogroup" aria-label="Pace partner">
-        {([['none', 'None'], ['ghost', 'Past ride'], ['friends', 'Friends'], ['plan', 'Target time']] as const).map(([m, label]) => (
+        {([['none', 'None'], ['ghost', 'Past ride'], ['friends', 'Friends'], ['effort', 'Power budget'], ['plan', 'Target time']] as const).map(([m, label]) => (
           <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'active' : ''} onClick={() => setMode(m)}>{label}</button>
         ))}
       </div>
@@ -455,31 +477,58 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean, confi
         <p className="preview-note">No ghosts yet. Finish a ride on {route.name} and it appears here to race.</p>
       ))}
       {mode === 'friends' && friends.element}
-      {mode === 'plan' && (
+      {planning && (
         <>
-          <label className="pace-target">
-            <span>One lap in</span>
-            <input className="text-input" value={targetText} placeholder={defaultTarget} onChange={(e) => setTargetText(e.target.value)}
-              aria-label="Target time (minutes, m:ss or h:mm:ss)" />
-          </label>
-          {!targetS || targetS > MAX_SIMULATION_S ? (
-            <p className="error-text">Enter a time up to 24 hours, like 42, 42:30 or 1:05:00.</p>
-          ) : !weatherReady ? (
-            <p className="preview-note" role="status">Checking wind for this route…</p>
-          ) : !plan || !plan.feasible ? (
-            <p className="error-text">This target exceeds the pacing plan’s power limit. Try a longer time.</p>
+          {mode === 'plan' ? (
+            <label className="pace-target">
+              <span>One lap in</span>
+              <input className="text-input" value={targetText} placeholder={defaultTarget} onChange={(e) => setTargetText(e.target.value)}
+                aria-label="Target time (minutes, m:ss or h:mm:ss)" />
+            </label>
           ) : (
-            <p className="preview-note">
-              Estimated finish <b>{fmtDuration(Math.round(plan.totalS))}</b> at <b>{plan.averageW} W</b> average
-              {' '}({Math.round((plan.averageW / settings.ftpW) * 100)} % of FTP).
-              {' '}{weather ? 'Uses current wind, fixed for this ride.' : weatherKey ? 'Wind unavailable. This ride uses calm conditions.' : 'Uses calm conditions.'}
-            </p>
+            <label className="pace-target">
+              <span>Base power (W)</span>
+              <input className="text-input" type="number" min={5} max={capW} value={budgetText} placeholder={String(defaultBudget)}
+                onChange={(e) => setBudgetText(e.target.value)} />
+            </label>
+          )}
+          <label className="pace-target">
+            <span>Maximum target (W)</span>
+            <input className="text-input" type="number" min={5} max={MAX_POWER_W} step={5} value={capText} placeholder={String(defaultCap)}
+              onChange={(e) => setCapText(e.target.value)} />
+          </label>
+          <label className="pace-target">
+            <span>Wind for this plan</span>
+            <select className="text-input" value={windMode} onChange={(e) => setWindMode(e.target.value === 'calm' ? 'calm' : 'snapshot')}>
+              <option value="calm">Calm</option>
+              <option value="snapshot">Current wind at route start</option>
+            </select>
+          </label>
+          {!valid ? (
+            <p className="error-text">{mode === 'plan' ? 'Use a time up to 24 hours and a power cap from 5 to 1500 W in 5 W steps.'
+              : 'Use a base power no higher than your cap, with a cap from 5 to 1500 W in 5 W steps.'}</p>
+          ) : !weatherReady || calculating ? (
+            <p className="preview-note" role="status">{weatherReady ? 'Calculating pace…' : 'Checking wind for this route…'}</p>
+          ) : !plan ? (
+            <p className="error-text">No finish time at this power within 24 hours. Adjust the power or choose a shorter route.</p>
+          ) : (
+            <>
+              <p className="preview-note">
+                Estimated finish <b>{fmtDuration(Math.round(plan.totalS))}</b> at <b>{plan.averageW} W</b> average
+                {' '}({Math.round((plan.averageW / settings.ftpW) * 100)} % of FTP).
+                {' '}{weather ? 'Uses current wind, fixed for this ride.' : weatherKey ? 'Wind unavailable. This ride uses calm conditions.' : 'Uses calm conditions.'}
+              </p>
+              {!plan.feasible && acceptedCap !== plan && (
+                <button className="secondary-button" onClick={() => setAcceptedCap(plan)}>Use the estimated finish</button>
+              )}
+              {!plan.feasible && <p className="muted">The requested finish is outside the achievable range at this cap.</p>}
+            </>
           )}
         </>
       )}
     </div>
   )
-  return { pacer, picker, ready: mode !== 'plan' || pacer !== null }
+  return { pacer, picker, ready: !planning || pacer !== null }
 }
 
 /** How the training fits on the route: past the top, the route starts again at the bottom. */

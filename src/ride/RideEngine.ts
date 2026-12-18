@@ -64,6 +64,8 @@ export class RideEngine {
     this.laps = currentDistanceM === 0 && lapM > 0 ? new LapRecorder(lapM) : null
     this.raceLastLap = !!this.laps && !PacerStore.getState().pacer && !WorkoutStore.getState().workout
     RideStore.getState().setStatus('waiting')
+    const pacer = PacerStore.getState().pacer
+    metricsBuffer.pacing = pacer?.kind === 'plan' ? { ...pacer.pacing } : null
     this.lastTickMs = 0
     this.raf = requestAnimationFrame(this.loop)
     this.fallback = setInterval(() => {
@@ -151,12 +153,14 @@ export class RideEngine {
     const gradient = route.currentGradient()
 
     // Live weather: the wind along the road (a crosswind adds nothing).
-    const weather = WeatherStore.getState().weather
+    const pacer = PacerStore.getState().pacer
+    const weather = pacer?.kind === 'plan' ? pacer.weather : WeatherStore.getState().weather
+    const config = pacer?.kind === 'plan' ? pacer.config : physicsConfig()
     const headwind = weather ? headwindMs(weather.windSpeedMs, weather.windFromDeg, bearingDeg(route.points, route.currentIndex)) : 0
     this.debug.headwindMs = headwind
 
     // Momentum: when the rider stops pedalling the bike rolls on and slows down gradually.
-    let speedMs = stepSpeed(this.debug.speedMs, power, gradient, physicsConfig(), dtS, headwind)
+    let speedMs = stepSpeed(this.debug.speedMs, power, gradient, config, dtS, headwind)
     const motion = nextMotion(this.motion, { power, cadence, speedMs, dtMs })
     if (motion.state !== this.motion.state) RideStore.getState().setStatus(motion.state)
     this.motion = motion
@@ -169,7 +173,7 @@ export class RideEngine {
       this.trainerCommandAccumMs = 0
       // The wind's drag is sent as extra (or less) gradient, so it is felt in the legs.
       const road = RouteStore.getState().lookAheadGradient(LOOK_AHEAD_S, speedMs)
-      const target = Math.max(-30, Math.min(30, road + windGradePercent(speedMs, headwind, physicsConfig())))
+      const target = Math.max(-30, Math.min(30, road + windGradePercent(speedMs, headwind, config)))
       const cmd = this.pid.update(target, this.debug.commandedGrade, 1.0)
       this.debug.targetGrade = target
       this.debug.commandedGrade = cmd
@@ -194,6 +198,7 @@ export class RideEngine {
       // Over the finish line: it was crossed routeM ago, during this tick.
       const ride = RideStore.getState()
       ride.crossFinish(Math.max(ride.finishesS[ride.finishesS.length - 1] ?? 0, ride.elapsedS - routeM / speedMs))
+      if (metricsBuffer.pacing && metricsBuffer.pacing.actualS === undefined) metricsBuffer.pacing.actualS = RideStore.getState().finishesS[0]
       this.world.celebrateFinish()
     }
     SegmentTimer.getState().update(routeM, RideStore.getState().elapsedS, route.points[route.points.length - 1].distanceFromStartM)

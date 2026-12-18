@@ -1,4 +1,5 @@
 import type { GhostTrace } from './ghost'
+import type { PacingResult } from './pacingResult'
 
 export interface RideSample {
   timestampS: number // unix seconds
@@ -20,6 +21,7 @@ const MAX_SAMPLES = 86400 // 24 h at 1 Hz
 export class MetricsBuffer {
   readonly samples: RideSample[] = []
   bestLap: GhostTrace | null = null
+  pacing: PacingResult | null = null
 
   push(sample: RideSample): void {
     if (this.samples.length < MAX_SAMPLES) this.samples.push(sample)
@@ -28,6 +30,7 @@ export class MetricsBuffer {
   clear(): void {
     this.samples.length = 0
     this.bestLap = null
+    this.pacing = null
   }
 
   get length(): number {
