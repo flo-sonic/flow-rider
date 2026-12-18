@@ -1,3 +1,7 @@
+import alpeStill from '../assets/checkpoints/alpe.jpg'
+import flandersStill from '../assets/checkpoints/flanders.jpg'
+import richmondStill from '../assets/checkpoints/richmond.jpg'
+import stelvioStill from '../assets/checkpoints/stelvio.jpg'
 import { routeEnvironment, routePreviews } from '../world/environment/Environment'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
@@ -38,6 +42,19 @@ import RouteSegments from './RouteSegments'
 import WorkoutChart from './WorkoutChart'
 import { toast } from './toast'
 
+const checkpointStill: Partial<Record<string, { src: string; caption: string }>> = {
+  'alpe-dhuez': { src: alpeStill, caption: 'Alpe d’Huez · 7.0 km' },
+  flanders: { src: flandersStill, caption: 'Flanders · 7.0 km' },
+  'richmond-park': { src: richmondStill, caption: 'Richmond Park · 4.5 km' },
+  stelvio: { src: stelvioStill, caption: 'Stelvio · 8.0 km' },
+}
+const durationOptions = [
+  { label: 'All durations', min: 0, max: Infinity },
+  { label: 'Under 30 min', min: 0, max: 30 },
+  { label: '30–59 min', min: 30, max: 60 },
+  { label: '60 min or more', min: 60, max: Infinity },
+]
+
 interface RouteChoice { id: string; name: string; subtitle: string; hairpins?: number; surfaces?: SurfaceRun[]; points: RoutePoint[]; distanceM: number; elevationGainM: number }
 
 export default function HomeScreen() {
@@ -48,11 +65,12 @@ export default function HomeScreen() {
   // Which section's "Import a route…" opened the dialog; the imported route gets selected there.
   const [customFor, setCustomFor] = useState<'free' | 'training' | null>(null)
   // Training: pick a workout first, then a route. `?training=<id>` (e.g. from Settings) preselects one.
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const preselected = params.get('training')
   const showTraining = preselected !== null || params.get('mode') === 'training'
   const [workoutId, setWorkoutId] = useState(() => preselected ?? WorkoutStore.getState().workout?.id ?? WORKOUTS[0].id)
   const [trainingRouteId, setTrainingRouteId] = useState(selectedId)
+  const [duration, setDuration] = useState(0)
   const [pickingRoute, setPickingRoute] = useState(false)
   const screen = useRef<HTMLDivElement>(null)
 
@@ -63,6 +81,7 @@ export default function HomeScreen() {
   useEffect(() => {
     if (preselected) {
       setWorkoutId(preselected)
+      setDuration(0)
       setPickingRoute(false)
     }
   }, [preselected])
@@ -71,9 +90,15 @@ export default function HomeScreen() {
   if (!firstRunDone) return <Navigate to="/welcome" replace />
 
   const routes: RouteChoice[] = [...PRESETS, ...imported]
-  const selected = routes.find((r) => r.id === selectedId) ?? routes[0]
+  const requestedRoute = params.get('route')
+  const selected = routes.find((r) => r.id === (requestedRoute ?? selectedId)) ?? routes[0]
   const trainingRoute = routes.find((r) => r.id === trainingRouteId) ?? routes[0]
-  const workout = WORKOUTS.find((w) => w.id === workoutId) ?? WORKOUTS[0]
+  const { min, max } = durationOptions[duration]
+  const workouts = WORKOUTS.filter((w) => {
+    const minutes = totalDurationS(w) / 60
+    return w.test ? min < 30 && max >= 30 : minutes >= min && minutes < max
+  })
+  const workout = workouts.find((w) => w.id === workoutId) ?? workouts[0]
 
   return (
     <div className="screen home" ref={screen}>
@@ -95,13 +120,14 @@ export default function HomeScreen() {
           </div>
           <RoutePreview route={selected} workout={null} />
           <div className="home-catalogue">
-            <RouteGrid routes={routes} selectedId={selected.id} onSelect={setSelectedId} units={units} />
+            <RecentRoute routes={routes} />
+            <RouteGrid routes={routes} selectedId={selected.id} onSelect={(id) => { setSelectedId(id); if (requestedRoute) setParams({}) }} units={units} />
             <p className="attribution">
               Road geometry © OpenStreetMap contributors (ODbL). Elevation: SRTM / EU-DEM terrain data. Preset routes work offline.
             </p>
           </div>
         </section> : <section className="home-section" aria-labelledby="training-title">
-          {pickingRoute ? (
+          {pickingRoute && workout ? (
             <>
               <div className="route-heading">
                 <div>
@@ -118,12 +144,17 @@ export default function HomeScreen() {
               <div className="route-heading">
                 <div>
                   <h1 id="training-title">Training</h1>
-                  <p className="muted">Structured intervals. Pick a training, then a route.</p>
+                  <label className="home-duration">
+                    <span>Workout duration</span>
+                    <select value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
+                      {durationOptions.map((option, i) => <option key={option.label} value={i}>{option.label}</option>)}
+                    </select>
+                  </label>
                 </div>
               </div>
-              <WorkoutPreview workout={workout} onNext={() => setPickingRoute(true)} />
+              {workout ? <WorkoutPreview workout={workout} onNext={() => setPickingRoute(true)} /> : <p>No workouts in this range.</p>}
               <div className="workout-grid">
-                {WORKOUTS.map((w) => (
+                {workouts.map((w) => (
                   <WorkoutCard key={w.id} workout={w} selected={w.id === workout.id} onSelect={() => setWorkoutId(w.id)} />
                 ))}
               </div>
@@ -136,7 +167,7 @@ export default function HomeScreen() {
           onClose={() => setCustomFor(null)}
           onLoaded={(r) => {
             if (customFor === 'training') setTrainingRouteId(r.id)
-            else setSelectedId(r.id)
+            else { setSelectedId(r.id); if (requestedRoute) setParams({}) }
             setCustomFor(null)
           }}
         />
@@ -190,6 +221,30 @@ function RecoverRide() {
         <button className="ghost-button" onClick={discard}>{confirmDiscard ? 'Discard for good' : 'Discard'}</button>
         <button className="primary-button" onClick={recover}>Recover ride</button>
       </div>
+    </section>
+  )
+}
+
+function RecentRoute({ routes }: { routes: RouteChoice[] }) {
+  const rides = HistoryStore((s) => s.rides)
+  const units = SettingsStore((s) => s.units)
+  const last = rides.find((ride) => ride.ghost && routes.some((route) =>
+    route.name === ride.routeName && sameRoute(ride.ghost!, route.distanceM) && ghostLapTimeS(ride.ghost!) !== null))
+  if (!last?.ghost) return null
+  const route = routes.find((route) => route.name === last.routeName && sameRoute(last.ghost!, route.distanceM))!
+  const time = ghostLapTimeS(last.ghost)!
+  const previous = rides.find((ride) => ride.id !== last.id && ride.routeName === last.routeName && ride.ghost &&
+    sameRoute(ride.ghost, route.distanceM) && ghostLapTimeS(ride.ghost) !== null)
+  const delta = previous?.ghost ? Math.round(time - ghostLapTimeS(previous.ghost)!) : null
+  return (
+    <section className="summary-card home-recent">
+      <div>
+        <h3>Last completed route</h3>
+        <p>{last.routeName} · {fmtDistance(route.distanceM, units).toFixed(1)} {distanceUnit(units)} · {fmtDuration(time)}
+          {delta !== null && (delta === 0 ? ' · Same time as previous' : ` · ${fmtDuration(Math.abs(delta))} ${delta < 0 ? 'faster' : 'slower'} than previous`)}
+        </p>
+      </div>
+      <Link className="secondary-button" to={`/?route=${encodeURIComponent(route.id)}`}>Select route</Link>
     </section>
   )
 }
@@ -301,6 +356,12 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
         onClick={() => void start(!powerSource)}>
         {powerSource ? 'Start ride' : 'Start demo ride'}
       </button>
+      {checkpointStill[route.id] && (
+        <figure className="route-checkpoint-still">
+          <img src={checkpointStill[route.id]?.src} alt="" width={360} height={120} />
+          <figcaption>{checkpointStill[route.id]?.caption}</figcaption>
+        </figure>
+      )}
       <ElevationProfile points={route.points} segments={segments} width={360} height={130} className="preview-profile" />
       <dl className="preview-stats">
         <div><dt>Distance</dt><dd>{fmtDistance(route.distanceM, u).toFixed(1)} <small>{distanceUnit(u)}</small></dd></div>
