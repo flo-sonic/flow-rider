@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { Weather } from '../weather/weather'
 import type { RoutePoint } from '../route/RouteBuilder'
 import { ghostDistanceAt, ghostTimeAt, type GhostTrace } from './ghost'
 import { planDistanceAt, planTimeAt, type PacingPlan } from './pacing'
@@ -6,7 +7,7 @@ import { planDistanceAt, planTimeAt, type PacingPlan } from './pacing'
 /** What a free ride races: a past ride on the same route, or a pacing plan for a target time. */
 export type Pacer =
   | { kind: 'ghost'; label: string; trace: GhostTrace; startS?: number; startM?: number } // start: a lap of this ride
-  | { kind: 'plan'; plan: PacingPlan; points: RoutePoint[] }
+  | { kind: 'plan'; plan: PacingPlan; points: RoutePoint[]; weather: Weather | null }
 
 export const PacerStore = create<{ pacer: Pacer | null }>(() => ({ pacer: null }))
 

@@ -8,15 +8,17 @@ A short setup: weight and units, pair your trainer, optionally Strava. Every ste
 
 ## Home: routes and devices
 
-**Free ride** is on top, **Training** below. Pick a route (six climbs, the Flemish Ardennes'
-cobbled bergs, a flat road, a rolling road and the Richmond Park lap), or your own via
-**Import a route…**: a GPX file or an OSM relation ID. Imported routes are kept and can be
-renamed or removed from their panel.
+Choose **Free ride** or **Training** at the top of Home. Pick a route from the library or use
+**Import a route…** to bring in a GPX file or an OSM relation. When a GPX contains several tracks
+or segments, choose one continuous section to ride. Imported routes can be renamed or removed
+from their panel.
 
-The panel on the right shows the profile, an estimated time at 2.5 W/kg and whether your trainer
-is ready. Paired devices are remembered and reconnect on their own; the chips in the header show
-their status and open the **Devices** panel. With no trainer connected, **Start demo ride** uses
-simulated power (scripted intervals, or interactive: ↑/↓ = ±10 W, Shift = ±50 W).
+**Start ride** is beside the selected route. The panel includes the elevation profile, a calm-air
+time estimate and device status. Paired devices are remembered and reconnect on their own. Each
+reading expires independently after five seconds. The trainer supplies fresh watts if your
+external power meter drops out. Switchback shows a power warning if it has no recent watts from
+either device. With no trainer or power meter connected, **Start demo ride** uses simulated power
+from scripted intervals or the arrow keys (↑/↓ = ±10 W, Shift = ±50 W).
 
 At the top you ride under a finish gantry (ARRIVÉE, ARRIVO or FINISH, after the local
 language): confetti, a card with your time, and a call from the race radio. You carry on from the
@@ -56,13 +58,15 @@ or pick another before you start.
 You race one partner at a time.
 
 - **Past ride**: a see-through **ghost** of one of your past rides on the same route (each ride
-  keeps its distance every 5 s of moving time).
+  keeps a distance trace and the finish time of its fastest completed lap).
 - **Friends**: the route's leaderboard on your friends server, fastest lap per rider. The fastest
   rider is selected; click another row to race that rider's ghost instead. Needs joining a
   friends server first (below).
-- **Target time** for one lap. The plan solves the speed model for a power that rises on the
-  steep parts and eases on flats and descents (±3 % per 1 % of gradient, 60–120 % of the base),
-  shows the target power at each point on the HUD, and a ghost rides the plan.
+- **Target time** uses the ride's momentum model and displayed watt targets. The plan asks
+  for more power on steeper sections and shows the estimated finish at that power. With live
+  time and weather enabled, the forecast wind at the route start is fixed for the plan and the
+  whole ride. The preview says when it uses calm conditions. The HUD shows the power to hold
+  and the ghost's gap.
 
 The HUD shows the partner's name and how far ahead or behind you are.
 
@@ -93,8 +97,8 @@ When 95 % of your best 20 minutes beats your FTP, the summary offers to raise it
 it). History charts **fitness** (your load over about six weeks), **fatigue** (the last week)
 and **form** (fitness minus fatigue) from the TSS of your rides in Switchback. Upload to Strava (title and description
 editable) or save the FIT file; nothing uploads to Strava on its own. Real rides are saved to
-**History**. **Create video** renders a 15 s portrait (1080×1920) flyover of the ride with your
-numbers as an MP4, on demand, in about half a minute. Strava's API only takes activity files, so
+**History**, where you can also set and track a weekly goal. **Create video** renders a 15 s
+portrait (1080×1920) flyover of the ride with your numbers as an MP4, on demand, in about half a minute. Strava's API only takes activity files, so
 add the video to the activity yourself in the Strava app.
 
 ## Friends leaderboard

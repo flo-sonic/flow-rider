@@ -10,13 +10,14 @@ import { RouteStore } from '../route/RouteStore'
 import { SegmentTimer } from '../ride/segmentTimer'
 import { DEVICE_LABEL } from './DeviceDrawer'
 import { toast } from './toast'
-import { DeviceStore, type DeviceType } from '../sensors/DeviceStore'
+import { DeviceStore, resolveReading, type DeviceType } from '../sensors/DeviceStore'
 import { MockSensorSource } from '../sensors/MockSensorSource'
 import { getActiveSource } from '../sensors/activeSource'
 import { SettingsStore, fmtDuration } from '../settings/SettingsStore'
 import {
   INTENSITY_STEP, WorkoutStore, endRampTest, nudgeIntensity, resetTrainingSession, skipStep,
 } from '../workout/WorkoutStore'
+import type { Weather } from '../weather/weather'
 import { WeatherStore } from '../weather/WeatherStore'
 import { computeLighting } from '../world/lighting'
 import { loadBuildings } from '../world/buildings'
@@ -142,7 +143,10 @@ function Ride({ landscape }: { landscape?: Landscape }) {
       setLoading((l) => l && { ...l, done: 1, leaving: true })
       fade = setTimeout(() => setLoading(null), LOADING_FADE_MS)
     })
-    const stopLiveWorld = SettingsStore.getState().liveWorld ? startLiveWorld(world, route.points[0]) : () => {}
+    const pacer = PacerStore.getState().pacer
+    const stopLiveWorld = SettingsStore.getState().liveWorld
+      ? startLiveWorld(world, route.points[0], pacer?.kind === 'plan' ? pacer.weather : undefined)
+      : () => {}
     void bridge?.keepAwake(true)
     // A crash or a closed window mid-ride must not lose the ride: Home can recover it from this.
     const snapshots = setInterval(() => void saveRideSnapshot(), SNAPSHOT_INTERVAL_MS)
@@ -371,7 +375,9 @@ const LIGHTING_UPDATE_MS = 30_000
  * Sky and light follow the sun at the route's location right now, and the weather there
  * (fetched once per ride; until it arrives, or without a connection, the sky is clear).
  */
-function startLiveWorld(world: WorldScene, at: { lat: number; lon: number }): () => void {
+function startLiveWorld(world: WorldScene, at: { lat: number; lon: number }, snapshot?: Weather | null): () => void {
+  if (snapshot === undefined) void WeatherStore.getState().load(at.lat, at.lon)
+  else WeatherStore.getState().useSnapshot(snapshot)
   const apply = () => {
     const sun = sunPosition(new Date(), at.lat, at.lon)
     const { weather } = WeatherStore.getState()
@@ -380,7 +386,6 @@ function startLiveWorld(world: WorldScene, at: { lat: number; lon: number }): ()
     world.setWind(weather)
   }
   apply()
-  void WeatherStore.getState().load(at.lat, at.lon)
   const unsubscribe = WeatherStore.subscribe((s, prev) => { if (s.weather !== prev.weather) apply() })
   const timer = setInterval(apply, LIGHTING_UPDATE_MS)
   return () => {
@@ -441,13 +446,15 @@ function FinishCard({ lap, timeS }: { lap: number; timeS: number }) {
 /** A pill for every device that was connected when the ride started and isn't now. */
 function DeviceWarnings() {
   const devices = DeviceStore((s) => s.devices)
+  const powerMissing = RideStore((s) => s.powerMissing)
   const [atStart] = useState(() =>
     (Object.keys(DeviceStore.getState().devices) as DeviceType[]).filter((t) => DeviceStore.getState().devices[t].status === 'connected'),
   )
   const lost = atStart.filter((t) => devices[t].status !== 'connected')
-  if (!lost.length) return null
+  if (!lost.length && !powerMissing) return null
   return (
-    <div className="ride-warnings">
+    <div className="ride-warnings" role="status">
+      {powerMissing && <span className="ride-warning">Waiting for power data</span>}
       {lost.map((t) => (
         <span key={t} className="ride-warning">
           {DEVICE_LABEL[t]} {devices[t].status === 'disconnected' ? 'disconnected' : 'reconnecting…'}
@@ -467,11 +474,14 @@ function DebugOverlay({ engine, world }: { engine: React.RefObject<RideEngine | 
   const route = RouteStore.getState()
   const dbg = engine.current?.debug
   const src = getActiveSource()
+  const power = resolveReading('power')
+  const cadence = resolveReading('cadence')
+  const heartRate = resolveReading('heartRate')
   const rows: [string, string][] = [
     ['fps', (world.current?.fps ?? 0).toFixed(0)],
     ['source', `${dev.sourceMode}${src instanceof MockSensorSource ? ` (${src.behaviour})` : ''}`],
-    ['raw power / cad / hr', `${dev.power} W / ${dev.cadence} rpm / ${dev.heartRate} bpm`],
-    ['data age', dev.lastDataAtMs ? `${((Date.now() - dev.lastDataAtMs) / 1000).toFixed(1)} s${dbg?.stale ? ' (STALE → 0 W)' : ''}` : 'none'],
+    ['power / cad / hr', `${power?.value ?? '—'} W / ${cadence?.value ?? '—'} rpm / ${heartRate?.value ?? '—'} bpm`],
+    ['power data age', power ? `${((Date.now() - power.atMs) / 1000).toFixed(1)} s` : 'no signal'],
     ['speed', `${(dbg?.speedMs ?? 0).toFixed(2)} m/s`],
     ['route grade (current)', `${route.currentGradient().toFixed(2)} %`],
     ['look-ahead target', `${(dbg?.targetGrade ?? 0).toFixed(2)} %`],

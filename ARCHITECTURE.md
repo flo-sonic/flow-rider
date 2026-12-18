@@ -62,7 +62,9 @@ Overpass requires. WorldCover's bucket sends no CORS headers, so the main proces
 `RideEngine` (`src/ride/RideEngine.ts`) runs on `requestAnimationFrame`, about 60 times a second.
 Each tick:
 
-1. Reads power, cadence and heart rate from `DeviceStore`. Readings older than 5 s count as 0 W.
+1. Reads power, cadence and heart rate from `DeviceStore`. Each expires independently after
+   5 s. A fresh dedicated sensor takes priority, with trainer readings as fallback. Missing power
+   contributes zero propulsion and is marked as unavailable in the FIT record.
 2. Steps the speed with momentum (`stepSpeed`: `m·dv/dt = P/v − gravity − rolling − air`),
    including the live headwind along the road.
 3. Decides whether the rider is moving (`autoPause.ts`). The clock starts with the first

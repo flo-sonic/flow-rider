@@ -50,8 +50,9 @@ Rotating the Turso token: create a new one, update it in Vercel, redeploy, then
 - **Auth**: joining needs the invite code and returns a random 256-bit bearer token. The server
   stores only its SHA-256; the app keeps it in the main process, encrypted with the Keychain
   (`safeStorage`), like the Strava tokens. Leaving deletes the rider and all their ghosts.
-- **Sync**: after each real ride with a full lap, the app offers the ride's ghost trace (distance
-  every 5 s of moving time; no power, heart rate or GPS). Opening a route's leaderboard also offers
+- **Sync**: after each real ride with a full lap, the app offers the fastest completed lap's ghost
+  trace. The distance samples are at most 5 s apart and include the point at the finish.
+  The trace carries distance and timing. Opening a route's leaderboard also offers
   your fastest local lap, so rides from before joining count. The server computes the lap time
   itself, rejects implausible traces (backwards, over 30 m/s), and keeps only each rider's fastest
   lap (decided in SQL, so concurrent uploads can't undo it).

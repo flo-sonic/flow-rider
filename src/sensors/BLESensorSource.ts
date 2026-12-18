@@ -8,7 +8,7 @@ import { parseCyclingPower } from '../ble/parsers/power'
 import { logEvent } from '../support/diagnostics'
 import { toast } from '../ui/toast'
 import { CalibrationStore, calibrating } from './CalibrationStore'
-import { DeviceStore, type DeviceType } from './DeviceStore'
+import { DeviceStore, type DeviceType, type ReadingSource } from './DeviceStore'
 import { RememberedDevices, isSameDevice } from './RememberedDevices'
 import type { Reading, SensorSource } from './SensorSource'
 
@@ -36,12 +36,12 @@ const SPIN_DOWN_TIMEOUT_MS = 120_000
  */
 export class BLESensorSource implements SensorSource {
   readonly mode = 'ble' as const
-  private listeners: ((r: Partial<Reading>) => void)[] = []
+  private listeners: ((r: Partial<Reading>, origin: ReadingSource) => void)[] = []
   private devices = new Map<DeviceType, BluetoothDevice>()
   private watched = new WeakSet<BluetoothDevice>()
   private reconnecting = new Set<DeviceType>()
   private ftms: FTMSController | null = null
-  private cadenceCalc = new CadenceCalculator()
+  private subscriptions = new Map<DeviceType, object>()
   private run = 0 // bumped by start/stop so a stale auto-connect loop exits
 
   async start(): Promise<void> {
@@ -56,12 +56,14 @@ export class BLESensorSource implements SensorSource {
   stop(): void {
     this.run++
     BLE.cancelAutoScan()
-    for (const d of this.devices.values()) BLE.disconnect(d)
+    const devices = [...new Set(this.devices.values())]
     this.devices.clear()
+    this.subscriptions.clear()
+    for (const d of devices) BLE.disconnect(d)
     this.ftms = null
   }
 
-  onReading(cb: (r: Partial<Reading>) => void): void {
+  onReading(cb: (r: Partial<Reading>, origin: ReadingSource) => void): void {
     this.listeners.push(cb)
   }
 
@@ -124,6 +126,7 @@ export class BLESensorSource implements SensorSource {
     RememberedDevices.getState().forget(type)
     const device = this.devices.get(type)
     this.devices.delete(type)
+    this.subscriptions.delete(type)
     if (device && ![...this.devices.values()].includes(device)) BLE.disconnect(device)
     if (type === 'trainer') this.ftms = null
     DeviceStore.getState().setDevice(type, 'disconnected')
@@ -132,8 +135,9 @@ export class BLESensorSource implements SensorSource {
   /** Connects `device` as `type` and subscribes; on failure the type is left without a device. */
   private async attach(type: DeviceType, device: BluetoothDevice) {
     const old = this.devices.get(type)
-    if (old && old !== device && ![...this.devices].some(([t, d]) => t !== type && d === old)) BLE.disconnect(old)
+    this.subscriptions.delete(type)
     this.devices.set(type, device)
+    if (old && old !== device && ![...this.devices.values()].includes(old)) BLE.disconnect(old)
     if (!this.watched.has(device)) {
       this.watched.add(device)
       device.addEventListener('gattserverdisconnected', () => {
@@ -141,9 +145,15 @@ export class BLESensorSource implements SensorSource {
       })
     }
     try {
-      await this.setUp(type, await device.gatt!.connect())
+      const server = await device.gatt!.connect()
+      if (this.devices.get(type) !== device) return
+      await this.setUp(type, server)
+      if (this.devices.get(type) !== device) return
     } catch (e) {
-      if (this.devices.get(type) === device) this.devices.delete(type)
+      if (this.devices.get(type) === device) {
+        this.devices.delete(type)
+        this.subscriptions.delete(type)
+      }
       throw e
     }
     DeviceStore.getState().setDevice(type, 'connected', device.name ?? 'Unknown')
@@ -178,26 +188,32 @@ export class BLESensorSource implements SensorSource {
 
   private async setUp(type: DeviceType, server: BluetoothRemoteGATTServer) {
     const { service, measurement } = BLE.SERVICES[type]
-    const emit = (r: Partial<Reading>) => this.listeners.forEach((cb) => cb(r))
-    const has = (t: DeviceType) => this.devices.has(t)
+    const subscription = {}
+    this.subscriptions.set(type, subscription)
+    const current = () => this.subscriptions.get(type) === subscription
+    const emit = (r: Partial<Reading>) => {
+      if (current()) this.listeners.forEach((cb) => cb(r, type))
+    }
 
     if (type === 'power') {
       await BLE.subscribe(server, service, measurement, (dv) => emit(parseCyclingPower(dv)))
     } else if (type === 'cadence') {
+      const calc = new CadenceCalculator()
       await BLE.subscribe(server, service, measurement, (dv) => {
-        const cadence = this.cadenceCalc.update(dv, Date.now())
+        const cadence = calc.update(dv, Date.now())
         if (cadence !== null) emit({ cadence: Math.round(cadence) })
       })
     } else if (type === 'heartrate') {
       await BLE.subscribe(server, service, measurement, (dv) => emit(parseHeartRate(dv)))
     } else {
       await BLE.subscribe(server, service, measurement, (dv) => {
+        if (!current()) return
         const d = parseIndoorBikeData(dv)
         if (d.speedKmh !== undefined && calibrating()) CalibrationStore.setState({ speedKmh: d.speedKmh })
         const r: Partial<Reading> = {}
-        if (d.power !== undefined && !has('power')) r.power = d.power
-        if (d.cadence !== undefined && !has('cadence')) r.cadence = Math.round(d.cadence)
-        if (d.heartRate !== undefined && !has('heartrate')) r.heartRate = d.heartRate
+        if (d.power !== undefined) r.power = d.power
+        if (d.cadence !== undefined) r.cadence = Math.round(d.cadence)
+        if (d.heartRate !== undefined) r.heartRate = d.heartRate
         if (Object.keys(r).length) emit(r)
       })
       // Only look up the Control Point here. Taking control and starting the trainer's
@@ -265,6 +281,7 @@ export class BLESensorSource implements SensorSource {
   private async reconnect(type: DeviceType, device: BluetoothDevice) {
     if (this.devices.get(type) !== device || this.reconnecting.has(type)) return
     this.reconnecting.add(type)
+    this.subscriptions.delete(type)
     const store = DeviceStore.getState()
     store.setDevice(type, 'reconnecting')
     if (type === 'trainer') this.ftms = null
@@ -275,6 +292,7 @@ export class BLESensorSource implements SensorSource {
           const server = await device.gatt!.connect()
           if (this.devices.get(type) !== device) return
           await this.setUp(type, server)
+          if (this.devices.get(type) !== device) return
           store.setDevice(type, 'connected')
           toast(`${LABEL[type]} reconnected`)
           return

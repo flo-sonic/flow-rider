@@ -11,7 +11,7 @@ import { PacerStore, pacerTimeAt } from '../ride/PacerStore'
 import { planPowerAt } from '../ride/pacing'
 import { RideStore } from '../ride/RideStore'
 import { RouteStore } from '../route/RouteStore'
-import { DeviceStore } from '../sensors/DeviceStore'
+import { resolveReading } from '../sensors/DeviceStore'
 import { SettingsStore } from '../settings/SettingsStore'
 import { WeatherStore } from '../weather/WeatherStore'
 import { WorkoutStore, currentTargetW } from '../workout/WorkoutStore'
@@ -155,7 +155,7 @@ export function startRaceRadio(speedMs: () => number): () => void {
       wind: weather ? { speedMs: weather.windSpeedMs, fromDeg: weather.windFromDeg } : null,
       gapS: pacerT === null ? null : pacerT - ride.elapsedS,
       pacerKind: pacer?.kind ?? null,
-      powerW: DeviceStore.getState().power,
+      powerW: resolveReading('power')?.value ?? 0,
       targetW,
       units: SettingsStore.getState().units,
     })

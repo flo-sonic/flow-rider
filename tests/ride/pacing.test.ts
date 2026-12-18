@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PHYSICS, computeSpeed } from '../../src/physics/SpeedModel'
+import { DEFAULT_PHYSICS, stepSpeed } from '../../src/physics/SpeedModel'
+import { bearingDeg, headwindMs } from '../../src/physics/wind'
+import { estimateRideTimeS } from '../../src/route/estimate'
+import { PRESETS } from '../../src/route/presets'
 import { buildGhostTrace, ghostDistanceAt, ghostLapTimeS, ghostTimeAt, isGhostTrace, sameRoute } from '../../src/ride/ghost'
 import { toRecord, parseRides } from '../../src/ride/history'
 import type { RideSample } from '../../src/ride/MetricsBuffer'
@@ -15,6 +18,24 @@ const samples = (n: number, speedMs: number): RideSample[] =>
     timestampS: 1000 + i, power: 200, speedKmh: speedMs * 3.6, cadence: 90, heartRate: 0,
     distanceM: (i + 1) * speedMs, elevationM: 0, gradient: 0, lat: 0, lon: 0,
   }))
+
+// Replay with the rider’s speed step on a finer clock than the solver.
+function replay(points: ReturnType<typeof route>, watts: number[], wind: number, direction: number): number {
+  const dt = 0.05
+  const headwinds = points.map((_, i) => headwindMs(wind, direction, bearingDeg(points, i)))
+  const finish = points.at(-1)!.distanceFromStartM
+  let i = 0
+  let speed = 0
+  let distance = 0
+  for (let t = 0; t < 24 * 3600; t += dt) {
+    speed = stepSpeed(speed, watts[i], points[i].gradientPercent, DEFAULT_PHYSICS, dt, headwinds[i])
+    const next = distance + speed * dt
+    if (next >= finish) return t + (finish - distance) / speed
+    distance = next
+    while (distance >= points[i + 1].distanceFromStartM) i++
+  }
+  return Infinity
+}
 
 describe('ghost trace', () => {
   const trace = buildGhostTrace(samples(100, 8), 500)!
@@ -32,6 +53,12 @@ describe('ghost trace', () => {
     expect(ghostDistanceAt(trace, 100)).toBe(800) // the last entry exactly
     expect(ghostDistanceAt(trace, 101)).toBeNull() // its ride is over
     expect(ghostTimeAt(trace, 801)).toBeNull() // it never got that far
+  })
+
+  it('keeps the finish in a recovered trace even when the last 5-second step is incomplete', () => {
+    const trace = buildGhostTrace(samples(102, 10), 1020)!
+    expect(trace.distanceM.at(-1)).toBe(1020)
+    expect(ghostLapTimeS(trace)).toBeCloseTo(102, 9)
   })
 
   it('belongs to the same route within 1 % of its length', () => {
@@ -57,17 +84,26 @@ describe('pacing plan', () => {
   // 1 km flat, 1 km at 8 %, 1 km flat.
   const points = route(301, (m) => (m < 1000 ? 0 : m < 2000 ? (m - 1000) * 0.08 : 80))
 
-  it('arrives on the target time when the plan is ridden with the ride\'s speed model', () => {
-    const plan = buildPacingPlan(points, 600, DEFAULT_PHYSICS)!
+  it('uses the displayed power to arrive at the target, including momentum and wind', () => {
+    const wind = { windSpeedMs: 6, windFromDeg: 0 }
+    const plan = buildPacingPlan(points, 600, DEFAULT_PHYSICS, wind)!
     expect(plan.feasible).toBe(true)
-    let t = 0
-    let v = 0
-    for (let i = 0; i < points.length - 1; i++) {
-      v = computeSpeed(plan.powerW[i], points[i].gradientPercent, DEFAULT_PHYSICS, v)
-      t += (points[i + 1].distanceFromStartM - points[i].distanceFromStartM) / v
-    }
-    expect(t).toBeCloseTo(600, 0)
+    expect(plan.powerW.every((w) => w % 5 === 0)).toBe(true)
+    expect(Math.abs(plan.totalS - 600)).toBeLessThan(3)
+    expect(replay(points, plan.powerW, wind.windSpeedMs, wind.windFromDeg)).toBeCloseTo(plan.totalS, 0)
   })
+
+  it('replays all ten presets in calm and four wind directions within the time tolerance', () => {
+    for (const { id, points } of PRESETS) {
+      const target = 60 * Math.round(estimateRideTimeS(points, 190, DEFAULT_PHYSICS) / 60)
+      for (const [speed, direction] of [[0, 0], [6, 0], [6, 90], [6, 180], [6, 270]]) {
+        const plan = buildPacingPlan(points, target, DEFAULT_PHYSICS, { windSpeedMs: speed, windFromDeg: direction })!
+        const actual = replay(points, plan.powerW, speed, direction)
+        expect(Math.abs(actual - target), `${id}, wind ${speed} m/s from ${direction}°`).toBeLessThan(Math.max(10, target * 0.005))
+        expect(Math.abs(actual - plan.totalS), id).toBeLessThan(2)
+      }
+    }
+  }, 45_000)
 
   it('pushes on the climb and eases on the flats', () => {
     const plan = buildPacingPlan(points, 600, DEFAULT_PHYSICS)!

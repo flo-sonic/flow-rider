@@ -36,6 +36,15 @@ describe('ride recovery snapshot', () => {
     expect(back.samples).toHaveLength(60)
   })
 
+  it('restores a timed full lap independently of the trailing ride samples', () => {
+    metricsBuffer.bestLap = { routeLengthM: 1000, stepS: 4.9, distanceM: Array.from({ length: 22 }, (_, i) => 1000 * i / 21) }
+    const snap = parseSnapshot(JSON.stringify(currentSnapshot()))!
+    metricsBuffer.clear()
+    restoreRide(snap)
+    expect(metricsBuffer.bestLap).toEqual(snap.bestLap)
+    expect(metricsBuffer.bestLap?.distanceM.at(-1)).toBe(1000)
+  })
+
   it('takes no snapshot of a demo ride or before the first recorded second', () => {
     DeviceStore.getState().setSourceMode('mock')
     expect(currentSnapshot()).toBeNull()

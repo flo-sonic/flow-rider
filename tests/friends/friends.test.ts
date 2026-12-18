@@ -4,7 +4,7 @@ import * as api from '../../electron/friends.mjs'
 import { createClient } from '@libsql/client'
 import { createHandler, fitsRouteKey, lapTimeS } from '../../server/app.mjs'
 import { createNodeServer } from '../../server/node.mjs'
-import { ghostLapTimeS, routeKey, type GhostTrace } from '../../src/ride/ghost'
+import { compactLapTrace, ghostLapTimeS, LapRecorder, routeKey, type GhostTrace } from '../../src/ride/ghost'
 import { buildRoute } from '../../src/route/RouteBuilder'
 
 const INVITE = 'tour-de-sofa'
@@ -60,6 +60,18 @@ describe('friends server and client', () => {
     expect(g).toMatchObject({ name: 'Anna', lapS: 100 })
     expect(g.trace).toEqual(trace(10))
     expect(await api.leaderboard(fetch, base, ben.token, 'r1-ffffffff')).toEqual([])
+  })
+
+  it('shares and retrieves a finish that lands between the old five-second samples', async () => {
+    const { id, token } = await api.join(fetch, base, 'Finish line', INVITE)
+    const key = 'r10-00000002'
+    const recorder = new LapRecorder(1000)
+    recorder.update(102, 0, 997)
+    const lap = recorder.update(102.5, 1, 2)!
+    const completed = compactLapTrace(lap.trace)
+    const response = await api.submitGhost(fetch, base, token, key, { ...ride(10), trace: completed })
+    expect(response.lapS).toBeCloseTo(102.3, 8)
+    expect((await api.ghost(fetch, base, token, key, id)).trace).toEqual(completed)
   })
 
   it('refuses rides without a full lap and implausible traces', async () => {

@@ -8,6 +8,7 @@ import {
   SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, type Settings,
 } from '../settings/SettingsStore'
 import AppHeader from './AppHeader'
+import WeeklyGoalCard from './WeeklyGoal'
 import FitnessCard from './FitnessCard'
 import ApplyFtpButton from './ApplyFtpButton'
 import { AllTime, ProgressChart, WeekGap, WeekHeader } from './HistoryWeeks'
@@ -42,6 +43,7 @@ export default function HistoryScreen() {
       <AppHeader />
       <main className="history-main">
         <h1>Ride history</h1>
+        <WeeklyGoalCard />
         {!loaded ? (
           <p className="muted">Loading…</p>
         ) : !rides.length ? (

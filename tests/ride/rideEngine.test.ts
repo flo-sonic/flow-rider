@@ -1,0 +1,72 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RideEngine } from '../../src/ride/RideEngine'
+import { RideStore } from '../../src/ride/RideStore'
+import { metricsBuffer } from '../../src/ride/MetricsBuffer'
+import { ghostLapTimeS } from '../../src/ride/ghost'
+import { PacerStore } from '../../src/ride/PacerStore'
+import { buildRoute } from '../../src/route/RouteBuilder'
+import { RouteStore } from '../../src/route/RouteStore'
+import { DeviceStore } from '../../src/sensors/DeviceStore'
+import type { WorldScene } from '../../src/world/WorldScene'
+
+const world = { tick() {}, celebrateFinish() {}, setGhost() {} } as unknown as WorldScene
+
+describe('RideEngine sensor and finish recording', () => {
+  let engine: RideEngine
+  let frame: FrameRequestCallback
+  let clockMs: number
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 1000 })
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frame = cb; return 1 })
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    clockMs = 1
+    RideStore.getState().reset()
+    metricsBuffer.clear()
+    DeviceStore.getState().setSourceMode('ble')
+    PacerStore.setState({ pacer: null })
+    RouteStore.getState().load(buildRoute([{ lat: 45, lon: 6 }, { lat: 45.00185, lon: 6 }]), 'Test loop')
+    engine = new RideEngine(world, null)
+    engine.start()
+  })
+
+  afterEach(() => {
+    engine.stop()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  function step(power?: number) {
+    if (power !== undefined) DeviceStore.getState().setReading({ power }, 'power')
+    DeviceStore.getState().setReading({ heartRate: 142 }, 'heartrate')
+    vi.setSystemTime(1000 + clockMs)
+    frame(clockMs)
+    clockMs += 50
+  }
+
+  it('logs a dropout, then resumes with fresh power while heart rate stays live', () => {
+    step(240)
+    while (clockMs < 12000) step()
+    expect(metricsBuffer.samples.at(-1)).toMatchObject({ power: 0, powerMissing: true, heartRate: 142 })
+    expect(RideStore.getState().powerMissing).toBe(true)
+    while (clockMs < 13200) step(200)
+    expect(metricsBuffer.samples.at(-1)).toMatchObject({ power: 200, heartRate: 142 })
+    expect(metricsBuffer.samples.at(-1)).not.toHaveProperty('powerMissing')
+  })
+
+  it('saves the faster second lap immediately at the line with an existing pacer', () => {
+    const pacer = { kind: 'ghost' as const, label: 'Previous ride', trace: { routeLengthM: 205, stepS: 5, distanceM: [0, 20] } }
+    // Restart with a pace partner already selected.
+    engine.stop()
+    PacerStore.setState({ pacer })
+    engine.start()
+    while (RouteStore.getState().lap < 1 && clockMs < 120000) step(130)
+    const [first] = RideStore.getState().finishesS
+    expect(ghostLapTimeS(metricsBuffer.bestLap!)).toBeCloseTo(first, 7)
+    while (RouteStore.getState().lap < 2 && clockMs < 240000) step(280)
+    const [, second] = RideStore.getState().finishesS
+    expect(ghostLapTimeS(metricsBuffer.bestLap!)).toBeCloseTo(second - first, 7)
+    expect(second - first).toBeLessThan(first)
+    expect(PacerStore.getState().pacer).toBe(pacer)
+  })
+})

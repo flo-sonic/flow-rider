@@ -64,7 +64,7 @@ export const SettingsStore = create<SettingsState>((set, get) => ({
   },
 }))
 
-export function physicsConfig(s: Settings = SettingsStore.getState()): PhysicsConfig {
+export function physicsConfig(s: Pick<Settings, 'riderMassKg' | 'bikeMassKg' | 'cdaPreset'> = SettingsStore.getState()): PhysicsConfig {
   return { riderMassKg: s.riderMassKg, bikeMassKg: s.bikeMassKg, CdA: CDA_PRESETS[s.cdaPreset], Crr: 0.004 }
 }
 

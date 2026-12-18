@@ -93,6 +93,15 @@ describe('FITWriter round-trip (decoded with fit-file-parser)', () => {
     expect(data.activity?.num_sessions ?? data.activities?.[0]?.num_sessions).toBe(1)
   })
 
+  it('distinguishes a power dropout from a recorded zero', async () => {
+    const ride = tenSecondRide()
+    ride.samples[0] = { ...ride.samples[0], power: 0, powerMissing: true }
+    ride.samples[1] = { ...ride.samples[1], power: 0 }
+    const data = await decode(new FITWriter().encode(ride, { weightKg: 75 }))
+    expect(data.records[0].power).toBeUndefined()
+    expect(data.records[1].power).toBe(0)
+  })
+
   it('omits heart rate when there was no HR sensor', async () => {
     const data = await decode(new FITWriter().encode(tenSecondRide(false), { weightKg: 75 }))
     expect(data.records[0].heart_rate).toBeUndefined()

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DeviceStore } from '../../src/sensors/DeviceStore'
+import { DeviceStore, resolveReading } from '../../src/sensors/DeviceStore'
 import { MockSensorSource, scriptedPower } from '../../src/sensors/MockSensorSource'
 import { setActiveSource } from '../../src/sensors/activeSource'
 
@@ -36,9 +36,9 @@ describe('MockSensorSource', () => {
     vi.advanceTimersByTime(250)
     const s = DeviceStore.getState()
     expect(s.sourceMode).toBe('mock')
-    expect(s.power).toBe(250)
-    expect(s.cadence).toBeGreaterThan(0)
-    expect(s.heartRate).toBeGreaterThan(60)
+    expect(resolveReading('power')?.value).toBe(250)
+    expect(resolveReading('cadence')?.value).toBeGreaterThan(0)
+    expect(resolveReading('heartRate')?.value).toBeGreaterThan(60)
     src.stop()
   })
 

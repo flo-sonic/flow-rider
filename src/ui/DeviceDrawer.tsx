@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { PickerStore, bluetoothAvailable, chooseDevice } from '../ble/BLEManager'
 import { CalibrationStore, calibrating } from '../sensors/CalibrationStore'
-import { DeviceStore, type DeviceType } from '../sensors/DeviceStore'
+import { DeviceStore, freshReading, type DeviceType } from '../sensors/DeviceStore'
 import { SettingsStore, fmtSpeed, speedUnit } from '../settings/SettingsStore'
 import { RememberedDevices } from '../sensors/RememberedDevices'
 import { bleSource } from '../sensors/bleSource'
@@ -28,8 +28,17 @@ export const openDevices = () => DrawerStore.setState({ open: true })
 /** Live value shown next to a connected device. */
 function useLiveValue(type: DeviceType): string | null {
   const status = DeviceStore((s) => s.devices[type].status)
-  const value = DeviceStore((s) => (type === 'heartrate' ? s.heartRate : type === 'cadence' ? s.cadence : s.power))
-  if (status !== 'connected') return null
+  const metric = type === 'heartrate' ? 'heartRate' : type === 'cadence' ? 'cadence' : 'power'
+  const reading = DeviceStore((s) => s.readings[type]?.[metric])
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (status !== 'connected' || !reading) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [status, !!reading])
+  const value = freshReading(reading, now)?.value
+  if (status !== 'connected' || value === undefined) return null
   return type === 'heartrate' ? `${value} bpm` : type === 'cadence' ? `${value} rpm` : `${value} W`
 }
 

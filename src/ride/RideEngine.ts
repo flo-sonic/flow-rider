@@ -3,14 +3,14 @@ import { bearingDeg, headwindMs, windGradePercent } from '../physics/wind'
 import { stepSpeed } from '../physics/SpeedModel'
 import { sampleRoute } from '../route/RouteBuilder'
 import { RouteStore } from '../route/RouteStore'
-import { DeviceStore } from '../sensors/DeviceStore'
+import { DeviceStore, resolveReading } from '../sensors/DeviceStore'
 import type { SensorSource } from '../sensors/SensorSource'
 import { physicsConfig, SettingsStore } from '../settings/SettingsStore'
 import { WeatherStore } from '../weather/WeatherStore'
 import type { WorldScene } from '../world/WorldScene'
 import { WorkoutStore, ergTargetW } from '../workout/WorkoutStore'
 import { ErgGuard, type ErgGuardInput } from '../workout/ergGuard'
-import { LapRecorder } from './ghost'
+import { compactLapTrace, ghostLapTimeS, LapRecorder } from './ghost'
 import { metricsBuffer } from './MetricsBuffer'
 import { PacerStore, pacerDistanceAt } from './PacerStore'
 import { RideStore } from './RideStore'
@@ -20,7 +20,6 @@ import { StandDetector } from './standDetector'
 
 const TRAINER_COMMAND_INTERVAL_MS = 1000
 const LOOK_AHEAD_S = 5
-const STALE_DATA_MS = 5000 // BLE: hold the last reading this long, then zero
 const MAX_TICK_MS = 250 // a backgrounded window must not teleport the rider
 const FALLBACK_TICK_MS = 250 // rAF stops while the window is hidden; a timer keeps the ride going
 
@@ -48,7 +47,8 @@ export class RideEngine {
   private pid = createGradePID()
   private stand = new StandDetector() // the avatar stands up when the rider does
   private ergGuard = new ErgGuard()
-  private laps: LapRecorder | null = null // free ride without a pace partner: from lap 2 on, race the last lap
+  private laps: LapRecorder | null = null
+  private raceLastLap = false
 
   constructor(
     private readonly world: WorldScene,
@@ -61,7 +61,8 @@ export class RideEngine {
     const { points, currentDistanceM } = RouteStore.getState()
     const lapM = points.length ? points[points.length - 1].distanceFromStartM : 0
     // A partial demo lap cannot serve as a full-lap ghost.
-    this.laps = currentDistanceM === 0 && !PacerStore.getState().pacer && !WorkoutStore.getState().workout && lapM > 0 ? new LapRecorder(lapM) : null
+    this.laps = currentDistanceM === 0 && lapM > 0 ? new LapRecorder(lapM) : null
+    this.raceLastLap = !!this.laps && !PacerStore.getState().pacer && !WorkoutStore.getState().workout
     RideStore.getState().setStatus('waiting')
     this.lastTickMs = 0
     this.raf = requestAnimationFrame(this.loop)
@@ -75,7 +76,7 @@ export class RideEngine {
     cancelAnimationFrame(this.raf)
     clearInterval(this.fallback)
     this.raf = 0
-    if (this.laps) PacerStore.setState({ pacer: null }) // the lap ghost belongs to this ride only
+    if (this.raceLastLap) PacerStore.setState({ pacer: null }) // the lap ghost belongs to this ride only
   }
 
   pause(): void {
@@ -139,12 +140,14 @@ export class RideEngine {
     }
 
     const dev = DeviceStore.getState()
-    const stale = dev.sourceMode === 'ble' && Date.now() - dev.lastDataAtMs > STALE_DATA_MS
-    const power = stale ? 0 : dev.power
-    // Cadence goes stale on its own: a quiet cadence source must not be kept alive by the HR strap.
-    const cadenceStale = stale || (dev.sourceMode === 'ble' && Date.now() - dev.cadenceAtMs > STALE_DATA_MS)
-    const cadence = cadenceStale ? 0 : dev.cadence
-    const heartRate = stale ? 0 : dev.heartRate
+    const now = Date.now()
+    const powerReading = resolveReading('power', now, dev)
+    const cadenceReading = resolveReading('cadence', now, dev)
+    const stale = dev.sourceMode === 'ble' && powerReading === undefined
+    const power = powerReading?.value ?? 0
+    const cadence = cadenceReading?.value ?? 0
+    const heartRate = resolveReading('heartRate', now, dev)?.value ?? 0
+    if (RideStore.getState().powerMissing !== stale) RideStore.setState({ powerMissing: stale })
     const gradient = route.currentGradient()
 
     // Live weather: the wind along the road (a crosswind adds nothing).
@@ -170,7 +173,7 @@ export class RideEngine {
       const cmd = this.pid.update(target, this.debug.commandedGrade, 1.0)
       this.debug.targetGrade = target
       this.debug.commandedGrade = cmd
-      this.commandTrainer(cmd, { power, cadence: cadenceStale ? null : cadence })
+      this.commandTrainer(cmd, { power, cadence: stale ? null : cadenceReading?.value ?? null })
     }
 
     const standing = this.stand.update(dtS, power, cadence)
@@ -197,9 +200,15 @@ export class RideEngine {
     Object.assign(this.debug, { speedMs, stale })
     const lastLap = this.laps?.update(RideStore.getState().elapsedS, lap, routeM)
     if (lastLap) {
-      const { lap: n, ...ghost } = lastLap
-      PacerStore.setState({ pacer: { kind: 'ghost', label: `Lap ${n}`, ...ghost } })
-      this.world.setGhost(true)
+      const best = metricsBuffer.bestLap
+      if (!best || ghostLapTimeS(lastLap.trace)! < ghostLapTimeS(best)!) {
+        metricsBuffer.bestLap = compactLapTrace(lastLap.trace)
+      }
+      if (this.raceLastLap) {
+        const { lap: n, ...ghost } = lastLap
+        PacerStore.setState({ pacer: { kind: 'ghost', label: `Lap ${n}`, ...ghost } })
+        this.world.setGhost(true)
+      }
     }
 
     this.sampleAccumMs += dtMs
@@ -207,7 +216,7 @@ export class RideEngine {
       this.sampleAccumMs -= 1000
       metricsBuffer.push({
         timestampS: Math.floor(Date.now() / 1000),
-        power, speedKmh: speedMs * 3.6, cadence, heartRate, distanceM,
+        power, ...(stale ? { powerMissing: true as const } : {}), speedKmh: speedMs * 3.6, cadence, heartRate, distanceM,
         elevationM: pos.elevationM, gradient, lat: pos.lat, lon: pos.lon,
       })
     }
