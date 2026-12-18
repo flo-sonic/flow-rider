@@ -17,6 +17,7 @@ export interface TickSample {
 
 export interface RideState {
   status: RideStatus
+  powerMissing: boolean
   startedAtMs: number
   elapsedS: number // moving time (excludes pauses)
   distanceM: number
@@ -45,6 +46,7 @@ let climb: Climb | null = null
 
 const initial = {
   status: 'idle' as RideStatus,
+  powerMissing: false,
   startedAtMs: 0,
   elapsedS: 0,
   distanceM: 0,

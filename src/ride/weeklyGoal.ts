@@ -1,4 +1,5 @@
 // Weekly goal (distance, climbing or time) and the progress towards it, split by power zone.
+import { stepClimb, startClimb } from '../route/climbing'
 import { powerZone } from '../workout/workouts'
 import type { RideRecord } from './history'
 import type { RideSample } from './MetricsBuffer'
@@ -16,11 +17,14 @@ const zeros = () => Array.from({ length: ZONES }, () => 0)
 /** Per-second samples split by the power zone (at `ftpW`) each second was ridden in. Coasting counts as Z1. */
 export function zoneSplit(samples: RideSample[], ftpW: number): ZoneSplit {
   const out: ZoneSplit = { timeS: zeros(), distanceM: zeros(), gainM: zeros() }
+  let climb = startClimb(samples[0]?.elevationM ?? 0)
   samples.forEach((s, i) => {
     const z = powerZone(ftpW > 0 ? s.power / ftpW : 0) - 1
     out.timeS[z]++
     out.distanceM[z] += Math.max(0, s.distanceM - (i ? samples[i - 1].distanceM : 0))
-    if (i) out.gainM[z] += Math.max(0, s.elevationM - samples[i - 1].elevationM)
+    const next = stepClimb(climb, s.elevationM)
+    out.gainM[z] += next.gainM - climb.gainM
+    climb = next
   })
   return out
 }
@@ -62,8 +66,15 @@ export function weeklyProgress(rides: RideRecord[], goal: WeeklyGoal, nowMs: num
   let unzoned = 0
   for (const r of rides) {
     if (r.startedAt < from || r.startedAt > nowMs / 1000) continue
-    if (r.zones) r.zones[KEY[goal.metric]].forEach((v, i) => (perZone[i] += v))
-    else unzoned += total(r, goal.metric)
+    const values = r.zones?.[KEY[goal.metric]]
+    // Older rides counted every upward fluctuation in the zone split. Retain the recorded
+    // summary for those rides. Their per-zone climbing cannot be recovered from aggregates.
+    const amount = total(r, goal.metric)
+    if (values && (goal.metric !== 'elevation' || Math.abs(values.reduce((a, b) => a + b, 0) - amount) < 0.001)) {
+      values.forEach((v, i) => (perZone[i] += v))
+    } else {
+      unzoned += amount
+    }
   }
   const done = perZone.reduce((a, b) => a + b, 0) + unzoned
   return { perZone, unzoned, done, fraction: done / goal.target }

@@ -26,11 +26,24 @@ test('first launch, a demo ride and its summary', async () => {
   // First launch: the setup can be skipped entirely.
   await page.getByRole('button', { name: 'Skip setup' }).click()
   await expect(page.getByRole('heading', { name: 'Free ride' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Training', exact: true })).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Start demo ride' })).toBeInViewport({ ratio: 1 })
 
   // Pick a climb; the preview shows its profile and the demo option (no trainer connected).
   const freeRide = page.locator('section[aria-labelledby="free-ride-title"]')
   await freeRide.locator('.route-card', { hasText: "Alpe d'Huez" }).click()
   await expect(freeRide.locator('.route-preview')).toContainText("Alpe d'Huez")
+  // The target-time preview and the ride share one wind snapshot.
+  let weatherRequests = 0
+  await page.route('https://api.open-meteo.com/**', async (request) => {
+    weatherRequests++
+    await request.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      json: { current: { weather_code: 0, wind_speed_10m: 6, wind_direction_10m: 90 } },
+    })
+  })
+  await freeRide.getByRole('radio', { name: 'Target time' }).click()
+  await expect(freeRide.getByText('Uses current wind, fixed for this ride.', { exact: false })).toBeVisible()
   await freeRide.getByRole('button', { name: 'Start demo ride' }).click()
 
   // Cold asset decoding and shader preparation finish behind the loading screen.
@@ -40,6 +53,8 @@ test('first launch, a demo ride and its summary', async () => {
   await expect(page.getByText('Start pedalling to begin')).toBeHidden({ timeout: 20_000 })
   // The time ridden runs top left; T hides it and brings it back.
   await expect.poll(() => rideSeconds(page), { timeout: 20_000 }).toBeGreaterThanOrEqual(5)
+  expect(weatherRequests).toBe(1)
+  await expect(page.locator('.hud-pacer')).toBeVisible()
   const clock = page.locator('.hud-top-item', { hasText: 'Time' })
   await page.keyboard.press('t')
   await expect(clock).toBeHidden()
@@ -84,6 +99,26 @@ test('first launch, a demo ride and its summary', async () => {
   // Demo rides stay out of the history file.
   const rides = await readFile(path.join(userData, 'rides.json'), 'utf8').catch(() => '[]')
   expect(JSON.parse(rides)).toEqual([])
+})
+
+test('GPX import lets the rider select a continuous section without adding the gap', async () => {
+  const skipSetup = page.getByRole('button', { name: 'Skip setup' })
+  const home = page.getByRole('link', { name: 'Home', exact: true })
+  await expect(skipSetup.or(home)).toBeVisible()
+  if (await skipSetup.isVisible()) await skipSetup.click()
+  else await home.click()
+  await page.getByRole('button', { name: 'Import a route…' }).click()
+  const xml = '<gpx><trk><name>Test road</name>' + [0, 0.1].map((lon) =>
+    `<trkseg><trkpt lat="0" lon="${lon}"><ele>10</ele></trkpt><trkpt lat="0" lon="${lon + 0.01}"><ele>10</ele></trkpt></trkseg>`,
+  ).join('') + '</trk></gpx>'
+  await page.locator('input[type=file]').setInputFiles({ name: 'test.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(xml) })
+  const modal = page.getByRole('dialog', { name: 'Import a route' })
+  await expect(modal.getByText('This file contains 2 separate sections.', { exact: false })).toBeVisible()
+  await modal.getByRole('button', { name: /Section 2.*1.11 km/ }).click()
+  await expect(modal).toBeHidden()
+  const preview = page.getByRole('complementary', { name: 'Selected route' })
+  await expect(preview.getByRole('heading', { name: 'Test road · Section 2' })).toBeVisible()
+  await expect(preview.getByText(/1.1 km/).first()).toBeVisible()
 })
 
 /** The ride clock in the HUD (mm:ss or h:mm:ss) in seconds. */

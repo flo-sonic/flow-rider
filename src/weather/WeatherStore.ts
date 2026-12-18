@@ -6,6 +6,7 @@ interface WeatherState {
   status: 'off' | 'loading' | 'live' | 'unavailable'
   /** Looks up the current weather at the route; a failure leaves clear weather. */
   load: (lat: number, lon: number) => Promise<void>
+  useSnapshot: (weather: Weather | null) => void
   clear: () => void
 }
 
@@ -24,6 +25,10 @@ export const WeatherStore = create<WeatherState>((set) => ({
       console.warn('Weather lookup failed:', e)
       if (id === request) set({ weather: null, status: 'unavailable' })
     }
+  },
+  useSnapshot: (weather) => {
+    request++
+    set({ weather, status: weather ? 'live' : 'unavailable' })
   },
   clear: () => {
     request++

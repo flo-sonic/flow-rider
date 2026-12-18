@@ -107,7 +107,7 @@ export class FITWriter {
         [R.cadence, T.uint8, clampU8(r.cadence)],
         [R.distance, T.uint32, Math.round(r.distanceM * 100)],
         [R.speed, T.uint16, clampU16((r.speedKmh / 3.6) * 1000)],
-        [R.power, T.uint16, clampU16(r.power)],
+        [R.power, T.uint16, r.powerMissing ? null : clampU16(r.power)],
         [R.grade, T.sint16, Math.round(r.gradient * 100)],
       ])
     }

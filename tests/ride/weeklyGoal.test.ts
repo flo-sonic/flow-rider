@@ -31,6 +31,17 @@ describe('weekly goal', () => {
     expect(r.zones).toEqual(z)
   })
 
+  it('uses the summary’s climbing threshold and preserves the total for older rides', () => {
+    const heights = [0, 1, 0, 2, 0, 1, 3, 5, 6, 5, 6, 1]
+    const profile = samples(MONDAY).slice(0, heights.length).map((s, i) => ({ ...s, elevationM: heights[i] }))
+    const ride = toRecord(profile, 'Hills', undefined, undefined, null, 250)!
+    const goal = { metric: 'elevation', target: 20 } as const
+    expect(ride.summary.elevationGainM).toBe(6)
+    expect(weeklyProgress([ride], goal, NOW)).toMatchObject({ done: 6, unzoned: 0 })
+    const legacy = { ...ride, zones: { ...ride.zones!, gainM: [8, 0, 0, 2, 0, 0, 0] } }
+    expect(weeklyProgress([legacy], goal, NOW)).toMatchObject({ done: 6, unzoned: 6 })
+  })
+
   it('counts only this week\'s rides, and older rides without a split as unzoned', () => {
     const thisWeek = toRecord(samples(MONDAY + 3600), 'a', undefined, undefined, null, 250)!
     const legacy = { ...toRecord(samples(MONDAY + 7200), 'b')!, id: 'legacy' }

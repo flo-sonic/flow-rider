@@ -64,7 +64,7 @@ export default function SummaryScreen() {
     if (DeviceStore.getState().sourceMode !== 'ble') return
     const route = RouteStore.getState()
     const lapM = route.points.length ? route.points[route.points.length - 1].distanceFromStartM : 0
-    const ghost = buildGhostTrace(metricsBuffer.samples, lapM)
+    const ghost = metricsBuffer.bestLap ?? buildGhostTrace(metricsBuffer.samples, lapM)
     const record = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost, SettingsStore.getState().ftpW)
     // The ride is safe in the history now (or too short to keep): drop its crash-recovery copy.
     if (record) {

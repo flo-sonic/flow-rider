@@ -11,17 +11,37 @@ export interface GhostTrace {
 
 export const GHOST_STEP_S = 5
 
-/** One sample per second of moving time: sample k is taken after k + 1 seconds of riding. */
+/**
+ * Keep a uniform sampling grid, including the actual last point. Fractional step lengths
+ * fit the existing history and friends server format.
+ */
+function sampleTrace(routeLengthM: number, durationS: number, maxStepS: number, distanceAt: (t: number) => number): GhostTrace {
+  const count = Math.ceil(durationS / maxStepS)
+  const stepS = durationS / count
+  return { routeLengthM, stepS, distanceM: Array.from({ length: count + 1 }, (_, i) =>
+    distanceAt(i === count ? durationS : i * stepS)) }
+}
+
+/** Fallback for rides recovered from snapshots without an exact lap crossing. */
 export function buildGhostTrace(samples: RideSample[], routeLengthM: number, stepS = GHOST_STEP_S): GhostTrace | null {
   if (samples.length < stepS || routeLengthM <= 0) return null
-  const distanceM = [0]
-  for (let t = stepS; t <= samples.length; t += stepS) distanceM.push(Math.round(samples[t - 1].distanceM * 10) / 10)
-  return { routeLengthM: Math.round(routeLengthM), stepS, distanceM }
+  return sampleTrace(routeLengthM, samples.length, stepS, (time) => {
+    const i = Math.floor(time)
+    const a = i > 0 ? samples[i - 1].distanceM : 0
+    const b = samples[i]?.distanceM ?? a
+    return a + (b - a) * (time - i)
+  })
+}
+
+/** Compact a completed lap for History and the friends server, keeping its exact finish. */
+export function compactLapTrace(trace: GhostTrace): GhostTrace {
+  const durationS = (trace.distanceM.length - 1) * trace.stepS
+  return sampleTrace(trace.routeLengthM, durationS, GHOST_STEP_S, (t) => ghostDistanceAt(trace, t) ?? trace.routeLengthM)
 }
 
 export function isGhostTrace(x: unknown): x is GhostTrace {
   const g = x as GhostTrace
-  return !!g && typeof g.routeLengthM === 'number' && g.routeLengthM > 0 && typeof g.stepS === 'number' && g.stepS > 0 &&
+  return !!g && Number.isFinite(g.routeLengthM) && g.routeLengthM > 0 && Number.isFinite(g.stepS) && g.stepS > 0 &&
     Array.isArray(g.distanceM) && g.distanceM.length >= 2 && g.distanceM.every((d) => typeof d === 'number' && Number.isFinite(d))
 }
 
@@ -33,7 +53,9 @@ export function ghostDistanceAt(trace: GhostTrace, tS: number): number | null {
   const x = Math.max(0, tS) / trace.stepS
   const i = Math.floor(x)
   const d = trace.distanceM
-  if (i >= d.length - 1) return x === d.length - 1 ? d[d.length - 1] : null
+  const last = d.length - 1
+  if (Math.abs(x - last) < 1e-9) return d[last]
+  if (i >= last) return null
   return d[i] + (d[i + 1] - d[i]) * (x - i)
 }
 
@@ -80,13 +102,16 @@ export class LapRecorder {
     const nowM = lapM + (lap - this.lap) * L
     const lineS = this.prevS + (tS - this.prevS) * (nowM > this.prevM ? (L - this.prevM) / (nowM - this.prevM) : 1)
     this.fill(lineS, L)
-    const d = this.distM
-    const n = d.length
-    const overS = lineS - this.startS - (n - 1)
-    // One more entry, so the line is crossed at lineS (or the last one is it).
-    if (overS > 1e-6) d.push(d[n - 1] + (L - d[n - 1]) / overS)
-    else d[n - 1] = L
-    const done: LapGhost = { lap: this.lap + 1, startS: lineS, startM: (this.lap + 1) * L, trace: { routeLengthM: L, stepS: 1, distanceM: d } }
+    const durationS = lineS - this.startS
+    const lastWholeS = this.distM.length - 1
+    const trace = sampleTrace(L, durationS, 1, (t) => {
+      if (t >= durationS) return L
+      const i = Math.floor(t)
+      const span = i < lastWholeS ? 1 : durationS - i
+      const next = this.distM[i + 1] ?? L
+      return this.distM[i] + (next - this.distM[i]) * ((t - i) / span)
+    })
+    const done: LapGhost = { lap: this.lap + 1, startS: lineS, startM: (this.lap + 1) * L, trace }
     this.lap = lap
     this.startS = this.prevS = lineS
     this.distM = [0]

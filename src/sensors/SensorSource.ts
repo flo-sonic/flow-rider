@@ -1,3 +1,5 @@
+import type { ReadingSource } from './DeviceStore'
+
 export type Reading = { power: number; cadence: number; heartRate: number }
 
 /**
@@ -8,7 +10,7 @@ export interface SensorSource {
   readonly mode: 'ble' | 'mock'
   start(): Promise<void>
   stop(): void
-  onReading(cb: (r: Partial<Reading>) => void): void // emits as data arrives
+  onReading(cb: (r: Partial<Reading>, source?: ReadingSource) => void): void // emits as data arrives
   setGrade(gradientPercent: number): Promise<void> // no-op for mock, FTMS write for BLE
   /** ERG mode: the trainer holds this power. Resolves false when it can't (no trainer, no ERG support). */
   setTargetPower(watts: number): Promise<boolean>

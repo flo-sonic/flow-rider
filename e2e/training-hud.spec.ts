@@ -28,6 +28,8 @@ const overlap = (a: { x: number; y: number; width: number; height: number }, b: 
 
 test('training: compact panel in the middle, the steps ahead on the left', async () => {
   await page.getByRole('button', { name: 'Skip setup' }).click()
+  await page.getByRole('link', { name: 'Training', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Choose a route →' })).toBeInViewport({ ratio: 1 })
   const training = page.locator('section[aria-labelledby="training-title"]')
   await training.locator('.workout-card', { hasText: '4 × 5 min VO2max' }).click()
   await training.getByRole('button', { name: 'Choose a route →' }).click()

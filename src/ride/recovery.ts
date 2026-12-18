@@ -8,6 +8,7 @@ import { RouteStore, type RouteMeta } from '../route/RouteStore'
 import { DeviceStore } from '../sensors/DeviceStore'
 import { WorkoutStore, type Adjustment } from '../workout/WorkoutStore'
 import type { Workout } from '../workout/workouts'
+import { ghostLapTimeS, isGhostTrace, type GhostTrace } from './ghost'
 import { isHistoryRide } from './history'
 import { metricsBuffer, type RideSample } from './MetricsBuffer'
 import { SegmentTimer } from './segmentTimer'
@@ -25,6 +26,7 @@ export interface RideSnapshot {
   workout: Workout | null
   adjustments: Adjustment[]
   samples: RideSample[]
+  bestLap?: GhostTrace
 }
 
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
@@ -42,7 +44,12 @@ export function parseSnapshot(text: string | null): RideSnapshot | null {
   if (!Array.isArray(s.routePoints) || s.routePoints.length < 2) return null
   if (!Array.isArray(s.samples) || !s.samples.every((x) => x && isNum(x.timestampS) && isNum(x.power) && isNum(x.distanceM))) return null
   if (!isHistoryRide(s.samples)) return null
-  return { ...s, routeMeta: s.routeMeta ?? {}, workout: s.workout ?? null, adjustments: Array.isArray(s.adjustments) ? s.adjustments : [] }
+  const { bestLap, ...snapshot } = s
+  return {
+    ...snapshot, routeMeta: s.routeMeta ?? {}, workout: s.workout ?? null,
+    adjustments: Array.isArray(s.adjustments) ? s.adjustments : [],
+    ...(isGhostTrace(bestLap) && ghostLapTimeS(bestLap) !== null ? { bestLap } : {}),
+  }
 }
 
 /** The ride being ridden now, or null for a demo ride or before the first recorded second. */
@@ -53,6 +60,7 @@ export function currentSnapshot(nowMs = Date.now()): RideSnapshot | null {
   return {
     v: 1, savedAtMs: nowMs, routeName: route.name, routeMeta: route.meta, routePoints: route.points,
     workout, adjustments, samples: metricsBuffer.samples,
+    ...(metricsBuffer.bestLap ? { bestLap: metricsBuffer.bestLap } : {}),
   }
 }
 
@@ -96,4 +104,5 @@ export function restoreRide(snap: RideSnapshot): void {
   SegmentTimer.getState().reset()
   metricsBuffer.clear()
   for (const s of snap.samples) metricsBuffer.push(s)
+  metricsBuffer.bestLap = snap.bestLap ?? null
 }

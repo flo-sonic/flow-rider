@@ -41,8 +41,9 @@ export function parseOpenMeteo(json: unknown): Weather | null {
   }
 }
 
-export async function fetchWeather(lat: number, lon: number): Promise<Weather> {
-  const res = await fetch(weatherUrl(lat, lon), { signal: AbortSignal.timeout(TIMEOUT_MS) })
+export async function fetchWeather(lat: number, lon: number, signal?: AbortSignal): Promise<Weather> {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS)
+  const res = await fetch(weatherUrl(lat, lon), { signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
   if (!res.ok) throw new Error(`Weather service answered ${res.status}`)
   const weather = parseOpenMeteo(await res.json())
   if (!weather) throw new Error('The weather service sent no current conditions')
