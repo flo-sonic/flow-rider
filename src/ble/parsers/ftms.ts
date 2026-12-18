@@ -139,28 +139,36 @@ export class FTMSController {
       const ok = await this.send(new Uint8Array([OP_REQUEST_CONTROL]))
       if (ok !== RESULT_SUCCESS) throw new Error(`FTMS Request Control rejected (result ${ok})`)
       await this.send(new Uint8Array([OP_START_RESUME]))
-    })()
+    })().catch((error) => {
+      this.session = null
+      throw error
+    })
     return this.session
   }
 
-  async setGrade(gradePercent: number): Promise<void> {
+  async setGrade(gradePercent: number, current = () => true): Promise<void> {
     await this.startSession()
+    if (!current()) return
     if (!this.useResistanceFallback) {
       const result = await this.send(encodeSimulationParams(gradePercent))
       if (result === RESULT_SUCCESS) return
       // 0x02 = op code not supported: drop to resistance mode for the rest of the session.
+      if (result !== 0x02) throw this.controlError('simulation', result)
       this.useResistanceFallback = true
     }
+    if (!current()) return
     const result = await this.send(encodeTargetResistance(gradePercent))
-    if (result !== RESULT_SUCCESS) throw new Error(`FTMS resistance write rejected (result ${result})`)
+    if (result !== RESULT_SUCCESS) throw this.controlError('resistance', result)
   }
 
   /** ERG: holds `watts`. Resolves false (and stays false) if the trainer refuses the command. */
-  async setTargetPower(watts: number): Promise<boolean> {
+  async setTargetPower(watts: number, current = () => true): Promise<boolean> {
     if (this.ergUnsupported) return false
     await this.startSession()
+    if (!current()) return false
     const result = await this.send(encodeTargetPower(watts))
-    if (result !== RESULT_SUCCESS) this.ergUnsupported = true
+    if (result === 0x02) this.ergUnsupported = true
+    else if (result !== RESULT_SUCCESS) throw this.controlError('target power', result)
     return !this.ergUnsupported
   }
 
@@ -176,6 +184,11 @@ export class FTMSController {
     return parseSpinDownTarget(res.params) ?? { lowKmh: 0, highKmh: 0 }
   }
 
+  private controlError(command: string, result: number): Error {
+    if (result === 0x05) this.session = null // Control Not Permitted: reacquire on the next command.
+    return new Error(`FTMS ${command} rejected (result ${result})`)
+  }
+
   private async send(bytes: Uint8Array<ArrayBuffer>): Promise<number> {
     return (await this.request(bytes)).result
   }
@@ -187,8 +200,14 @@ export class FTMSController {
           this.pending = null
           reject(new Error(`FTMS op 0x${bytes[0].toString(16)} timed out`))
         }, 3000)
-        this.pending = { op: bytes[0], resolve: (r) => { clearTimeout(timeout); resolve(r) } }
-        this.cp.writeValueWithResponse(bytes).catch((e) => { clearTimeout(timeout); this.pending = null; reject(e) })
+        const pending = { op: bytes[0], resolve: (r: ControlPointResponse) => { clearTimeout(timeout); resolve(r) } }
+        this.pending = pending
+        this.cp.writeValueWithResponse(bytes).catch((e) => {
+          if (this.pending !== pending) return
+          clearTimeout(timeout)
+          this.pending = null
+          reject(e)
+        })
       })
     const p = this.queue.then(run, run)
     this.queue = p.catch(() => undefined)

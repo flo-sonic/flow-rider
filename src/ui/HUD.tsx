@@ -68,6 +68,8 @@ export function ElevationGain() {
 
 function PowerPanel() {
   const powerMissing = RideStore((s) => s.powerMissing)
+  const powerSource = RideStore((s) => s.powerSource)
+  const trainerControl = RideStore((s) => s.trainerControl)
   const power1s = RideStore((s) => Math.round(s.power1s))
   const power3s = RideStore((s) => Math.round(s.power3s))
   const cadence = RideStore((s) => Math.round(s.cadence))
@@ -84,6 +86,12 @@ function PowerPanel() {
   return (
     <div className="hud-panel left">
       <div className="hud-big">{powerMissing ? '—' : power1s}<small>W</small></div>
+      <div className="hud-row"><span className="hud-label">Power source</span>
+        <b>{powerSource === 'power' ? 'Power meter' : powerSource === 'trainer' ? 'Trainer' : powerSource === 'mock' ? 'Demo' : 'Waiting for power'}</b>
+      </div>
+      {powerSource !== 'mock' && <div className="hud-row"><span className="hud-label">Trainer</span>
+        <b>{{ idle: '—', road: 'Road', erg: 'ERG', flat: 'Flat', unavailable: 'No control' }[trainerControl]}</b>
+      </div>}
       <div className="hud-row">
         <span className="hud-label">Zone</span>
         <b className={pz ? `zone-text z${pz}` : 'na'} title={`Power zone from your 3 s power and FTP (${ftpW} W)`}>

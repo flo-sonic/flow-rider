@@ -67,31 +67,19 @@ export class BLESensorSource implements SensorSource {
     this.listeners.push(cb)
   }
 
-  async setGrade(gradientPercent: number): Promise<void> {
-    await (await this.control())?.setGrade(gradientPercent)
-  }
-
-  async setTargetPower(watts: number): Promise<boolean> {
-    const ftms = await this.control()
-    if (!ftms || ftms.ergUnsupported) return false
-    const ok = await ftms.setTargetPower(watts)
-    if (!ok) toast("This trainer doesn't support ERG mode. Riding on the road's gradient instead.", 'error')
-    return ok
-  }
-
-  /** The trainer's controller with its session started; the first command of a ride takes control. */
-  private async control(): Promise<FTMSController | null> {
+  async setGrade(gradientPercent: number, current = () => true): Promise<void> {
     const ftms = this.ftms
-    if (!ftms) return null
-    try {
-      await ftms.startSession()
-      return ftms
-    } catch (e) {
-      // Readings still work without control; the ride continues on a flat feel.
-      if (this.ftms === ftms) this.ftms = null
-      toast(`Trainer control unavailable: ${(e as Error).message}`, 'error')
-      return null
-    }
+    if (!ftms) throw new Error('Trainer resistance control is unavailable')
+    await ftms.setGrade(gradientPercent, () => current() && ftms === this.ftms)
+    if (ftms !== this.ftms) throw new Error('Trainer disconnected')
+  }
+
+  async setTargetPower(watts: number, current = () => true): Promise<boolean> {
+    const ftms = this.ftms
+    if (!ftms || ftms.ergUnsupported) return false
+    const ok = await ftms.setTargetPower(watts, () => current() && ftms === this.ftms)
+    if (!ok && current() && ftms.ergUnsupported) toast("This trainer doesn't support ERG mode. Riding on the road's gradient instead.", 'error')
+    return ftms === this.ftms && ok
   }
 
   pairedDevices(): Record<string, string> {
@@ -137,6 +125,7 @@ export class BLESensorSource implements SensorSource {
     const old = this.devices.get(type)
     this.subscriptions.delete(type)
     this.devices.set(type, device)
+    if (type === 'trainer') this.ftms = null
     if (old && old !== device && ![...this.devices.values()].includes(old)) BLE.disconnect(old)
     if (!this.watched.has(device)) {
       this.watched.add(device)
@@ -220,10 +209,12 @@ export class BLESensorSource implements SensorSource {
       // session waits for the ride (see setGrade), so pairing leaves the trainer idle.
       try {
         const svc = await server.getPrimaryService(service)
-        this.ftms = new FTMSController(await svc.getCharacteristic(BLE.FTMS_CONTROL_POINT))
+        const cp = await svc.getCharacteristic(BLE.FTMS_CONTROL_POINT)
+        if (!current()) return
+        this.ftms = new FTMSController(cp)
         await this.setUpCalibration(server, svc)
       } catch (e) {
-        this.ftms = null
+        if (current()) this.ftms = null
         console.warn('FTMS Control Point not available; trainer is read-only:', e)
       }
     }

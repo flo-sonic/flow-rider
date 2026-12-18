@@ -43,7 +43,7 @@ export default function StravaUploadDialog({ routeName, onClose, onUploaded }: {
   }, [step.kind, onClose])
 
   const upload = async () => {
-    if (!bridge) return
+    if (!bridge || !metricsBuffer.length || metricsBuffer.samples.some((sample) => sample.simulated)) return
     setStep({ kind: 'uploading' })
     try {
       const res = await bridge.stravaUpload(encodeRide(weightKg), {

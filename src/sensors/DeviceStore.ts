@@ -8,7 +8,7 @@ export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 're
 const STALE_DATA_MS = 5000
 const fields = ['power', 'cadence', 'heartRate'] as const
 const preferredSource = { power: 'power', cadence: 'cadence', heartRate: 'heartrate' } as const
-type TimedReading = { value: number; atMs: number }
+type TimedReading = { value: number; atMs: number; source: ReadingSource }
 type Readings = Partial<Record<keyof Reading, TimedReading>>
 
 interface DeviceState {
@@ -40,7 +40,7 @@ export const DeviceStore = create<DeviceState>((set) => ({
       const updated = { ...s.readings[key] }
       for (const field of fields) {
         const value = reading[field]
-        if (value !== undefined && Number.isFinite(value)) updated[field] = { value, atMs }
+        if (value !== undefined && Number.isFinite(value)) updated[field] = { value, atMs, source: key }
       }
       return { readings: { ...s.readings, [key]: updated } }
     })

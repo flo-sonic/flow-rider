@@ -15,7 +15,7 @@ describe('DeviceStore sensor freshness', () => {
     DeviceStore.getState().setReading({ heartRate: 142 }, 'heartrate')
     expect(resolveReading('power')).toBeUndefined()
     expect(resolveReading('cadence')).toBeUndefined()
-    expect(resolveReading('heartRate')).toEqual({ value: 142, atMs: 9000 })
+    expect(resolveReading('heartRate')).toEqual({ value: 142, atMs: 9000, source: 'heartrate' })
   })
 
   it('uses a fresh trainer when the external meter goes quiet and switches back on fresh data', () => {

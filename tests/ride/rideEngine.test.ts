@@ -6,6 +6,7 @@ import { ghostLapTimeS } from '../../src/ride/ghost'
 import { PacerStore } from '../../src/ride/PacerStore'
 import { buildRoute } from '../../src/route/RouteBuilder'
 import { RouteStore } from '../../src/route/RouteStore'
+import type { SensorSource } from '../../src/sensors/SensorSource'
 import { DeviceStore } from '../../src/sensors/DeviceStore'
 import type { WorldScene } from '../../src/world/WorldScene'
 
@@ -52,6 +53,25 @@ describe('RideEngine sensor and finish recording', () => {
     while (clockMs < 13200) step(200)
     expect(metricsBuffer.samples.at(-1)).toMatchObject({ power: 200, heartRate: 142 })
     expect(metricsBuffer.samples.at(-1)).not.toHaveProperty('powerMissing')
+  })
+
+  it('lets one trainer command finish before flattening and never replays the skipped grades', async () => {
+    engine.stop()
+    DeviceStore.getState().setDevice('trainer', 'connected')
+    let acknowledge!: () => void
+    const setGrade = vi.fn<(grade: number) => Promise<void>>()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { acknowledge = resolve }))
+      .mockResolvedValue(undefined)
+    engine = new RideEngine(world, { mode: 'ble', setGrade } as unknown as SensorSource)
+    engine.start()
+    while (clockMs < 3500) step(200)
+    expect(setGrade).toHaveBeenCalledTimes(1)
+    engine.pause()
+    acknowledge()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(setGrade).toHaveBeenCalledTimes(2)
+    expect(setGrade).toHaveBeenLastCalledWith(0)
+    expect(RideStore.getState().trainerControl).toBe('flat')
   })
 
   it('saves the faster second lap immediately at the line with an existing pacer', () => {

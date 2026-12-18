@@ -49,6 +49,32 @@ describe('FTMSController', () => {
     expect(f.written).toEqual([OP_REQUEST_CONTROL, OP_START_RESUME, OP_SET_TARGET_POWER, OP_SET_SIMULATION])
   })
 
+  it('skips an ERG target superseded while awaiting control', async () => {
+    const f = fakeControlPoint()
+    const c = new FTMSController(f.cp)
+    let current = true
+    const target = c.setTargetPower(250, () => current)
+    current = false
+    expect(await target).toBe(false)
+    expect(f.written).toEqual([OP_REQUEST_CONTROL, OP_START_RESUME])
+  })
+
+  it('reacquires control after a transient refusal without disabling ERG', async () => {
+    let rejected = false
+    const f = fakeControlPoint((op) => {
+      if (op !== OP_SET_TARGET_POWER || rejected) return 0x01
+      rejected = true
+      return 0x05
+    })
+    const c = new FTMSController(f.cp)
+    await expect(c.setTargetPower(250)).rejects.toThrow('result 5')
+    expect(await c.setTargetPower(260)).toBe(true)
+    expect(f.written).toEqual([
+      OP_REQUEST_CONTROL, OP_START_RESUME, OP_SET_TARGET_POWER,
+      OP_REQUEST_CONTROL, OP_START_RESUME, OP_SET_TARGET_POWER,
+    ])
+  })
+
   it('ERG: remembers a trainer that refuses target power and stops asking', async () => {
     const f = fakeControlPoint((op) => (op === OP_SET_TARGET_POWER ? 0x02 : 0x01)) // 0x02 = not supported
     const c = new FTMSController(f.cp)
