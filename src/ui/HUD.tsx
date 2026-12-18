@@ -85,13 +85,15 @@ function PowerPanel() {
   const interactive = src instanceof MockSensorSource && src.behaviour === 'interactive'
   return (
     <div className="hud-panel left">
-      <div className="hud-big">{powerMissing ? '—' : power1s}<small>W</small></div>
-      <div className="hud-row"><span className="hud-label">Power source</span>
-        <b>{powerSource === 'power' ? 'Power meter' : powerSource === 'trainer' ? 'Trainer' : powerSource === 'mock' ? 'Demo' : 'Waiting for power'}</b>
+      <div className="hud-power-head">
+        <div className="hud-big">{powerMissing ? '—' : power1s}<small>W</small></div>
+        <div className="hud-power-status">
+          <span>{powerSource === 'power' ? 'Power meter' : powerSource === 'trainer' ? 'Trainer power' : powerSource === 'mock' ? 'Demo power' : 'Waiting for power'}</span>
+          {trainerControl !== 'idle' && powerSource !== 'mock' && <span>
+            {{ road: 'Road control', erg: 'ERG control', flat: 'Flat control', unavailable: 'No trainer control' }[trainerControl]}
+          </span>}
+        </div>
       </div>
-      {powerSource !== 'mock' && <div className="hud-row"><span className="hud-label">Trainer</span>
-        <b>{{ idle: '—', road: 'Road', erg: 'ERG', flat: 'Flat', unavailable: 'No control' }[trainerControl]}</b>
-      </div>}
       <div className="hud-row">
         <span className="hud-label">Zone</span>
         <b className={pz ? `zone-text z${pz}` : 'na'} title={`Power zone from your 3 s power and FTP (${ftpW} W)`}>
