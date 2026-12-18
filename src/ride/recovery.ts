@@ -11,6 +11,8 @@ import type { Workout } from '../workout/workouts'
 import { ghostLapTimeS, isGhostTrace, type GhostTrace } from './ghost'
 import { isHistoryRide } from './history'
 import { metricsBuffer, type RideSample } from './MetricsBuffer'
+import { ChapterStore } from './ChapterStore'
+import { isChapterAttempt, type ChapterAttempt } from './chapterTiming'
 import { SegmentTimer } from './segmentTimer'
 
 export const SNAPSHOT_INTERVAL_MS = 30_000
@@ -19,6 +21,7 @@ const LOCAL_KEY = 'spinroad.ride-in-progress'
 
 export interface RideSnapshot {
   v: 1
+  chapters?: ChapterAttempt
   savedAtMs: number
   routeName: string
   routeMeta: RouteMeta
@@ -41,6 +44,7 @@ export function parseSnapshot(text: string | null): RideSnapshot | null {
     return null
   }
   if (!s || s.v !== 1 || typeof s.routeName !== 'string' || !isNum(s.savedAtMs)) return null
+  if (s.chapters !== undefined && !isChapterAttempt(s.chapters)) delete s.chapters
   if (!Array.isArray(s.routePoints) || s.routePoints.length < 2) return null
   if (!Array.isArray(s.samples) || !s.samples.every((x) => x && isNum(x.timestampS) && isNum(x.power) && isNum(x.distanceM))) return null
   if (!isHistoryRide(s.samples)) return null
@@ -58,6 +62,7 @@ export function currentSnapshot(nowMs = Date.now()): RideSnapshot | null {
   const route = RouteStore.getState()
   const { workout, adjustments } = WorkoutStore.getState()
   return {
+    chapters: ChapterStore.getState().attempt ?? undefined,
     v: 1, savedAtMs: nowMs, routeName: route.name, routeMeta: route.meta, routePoints: route.points,
     workout, adjustments, samples: metricsBuffer.samples,
     ...(metricsBuffer.bestLap ? { bestLap: metricsBuffer.bestLap } : {}),
@@ -102,6 +107,7 @@ export function restoreRide(snap: RideSnapshot): void {
   RouteStore.getState().load(snap.routePoints, snap.routeName, snap.routeMeta)
   WorkoutStore.setState({ workout: snap.workout, adjustments: snap.adjustments })
   SegmentTimer.getState().reset()
+  ChapterStore.setState({ checkpoints: [], attempt: snap.chapters ?? null })
   metricsBuffer.clear()
   for (const s of snap.samples) metricsBuffer.push(s)
   metricsBuffer.bestLap = snap.bestLap ?? null

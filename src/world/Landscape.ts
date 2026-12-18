@@ -1,3 +1,4 @@
+import { routeFingerprint } from '../route/chapters'
 import twigUrl from './assets/fir-twig.png?url'
 import firModelUrl from './assets/fir-near.glb?url'
 import type { FirModel } from './firModel'
@@ -301,9 +302,4 @@ export class Landscape {
   }
 }
 
-/** Shared with the offline bake. Decimal rounding is explicit in both runtimes. */
-export async function routeFingerprint(route: RoutePoint[]) {
-  const canonical = route.map(p => [p.lat, p.lon, p.elevationM].map(n => Math.floor(n * 1e6 + 0.5)).join(',')).join('\n')
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical))
-  return [...new Uint8Array(bytes)].map(n => n.toString(16).padStart(2, '0')).join('')
-}
+export { routeFingerprint } from '../route/chapters'

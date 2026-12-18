@@ -34,6 +34,7 @@ import AppHeader from './AppHeader'
 import { DEVICE_LABEL, openDevices, statusText } from './DeviceDrawer'
 import ElevationProfile from './ElevationProfile'
 import { useFriendsLeaderboard } from './FriendsLeaderboard'
+import { ChapterPreview } from './ChapterResults'
 import RouteSegments from './RouteSegments'
 import WorkoutChart from './WorkoutChart'
 import { toast } from './toast'
@@ -225,6 +226,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   const navigate = useNavigate()
   const settings = SettingsStore()
   const devices = DeviceStore((s) => s.devices)
+  const [chapterCalm, setChapterCalm] = useState(false)
   const [demo, setDemo] = useState<MockBehaviour>('scripted')
   const imported = ImportedRoutes((s) => s.routes.some((r) => r.id === route.id))
   // The name being typed while renaming an imported route; null when not renaming.
@@ -261,7 +263,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
       PacerStore.setState({ pacer: demoStartM ? null : pacer })
       RouteStore.getState().load(route.points, route.name, { id: route.id, subtitle: route.subtitle, hairpins: route.hairpins, surfaces: route.surfaces })
       SegmentTimer.getState().setSegments(SegmentStore.getState().byRoute[route.id]?.segments ?? [])
-      navigate('/ride', { state: { demoStartM } })
+      navigate('/ride', { state: { demoStartM, chapterCalm: !workout && chapterCalm && pacer?.kind !== 'plan' } })
     } catch (e) {
       startPending.current = false
       setStarting(false)
@@ -315,6 +317,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
       </p>
       {workout && <TrainingFit workout={workout} etaS={etaS} />}
       {picker}
+      {!workout && <ChapterPreview points={route.points} id={route.id} hairpins={route.hairpins} calm={chapterCalm} onCalm={setChapterCalm} />}
       <RouteSegments routeId={route.id} points={route.points} />
       {workout && (
         <label className="erg-toggle">

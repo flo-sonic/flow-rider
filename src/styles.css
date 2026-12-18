@@ -770,3 +770,13 @@ select.text-input {
 .step-dur { font-family: var(--font-mono); }
 .steps-more { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); padding: var(--space-1\.5) var(--space-3); background: rgba(14, 14, 16, 0.8); backdrop-filter: blur(12px); border-radius: var(--radius-md); font-size: var(--text-xs); color: var(--fg-2); }
 .steps-more b { font-weight: var(--weight-semibold); color: var(--fg-1); }
+
+.route-chapters summary { cursor: pointer; }
+.route-chapters ol { margin: var(--space-2) 0 0; padding-left: var(--space-5); }
+.route-chapters small { color: var(--fg-2); }
+.chapter-results { margin: var(--space-5) 0; }
+.chapter-results > h2 { margin: 0; }
+.chapter-table { overflow-x: auto; margin-top: var(--space-3); }
+.chapter-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.chapter-table :is(th, td) { padding: var(--space-2); border-bottom: 1px solid var(--border-subtle); }
+.chapter-table tbody th { white-space: nowrap; }
