@@ -1,8 +1,10 @@
+import { practiceEntryM, type PracticeSection } from '../ride/sectionPractice'
 import { create } from 'zustand'
 import { type RoutePoint, sampleRoute, segmentIndexAt } from './RouteBuilder'
 
 /** What the 3D world needs to know about the route besides its points. */
 export interface RouteMeta {
+  practice?: PracticeSection
   id?: string // preset or imported route id
   subtitle?: string // "Start → End (ref)": town signs at either end
   hairpins?: number // official count of numbered hairpins (famous climbs)
@@ -42,20 +44,21 @@ export const RouteStore = create<RouteState>((set, get) => ({
   },
 
   advance: (distanceDeltaM) => {
-    const { points, currentIndex, currentDistanceM, lap, totalDistanceM } = get()
+    const { points, currentIndex, currentDistanceM, lap, totalDistanceM, meta } = get()
     if (points.length < 2 || distanceDeltaM <= 0) return
     const end = points[points.length - 1].distanceFromStartM
     let d = currentDistanceM + distanceDeltaM
     let laps = lap
     let i = currentIndex
-    if (end > 0 && d >= end) {
+    if (meta.practice) d = Math.min(d, meta.practice.endM)
+    else if (end > 0 && d >= end) {
       const wraps = Math.floor(d / end)
       d -= wraps * end
       laps += wraps
       i = 0
     }
     while (i < points.length - 2 && points[i + 1].distanceFromStartM <= d) i++
-    set({ currentDistanceM: d, currentIndex: i, lap: laps, totalDistanceM: totalDistanceM + distanceDeltaM })
+    set({ currentDistanceM: d, currentIndex: i, lap: laps, totalDistanceM: meta.practice ? d - practiceEntryM(meta.practice) : totalDistanceM + distanceDeltaM })
   },
 
   currentGradient: () => {
@@ -66,11 +69,12 @@ export const RouteStore = create<RouteState>((set, get) => ({
   // The trainer motor needs a moment to respond, so it is commanded with the grade a few
   // seconds ahead of the rider.
   lookAheadGradient: (seconds, speedMs) => {
-    const { points, currentDistanceM } = get()
+    const { points, currentDistanceM, meta } = get()
     if (!points.length) return 0
     const end = points[points.length - 1].distanceFromStartM
     const ahead = currentDistanceM + seconds * speedMs
-    return points[segmentIndexAt(points, end > 0 ? ahead % end : ahead)].gradientPercent
+    const at = meta.practice ? Math.min(ahead, meta.practice.endM) : end > 0 ? ahead % end : ahead
+    return points[segmentIndexAt(points, at)].gradientPercent
   },
 }))
 

@@ -2,6 +2,7 @@
 // away when the app hits an error). If the app crashes or is closed mid-ride, Home offers to
 // finish that ride from the snapshot: it goes to the summary and into the history as usual.
 
+import { isPracticeResult, type PracticeResult } from './sectionPractice'
 import { bridge } from '../bridge'
 import type { RoutePoint } from '../route/RouteBuilder'
 import { RouteStore, type RouteMeta } from '../route/RouteStore'
@@ -21,6 +22,7 @@ export interface RideSnapshot {
   v: 1
   savedAtMs: number
   routeName: string
+  practice?: PracticeResult
   routeMeta: RouteMeta
   routePoints: RoutePoint[]
   workout: Workout | null
@@ -43,6 +45,7 @@ export function parseSnapshot(text: string | null): RideSnapshot | null {
   if (!s || s.v !== 1 || typeof s.routeName !== 'string' || !isNum(s.savedAtMs)) return null
   if (!Array.isArray(s.routePoints) || s.routePoints.length < 2) return null
   if (!Array.isArray(s.samples) || !s.samples.every((x) => x && isNum(x.timestampS) && isNum(x.power) && isNum(x.distanceM))) return null
+  if (s.practice !== undefined && !isPracticeResult(s.practice)) delete s.practice
   if (!isHistoryRide(s.samples)) return null
   const { bestLap, ...snapshot } = s
   return {
@@ -59,6 +62,7 @@ export function currentSnapshot(nowMs = Date.now()): RideSnapshot | null {
   const { workout, adjustments } = WorkoutStore.getState()
   return {
     v: 1, savedAtMs: nowMs, routeName: route.name, routeMeta: route.meta, routePoints: route.points,
+    practice: metricsBuffer.practice ?? undefined,
     workout, adjustments, samples: metricsBuffer.samples,
     ...(metricsBuffer.bestLap ? { bestLap: metricsBuffer.bestLap } : {}),
   }
@@ -104,5 +108,6 @@ export function restoreRide(snap: RideSnapshot): void {
   SegmentTimer.getState().reset()
   metricsBuffer.clear()
   for (const s of snap.samples) metricsBuffer.push(s)
+  metricsBuffer.practice = snap.practice ?? null
   metricsBuffer.bestLap = snap.bestLap ?? null
 }

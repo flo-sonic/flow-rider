@@ -19,6 +19,7 @@ export interface RideState {
   status: RideStatus
   powerMissing: boolean
   startedAtMs: number
+  practiceStartS: number | null
   elapsedS: number // moving time (excludes pauses)
   distanceM: number
   speedMs: number
@@ -48,6 +49,7 @@ const initial = {
   status: 'idle' as RideStatus,
   powerMissing: false,
   startedAtMs: 0,
+  practiceStartS: null,
   elapsedS: 0,
   distanceM: 0,
   speedMs: 0,

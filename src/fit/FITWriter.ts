@@ -1,4 +1,5 @@
 import type { MetricsBuffer, RideSample } from '../ride/MetricsBuffer'
+import { practiceEntryM } from '../ride/sectionPractice'
 import { summarize } from '../ride/summary'
 import {
   ENUM, FIELD, HEADER_SIZE, MESG, PROFILE_VERSION, PROTOCOL_VERSION, T, fitCrc, toFitTime, toSemicircles,
@@ -113,28 +114,42 @@ export class FITWriter {
     }
     event(end, ENUM.event_type_stop_all)
 
-    const totals = (F: typeof FIELD.lap | typeof FIELD.session): FieldValue[] => [
-      [F.start_time, T.uint32, start],
-      [F.total_elapsed_time, T.uint32, s.elapsedTimeS * 1000],
-      [F.total_timer_time, T.uint32, s.movingTimeS * 1000],
-      [F.total_distance, T.uint32, Math.round(s.distanceM * 100)],
-      [F.avg_speed, T.uint16, clampU16((s.avgSpeedKmh / 3.6) * 1000)],
-      [F.max_speed, T.uint16, clampU16((s.maxSpeedKmh / 3.6) * 1000)],
-      [F.avg_heart_rate, T.uint8, orNull(s.avgHeartRate)],
-      [F.max_heart_rate, T.uint8, orNull(s.maxHeartRate)],
-      [F.avg_cadence, T.uint8, clampU8(s.avgCadence)],
-      [F.max_cadence, T.uint8, clampU8(s.maxCadence)],
-      [F.avg_power, T.uint16, s.avgPower],
-      [F.max_power, T.uint16, s.maxPower],
-      [F.total_ascent, T.uint16, Math.round(s.elevationGainM)],
+    const totals = (F: typeof FIELD.lap | typeof FIELD.session, stats = s, from = start): FieldValue[] => [
+      [F.start_time, T.uint32, from],
+      [F.total_elapsed_time, T.uint32, stats.elapsedTimeS * 1000],
+      [F.total_timer_time, T.uint32, stats.movingTimeS * 1000],
+      [F.total_distance, T.uint32, Math.round(stats.distanceM * 100)],
+      [F.avg_speed, T.uint16, clampU16((stats.avgSpeedKmh / 3.6) * 1000)],
+      [F.max_speed, T.uint16, clampU16((stats.maxSpeedKmh / 3.6) * 1000)],
+      [F.avg_heart_rate, T.uint8, orNull(stats.avgHeartRate)],
+      [F.max_heart_rate, T.uint8, orNull(stats.maxHeartRate)],
+      [F.avg_cadence, T.uint8, clampU8(stats.avgCadence)],
+      [F.max_cadence, T.uint8, clampU8(stats.maxCadence)],
+      [F.avg_power, T.uint16, stats.avgPower],
+      [F.max_power, T.uint16, stats.maxPower],
+      [F.total_ascent, T.uint16, Math.round(stats.elevationGainM)],
     ]
-    enc.message(MESG.lap, 4, [
-      [timestamp, T.uint32, end],
+    const writeLap = (from: number, to: number, stats = s) => enc.message(MESG.lap, 4, [
+      [timestamp, T.uint32, to],
       [FIELD.lap.event, T.enum, ENUM.event_lap],
       [FIELD.lap.event_type, T.enum, ENUM.event_type_stop],
       [FIELD.lap.sport, T.enum, ENUM.sport_cycling],
-      ...totals(FIELD.lap),
+      ...totals(FIELD.lap, stats, from),
     ])
+    const section = buffer.practice?.section
+    const runInM = section ? section.startM - practiceEntryM(section) : 0
+    const firstTimed = runInM > 0 ? samples.findIndex((sample) => sample.distanceM >= runInM) : -1
+    const split = firstTimed > 0 ? toFitTime(samples[firstTimed].timestampS) : start
+    const twoLaps = split > start && split < end
+    if (twoLaps) {
+      const elapsedTimeS = split - start
+      writeLap(start, split, {
+        ...summarize(samples.slice(0, firstTimed)), distanceM: runInM, elapsedTimeS,
+      })
+      writeLap(split, end, {
+        ...summarize(samples.slice(firstTimed)), distanceM: s.distanceM - runInM, elapsedTimeS: s.elapsedTimeS - elapsedTimeS,
+      })
+    } else writeLap(start, end)
     const S = FIELD.session
     enc.message(MESG.session, 5, [
       [timestamp, T.uint32, end],
@@ -144,7 +159,7 @@ export class FITWriter {
       [S.sub_sport, T.enum, ENUM.sub_sport_virtual_activity],
       ...totals(S),
       [S.first_lap_index, T.uint16, 0],
-      [S.num_laps, T.uint16, 1],
+      [S.num_laps, T.uint16, twoLaps ? 2 : 1],
       [S.normalized_power, T.uint16, s.normalizedPower],
     ])
     const A = FIELD.activity

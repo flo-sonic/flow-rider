@@ -26,23 +26,29 @@ import { EffortBars } from './TrainingResultTable'
 // only re-renders when its displayed number changes.
 
 export function ElapsedTime() {
-  const s = RideStore((st) => Math.floor(st.elapsedS))
-  return <div className="hud-top-item"><span className="hud-label">Time</span><span className="hud-value">{fmtDuration(s)}</span></div>
+  const practice = RouteStore((state) => !!state.meta.practice)
+  const s = RideStore((st) => Math.floor(practice ? (st.practiceStartS === null ? 0 : st.elapsedS - st.practiceStartS) : st.elapsedS))
+  return <div className="hud-top-item"><span className="hud-label">{practice ? 'Section time' : 'Time'}</span><span className="hud-value">{fmtDuration(s)}</span></div>
 }
 
 export function RouteProgress() {
   const name = RouteStore((s) => s.name)
   const lap = RouteStore((s) => s.lap)
+  const practice = RouteStore((s) => s.meta.practice)
+  const inRunIn = RouteStore((s) => !!s.meta.practice && s.currentDistanceM < s.meta.practice.startM)
   const units = SettingsStore((s) => s.units)
-  const remaining = RouteStore((s) =>
-    s.points.length ? Math.round(fmtDistance(s.points[s.points.length - 1].distanceFromStartM - s.currentDistanceM, units) * 100) / 100 : 0,
-  )
+  const remaining = RouteStore((s) => {
+    const end = s.meta.practice
+      ? (s.currentDistanceM < s.meta.practice.startM ? s.meta.practice.startM : s.meta.practice.endM)
+      : s.points.at(-1)?.distanceFromStartM ?? 0
+    return Math.max(0, fmtDistance(end - s.currentDistanceM, units))
+  })
   const pct = RouteStore((s) => (s.points.length ? Math.floor((s.currentDistanceM / s.points[s.points.length - 1].distanceFromStartM) * 100) : 0))
   return (
     <div className="hud-top-item center">
-      <span className="hud-label">{lap > 0 ? `${name} · Lap ${lap + 1}` : name}</span>
-      <span className="hud-value">{remaining.toFixed(2)} <small>{distanceUnit(units)} to the top</small></span>
-      <span className="hud-sub">{pct} % of the distance done</span>
+      <span className="hud-label">{practice ? `${name} · Section practice` : lap > 0 ? `${name} · Lap ${lap + 1}` : name}</span>
+      <span className="hud-value">{remaining.toFixed(2)} <small>{distanceUnit(units)} {practice ? (inRunIn ? 'to timed start' : 'to section finish') : 'to the top'}</small></span>
+      {practice ? <span className="hud-sub">Calm conditions</span> : <span className="hud-sub">{pct} % of the distance done</span>}
     </div>
   )
 }

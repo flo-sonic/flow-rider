@@ -56,6 +56,7 @@ export default function SummaryScreen() {
   const [shared, setShared] = useState<SubmitResult | null>(null)
 
   const hasData = metricsBuffer.length > 0
+  const practice = metricsBuffer.practice
   const kept = !isDemo && isHistoryRide(metricsBuffer.samples) // saved to the history
 
   // Add the ride to the history (real rides only, not demo mode). Saving the same ride again
@@ -68,6 +69,10 @@ export default function SummaryScreen() {
     const record = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost, SettingsStore.getState().ftpW)
     // The ride is safe in the history now (or too short to keep): drop its crash-recovery copy.
     if (record) {
+      if (practice) {
+        record.practice = practice
+        delete record.ghost
+      }
       HistoryStore.getState().save(record).then(
         () => clearRideSnapshot(),
         (e) => toast(`Could not save the ride to your history: ${bridgeError(e)}`, 'error'),
@@ -110,6 +115,18 @@ export default function SummaryScreen() {
           {!isDemo && hasData && !kept ? ` · Shorter than ${MIN_HISTORY_DISTANCE_M} m, a test ride: not saved to your history` : ''}
         </p>
 
+        {practice && (
+          <section className="summary-card">
+            <div>
+              <h3>Section practice</h3>
+              <p>{fmtDistance(practice.section.startM, u).toFixed(2)}–{fmtDistance(practice.section.endM, u).toFixed(2)} {distanceUnit(u)}
+                {' · '}{practice.timeS === null ? 'Ended before the finish' : fmtDuration(practice.timeS)}
+                {practice.entrySpeedMs !== null && ` · Entry ${fmtSpeed(practice.entrySpeedMs, u).toFixed(1)} ${speedUnit(u)}`}
+              </p>
+            </div>
+            <button className="secondary-button" onClick={() => navigate('/ride', { replace: true })}>Ride this section again</button>
+          </section>
+        )}
         <div className="stat-grid">
           <Stat label="Moving time" value={fmtDuration(s.movingTimeS)} />
           <Stat label="Distance" value={fmtDistance(s.distanceM, u).toFixed(2)} unit={distanceUnit(u)} />
