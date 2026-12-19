@@ -4,6 +4,10 @@ import { bridge } from '../bridge'
 import { MIN_HISTORY_DISTANCE_M } from '../ride/history'
 import { metricsBuffer } from '../ride/MetricsBuffer'
 import { RadioStore, setRadioOn, startRaceRadio } from '../radio/RaceRadio'
+import { ChapterStore } from '../ride/ChapterStore'
+import { ChapterTiming } from '../ride/chapterTiming'
+import { routeCheckpoints, routeFingerprint } from '../route/chapters'
+import { ChapterCue } from './ChapterResults'
 import { RideEngine } from '../ride/RideEngine'
 import { RideStore } from '../ride/RideStore'
 import { RouteStore } from '../route/RouteStore'
@@ -126,9 +130,11 @@ function Ride({ landscape }: { landscape?: Landscape }) {
       performanceMode: !!landscape && SettingsStore.getState().landscapePerformance,
     })
     world.setRoute(route.points, { name: route.name, ...route.meta }, landscape, startM)
-    const engine = new RideEngine(world, src)
+    const checkpoints = !training && !('practice' in route.meta && route.meta.practice) && startM === 0 ? routeCheckpoints(route.points, route.meta.id, route.meta.hairpins) : []
+    ChapterStore.setState({ checkpoints, attempt: null })
+    let engine: RideEngine | undefined
+    const revision = checkpoints.length ? routeFingerprint(route.points).catch(() => undefined) : undefined
     worldRef.current = world
-    engineRef.current = engine
     world.setGhost(PacerStore.getState().pacer !== null)
     let alive = true
     let stopRadio = () => {}
@@ -136,16 +142,20 @@ function Ride({ landscape }: { landscape?: Landscape }) {
     // The ride (and its clock) starts once the world around the start is complete.
     void world.prepare(startM, { skyline: loadSkyline(route.points, route.meta.id), buildings: loadBuildings(route.meta.id, route.points) },
       (step, done) => { if (alive) setLoading({ step, done }) },
-    ).then(() => {
+    ).then(async () => {
+      const fingerprint = await revision
       if (!alive) return
-      engine.start()
-      stopRadio = startRaceRadio(() => engine.debug.speedMs)
+      const activeEngine = new RideEngine(world, src, fingerprint ? new ChapterTiming(checkpoints, fingerprint) : undefined)
+      engine = activeEngine
+      engineRef.current = activeEngine
+      activeEngine.start()
+      stopRadio = startRaceRadio(() => activeEngine.debug.speedMs)
       setLoading((l) => l && { ...l, done: 1, leaving: true })
       fade = setTimeout(() => setLoading(null), LOADING_FADE_MS)
     })
     const pacer = PacerStore.getState().pacer
     const stopLiveWorld = SettingsStore.getState().liveWorld
-      ? startLiveWorld(world, route.points[0], pacer?.kind === 'plan' ? pacer.weather : undefined)
+      ? startLiveWorld(world, route.points[0], pacer?.kind === 'plan' ? pacer.weather : location.state?.chapterCalm ? null : undefined)
       : () => {}
     void bridge?.keepAwake(true)
     // A crash or a closed window mid-ride must not lose the ride: Home can recover it from this.
@@ -158,7 +168,7 @@ function Ride({ landscape }: { landscape?: Landscape }) {
       alive = false
       clearTimeout(fade)
       stopRadio()
-      engine.stop()
+      engine?.stop()
       stopLiveWorld()
       world.dispose()
     }
@@ -264,6 +274,7 @@ function Ride({ landscape }: { landscape?: Landscape }) {
               <span>The clock starts with your first pedal stroke.</span>
             </div>
           )}
+          {status === 'riding' && !confirmEnd && !finish && <ChapterCue />}
           {finish && !confirmEnd && <FinishCard {...finish} />}
           {status === 'autopaused' && !confirmEnd && !finish && (
             <div className="ride-banner">

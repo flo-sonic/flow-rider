@@ -1,3 +1,4 @@
+import { ChapterResults } from './ChapterResults'
 import { useEffect, useState } from 'react'
 import { bridge, bridgeError } from '../bridge'
 import { HistoryStore } from '../ride/HistoryStore'
@@ -103,8 +104,8 @@ function RideRow({ ride, units }: { ride: RideRecord; units: Settings['units'] }
         ) : (
           <>
             {ride.ftpTest && <ApplyFtpButton ftpW={ride.ftpTest.ftpW} compact />}
-            {ride.training && (
-              <button className="ghost-button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? 'Hide' : 'Efforts'}</button>
+            {(ride.training || ride.chapters) && (
+              <button className="ghost-button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? 'Hide' : ride.chapters ? 'Chapters' : 'Efforts'}</button>
             )}
             {ride.stravaActivityId && bridge && (
               <button className="ghost-button" onClick={() => void bridge!.openStravaActivity(ride.stravaActivityId!)}>Strava ↗</button>
@@ -113,6 +114,7 @@ function RideRow({ ride, units }: { ride: RideRecord; units: Settings['units'] }
           </>
         )}
       </span>
+      {open && ride.chapters && <div className="ride-details"><ChapterResults attempt={ride.chapters} rideId={ride.id} /></div>}
       {open && ride.training && (
         <div className="ride-details">
           <p className="muted">{trainingStatus(ride.training)}</p>
