@@ -3,18 +3,16 @@ import { PRESETS } from '../../src/route/presets'
 import { routeCheckpoints } from '../../src/route/chapters'
 import { WORKOUTS } from '../../src/workout/workouts'
 
-const photos: Record<string, string> = {
-  'alpe-dhuez': 'alpe',
-  flanders: 'flanders',
-  'richmond-park': 'richmond',
-  stelvio: 'stelvio',
-}
+export const PHOTO_WIDTHS = [640, 1280, 1920] as const
 
 export const catalogue = {
   routes: PRESETS.map((route) => ({
     ...phoneRoute(route),
     hairpins: route.hairpins,
-    photo: photos[route.id] ? `/assets/checkpoint-${photos[route.id]}.jpg` : undefined,
+    photo: {
+      src: `/assets/route-${route.id}-1280.webp`,
+      srcSet: PHOTO_WIDTHS.map((width) => `/assets/route-${route.id}-${width}.webp ${width}w`).join(', '),
+    },
     checkpoints: routeCheckpoints(route.points, route.id, route.hairpins),
   })),
   workouts: WORKOUTS,

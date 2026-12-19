@@ -14,7 +14,7 @@ const compiled = await build({
 })
 const module = compiled.output.find((file) => file.type === 'chunk' && file.isEntry)
 if (!module) throw new Error('Companion catalogue did not build')
-const { catalogue } = await import('data:text/javascript;base64,' + Buffer.from(module.code).toString('base64'))
+const { catalogue, PHOTO_WIDTHS } = await import('data:text/javascript;base64,' + Buffer.from(module.code).toString('base64'))
 
 await build({
   configFile: false, root: path.join(root, 'companion'),
@@ -22,7 +22,10 @@ await build({
 })
 await writeFile(path.join(dist, 'catalogue.json'), JSON.stringify(catalogue))
 await mkdir(path.join(dist, 'assets'), { recursive: true })
-for (const name of ['alpe', 'flanders', 'richmond', 'stelvio']) {
-  await copyFile(path.join(root, '../src/assets/checkpoints', name + '.jpg'), path.join(dist, 'assets', `checkpoint-${name}.jpg`))
+for (const { id } of catalogue.routes) {
+  for (const width of PHOTO_WIDTHS) {
+    const file = `route-${id}-${width}.webp`
+    await copyFile(path.join(root, 'companion/route-photos', file), path.join(dist, 'assets', file))
+  }
 }
 await copyFile(path.join(root, '../src/assets/switchback-icon.svg'), path.join(dist, 'assets/switchback.svg'))

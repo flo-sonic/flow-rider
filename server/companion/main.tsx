@@ -5,7 +5,7 @@ import type { Workout } from '../../src/workout/workouts'
 import './styles.css'
 
 type Route = PhoneRoute & {
-  photo?: string
+  photo?: { src: string; srcSet: string }
   hairpins?: number
   checkpoints?: { label: string; distanceM: number }[]
 }
@@ -222,7 +222,8 @@ function Routes({ routes, units }: { routes: Route[]; units: Units }) {
     <>
       {featured && !query.trim() ? (
         <a className="hero" href="#routes/alpe-dhuez">
-          <img src={featured.photo} alt="" width="720" height="400" fetchPriority="high" />
+          {featured.photo && <img src={featured.photo.src} srcSet={featured.photo.srcSet}
+            sizes="(max-width: 1032px) 92vw, 960px" alt="" width="1920" height="1080" fetchPriority="high" />}
           <div className="hero-body">
             <span className="eyebrow">Featured climb</span>
             <h1>{featured.name}</h1>
@@ -239,7 +240,8 @@ function Routes({ routes, units }: { routes: Route[]; units: Units }) {
       </div>
       {found.length ? <div className="cards">
         {found.map((route) => <a className="card route-card" key={route.id} href={`#routes/${encodeURIComponent(route.id)}`}>
-          {route.photo ? <img className="route-photo" src={route.photo} alt="" width="720" height="400" loading="lazy" />
+          {route.photo ? <img className="route-photo" src={route.photo.src} srcSet={route.photo.srcSet}
+            sizes="(max-width: 530px) 92vw, (max-width: 830px) 44vw, 315px" alt="" width="1920" height="1080" loading="lazy" />
             : <ElevationChart values={route.profile} />}
           <div className="card-body">
             <h3>{route.name}</h3>
@@ -259,7 +261,8 @@ function RouteDetail({ route, units, imported, pending }: { route?: Route; units
       {!route ? <PageTitle title={pending ? 'Loading the route…' : 'Route unavailable'} /> : (
         <>
           <PageTitle title={route.name}>{route.subtitle}</PageTitle>
-          {route.photo && <img className="detail-photo" src={route.photo} alt="" width="720" height="400" />}
+          {route.photo && <img className="detail-photo" src={route.photo.src} srcSet={route.photo.srcSet}
+            sizes="(max-width: 825px) 92vw, 760px" alt="" width="1920" height="1080" />}
           <div className="card profile-card">
             <h2>Elevation profile</h2>
             <RouteStats route={route} units={units} />
