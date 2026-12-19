@@ -3,6 +3,13 @@ import { useNavigate } from 'react-router-dom'
 import { bluetoothAvailable } from '../ble/BLEManager'
 import { bridge } from '../bridge'
 import { DeviceStore } from '../sensors/DeviceStore'
+import { PRESETS } from '../route/presets'
+import { RouteStore } from '../route/RouteStore'
+import { PacerStore } from '../ride/PacerStore'
+import { SegmentTimer } from '../ride/segmentTimer'
+import { MockSensorSource } from '../sensors/MockSensorSource'
+import { setActiveSource } from '../sensors/activeSource'
+import { WorkoutStore } from '../workout/WorkoutStore'
 import { SettingsStore } from '../settings/SettingsStore'
 import { DeviceCard } from './DeviceDrawer'
 import StravaConnect from './StravaConnect'
@@ -14,11 +21,24 @@ export default function WelcomeScreen() {
   const navigate = useNavigate()
   const s = SettingsStore()
   const [step, setStep] = useState(0)
+  const [starting, setStarting] = useState(false)
   const trainerReady = DeviceStore((st) => st.devices.trainer.status === 'connected' || st.devices.power.status === 'connected')
 
   const finish = () => {
     s.update({ firstRunDone: true })
     navigate('/', { replace: true })
+  }
+  const tryClimb = async () => {
+    const route = PRESETS.find(({ id }) => id === 'alpe-dhuez')
+    if (!route || starting) return
+    setStarting(true)
+    await setActiveSource(new MockSensorSource('scripted'))
+    WorkoutStore.setState({ workout: null })
+    PacerStore.setState({ pacer: null })
+    SegmentTimer.getState().setSegments([])
+    RouteStore.getState().load(route.points, route.name, route)
+    s.update({ firstRunDone: true })
+    navigate('/ride', { replace: true, state: { demoStartM: route.distanceM - 4000 } })
   }
   const next = () => (step < STEPS.length - 1 ? setStep(step + 1) : finish())
   const num = (v: string, fallback: number) => {
@@ -43,6 +63,12 @@ export default function WelcomeScreen() {
           <section className="welcome-step">
             <h1>Welcome to Switchback</h1>
             <p>Climb real mountain roads on your smart trainer. Your weight sets how fast you climb, so let's get it right.</p>
+            {!bridge && (
+              <div>
+                <button className="secondary-button" disabled={starting} onClick={() => void tryClimb()}>Try the last 4 km of Alpe d’Huez</button>
+                <p className="muted">Demo ride with simulated power.</p>
+              </div>
+            )}
             <label className="field">
               <span>Your weight (kg)</span>
               <input type="number" min={30} max={200} step={0.5} value={s.riderMassKg} autoFocus
