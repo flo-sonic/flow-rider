@@ -495,7 +495,7 @@ app.whenReady().then(() => {
         responseHeaders: {
           ...details.responseHeaders,
           'Content-Security-Policy': [
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; " +
               'connect-src https://overpass-api.de https://overpass.kumi.systems https://overpass.private.coffee https://api.open-elevation.com https://api.open-meteo.com https://s3.amazonaws.com',
           ],
         },

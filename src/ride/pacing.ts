@@ -18,7 +18,7 @@ const RESPONSE_PER_PCT = 0.03 // +3 % power per 1 % of gradient above the route'
 const MIN_FACTOR = 0.6 // descents: ease off, don't stop pedalling
 const MAX_FACTOR = 1.2 // steepest ramps: well above the base, not a sprint
 const SMOOTH_M = 100 // grade averaged over ±100 m so the target changes with climbs, not every 10 m
-const MAX_POWER_W = 1500
+export const MAX_POWER_W = 1500
 
 /** Grade per segment, averaged over a window of road around it. */
 function smoothedGrades(points: RoutePoint[]): number[] {
@@ -47,28 +47,46 @@ function smoothedGrades(points: RoutePoint[]): number[] {
   return out
 }
 
-export function buildPacingPlan(
-  points: RoutePoint[], targetS: number, config: PhysicsConfig, wind: RouteWind | null = null,
-): PacingPlan | null {
-  if (points.length < 2 || !(targetS > 0) || targetS > MAX_SIMULATION_S) return null
-  const lengthM = points[points.length - 1].distanceFromStartM
-  if (!(lengthM > 0)) return null
+function preparePlan(points: RoutePoint[], config: PhysicsConfig, wind: RouteWind | null, maxPowerW: number) {
+  const lengthM = points.at(-1)?.distanceFromStartM ?? 0
+  if (!(lengthM > 0) || !Number.isFinite(maxPowerW) || maxPowerW < 5) return null
+  const capW = Math.min(MAX_POWER_W, Math.floor(maxPowerW / 5) * 5)
   const meanGrade = ((points[points.length - 1].elevationM - points[0].elevationM) / lengthM) * 100
   const factors = smoothedGrades(points).map((g) =>
     Math.max(MIN_FACTOR, Math.min(MAX_FACTOR, 1 + RESPONSE_PER_PCT * (g - meanGrade))),
   )
   const headwinds = routeHeadwinds(points, wind)
   const simulate = (baseW: number, limitS?: number) => {
-    const powerW = factors.map((f) => Math.min(MAX_POWER_W, Math.max(5, roundTargetW(baseW * f))))
+    const powerW = factors.map((f) => Math.min(capW, Math.max(5, roundTargetW(baseW * f))))
     return { ...simulateRoute(points, powerW, config, headwinds, limitS), baseW: Math.round(baseW), powerW }
   }
+  return { lengthM, capW, simulate }
+}
+
+export function buildPowerPlan(
+  points: RoutePoint[], baseW: number, config: PhysicsConfig, wind: RouteWind | null = null, maxPowerW = MAX_POWER_W,
+): PacingPlan | null {
+  if (!Number.isFinite(baseW) || baseW < 5 || baseW > maxPowerW) return null
+  const prepared = preparePlan(points, config, wind, maxPowerW)
+  if (!prepared) return null
+  const result = prepared.simulate(baseW)
+  if (!Number.isFinite(result.totalS)) return null
+  return { ...result, targetS: result.totalS, routeLengthM: prepared.lengthM, averageW: Math.round(result.averageW), feasible: true }
+}
+
+export function buildPacingPlan(
+  points: RoutePoint[], targetS: number, config: PhysicsConfig, wind: RouteWind | null = null, maxPowerW = MAX_POWER_W,
+): PacingPlan | null {
+  if (!(targetS > 0) || targetS > MAX_SIMULATION_S) return null
+  const prepared = preparePlan(points, config, wind, maxPowerW)
+  if (!prepared) return null
+  const { lengthM, capW, simulate } = prepared
   // With rounded watts, the closest plan can finish on either side of the time goal.
   let lo = 1
-  let hi = MAX_POWER_W
+  let hi = capW / MIN_FACTOR
   let best = simulate(hi)
   if (!Number.isFinite(best.totalS)) return null
-  const feasible = best.totalS <= targetS
-  if (feasible) {
+  if (best.totalS <= targetS) {
     for (let i = 0; i < 15; i++) {
       const mid = (lo + hi) / 2
       const limitS = Math.min(MAX_SIMULATION_S, targetS + Math.abs(best.totalS - targetS))
@@ -78,6 +96,7 @@ export function buildPacingPlan(
       else hi = mid
     }
   }
+  const feasible = Math.abs(best.totalS - targetS) <= Math.max(10, targetS * 0.005)
   return { ...best, targetS, routeLengthM: lengthM, averageW: Math.round(best.averageW), feasible }
 }
 

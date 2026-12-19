@@ -32,6 +32,8 @@ describe('Open-Meteo weather', () => {
   it('tells snow and fog from the weather code', () => {
     expect(parseOpenMeteo(response({ weather_code: 73 }))?.precipitation).toBe('snow')
     expect(parseOpenMeteo(response({ weather_code: 45 }))).toMatchObject({ fog: true, precipitation: 'none' })
+    expect(parseOpenMeteo(response({ weather_code: 0, wind_speed_10m: 6 })))
+      .toMatchObject({ windUnavailable: true, windSpeedMs: 0 })
     expect(parseOpenMeteo(response({ weather_code: 0 }))).toMatchObject({ precipitation: 'none', cloudCover: 0, windSpeedMs: 0 })
   })
 

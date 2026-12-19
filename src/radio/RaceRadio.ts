@@ -141,7 +141,7 @@ export function startRaceRadio(speedMs: () => number): () => void {
     const pacerT = pacer ? pacerTimeAt(pacer, route.totalDistanceM) : null
     const workout = WorkoutStore.getState()
     const weather = WeatherStore.getState().weather
-    const targetW = pacer?.kind === 'plan'
+    const targetW = pacer?.kind === 'plan' && route.lap === 0
       ? planPowerAt(pacer.plan, pacer.points, route.currentDistanceM)
       : workout.workout && !workout.ergActive ? currentTargetW() : null
 

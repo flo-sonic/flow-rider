@@ -6,7 +6,7 @@ import { PRESETS } from '../../src/route/presets'
 import { buildGhostTrace, ghostDistanceAt, ghostLapTimeS, ghostTimeAt, isGhostTrace, sameRoute } from '../../src/ride/ghost'
 import { toRecord, parseRides } from '../../src/ride/history'
 import type { RideSample } from '../../src/ride/MetricsBuffer'
-import { buildPacingPlan, parseDuration, planDistanceAt, planPowerAt, planTimeAt } from '../../src/ride/pacing'
+import { buildPacingPlan, buildPowerPlan, parseDuration, planDistanceAt, planPowerAt, planTimeAt } from '../../src/ride/pacing'
 import { buildRoute, type Waypoint } from '../../src/route/RouteBuilder'
 
 /** Straight north, 10 m spacing, elevation from a function of distance. */
@@ -104,6 +104,29 @@ describe('pacing plan', () => {
       }
     }
   }, 45_000)
+
+  it('keeps the same power budget in wind and caps every displayed target', () => {
+    const cap = 175
+    const calm = buildPowerPlan(points, 170, DEFAULT_PHYSICS, null, cap)!
+    const wind = { windSpeedMs: 6, windFromDeg: 0 }
+    const windy = buildPowerPlan(points, 170, DEFAULT_PHYSICS, wind, cap)!
+    expect(windy.powerW).toEqual(calm.powerW)
+    expect(Math.max(...windy.powerW)).toBe(cap)
+    expect(windy.totalS).toBeGreaterThan(calm.totalS)
+    expect(replay(points, windy.powerW, wind.windSpeedMs, wind.windFromDeg)).toBeCloseTo(windy.totalS, 0)
+    const capped = buildPacingPlan(points, 60, DEFAULT_PHYSICS, wind, cap)!
+    expect(capped.feasible).toBe(false)
+    expect(Math.max(...capped.powerW)).toBe(cap)
+  })
+
+  it('shares the same split trajectory for power, time and the pace partner', () => {
+    const config = { ...DEFAULT_PHYSICS, riderMassKg: 105, CdA: 0.4 }
+    const plan = buildPowerPlan(points, 180, config, { windSpeedMs: 5, windFromDeg: 0 }, 250)!
+    for (const distance of [150, 1000, 1700, 2000, 2700]) {
+      const t = planTimeAt(plan, points, distance)
+      expect(planDistanceAt(plan, points, t)).toBeCloseTo(distance, 5)
+    }
+  })
 
   it('pushes on the climb and eases on the flats', () => {
     const plan = buildPacingPlan(points, 600, DEFAULT_PHYSICS)!

@@ -6,6 +6,7 @@ import { isGhostTrace, type GhostTrace } from './ghost'
 import { isPracticeResult, type PracticeResult } from './sectionPractice'
 import type { RideSample } from './MetricsBuffer'
 import { summarize, type RideSummary } from './summary'
+import { isPacingResult, type PacingResult } from './pacingResult'
 import { isZoneSplit, zoneSplit, type ZoneSplit } from './weeklyGoal'
 
 export interface RideRecord {
@@ -18,6 +19,7 @@ export interface RideRecord {
   ftpTest?: FtpTestResult // set when the ride was a ramp FTP test with a result
   ghost?: GhostTrace // progress over time, so a later ride on the same route can race it
   zones?: ZoneSplit // time, distance and climbing per power zone (absent in rides saved before it was added)
+  pacing?: PacingResult
   ftpW?: number // the rider's FTP when riding it, for training load (absent in rides saved before it was added)
   stravaActivityId?: string
   chapters?: ChapterAttempt
@@ -97,6 +99,7 @@ export function parseRides(raw: unknown): RideRecord[] {
     const f = out.ftpTest
     if (f !== undefined && !(typeof f?.ftpW === 'number' && f.ftpW > 0 && typeof f.bestMinuteW === 'number')) delete out.ftpTest
     if (out.ghost !== undefined && !isGhostTrace(out.ghost)) delete out.ghost
+    if (out.pacing !== undefined && !isPacingResult(out.pacing)) delete out.pacing
     if (out.zones !== undefined && !isZoneSplit(out.zones)) delete out.zones
     if (out.ftpW !== undefined && !(typeof out.ftpW === 'number' && out.ftpW > 0)) delete out.ftpW
     return out

@@ -13,6 +13,7 @@ import {
 } from '../settings/SettingsStore'
 import AppHeader from './AppHeader'
 import WeeklyGoalCard from './WeeklyGoal'
+import PacingResultCard from './PacingResultCard'
 import FitnessCard from './FitnessCard'
 import ApplyFtpButton from './ApplyFtpButton'
 import { AllTime, ProgressChart, WeekGap, WeekHeader } from './HistoryWeeks'
@@ -132,6 +133,7 @@ function RideRow({ ride, units }: { ride: RideRecord; units: Settings['units'] }
           <TrainingResultTable result={ride.training} />
         </div>
       )}
+      {ride.pacing && <details className="ride-details"><summary>Pacing</summary><PacingResultCard result={ride.pacing} /></details>}
     </li>
   )
 }

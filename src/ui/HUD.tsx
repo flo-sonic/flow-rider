@@ -317,13 +317,14 @@ function PacerPanel() {
   const power3s = RideStore((s) => Math.round(s.power3s))
   const routeM = RouteStore((s) => Math.round(s.currentDistanceM))
   const units = SettingsStore((s) => s.units)
-  if (pacer?.kind !== 'plan') return null
+  const lap = RouteStore((s) => s.lap)
+  if (pacer?.kind !== 'plan' || lap > 0) return null
   const { gapS, gapM } = pacerGaps(pacer)
 
   return (
     <div className="hud-workout hud-pacer">
       <div className="wk-head">
-        <span className="hud-label">Pacing · {fmtDuration(pacer.plan.targetS)} target</span>
+        <span className="hud-label">Pacing · {fmtDuration(pacer.plan.totalS)} estimate</span>
       </div>
       <PlanTarget pacer={pacer} routeM={routeM} power3s={power3s} />
       <div className="wk-foot">

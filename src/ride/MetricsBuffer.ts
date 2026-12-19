@@ -1,5 +1,6 @@
 import type { PracticeResult } from './sectionPractice'
 import type { GhostTrace } from './ghost'
+import type { PacingResult } from './pacingResult'
 
 export interface RideSample {
   timestampS: number // unix seconds
@@ -23,6 +24,7 @@ export class MetricsBuffer {
   readonly samples: RideSample[] = []
   practice: PracticeResult | null = null
   bestLap: GhostTrace | null = null
+  pacing: PacingResult | null = null
 
   push(sample: RideSample): void {
     if (this.samples.length < MAX_SAMPLES) this.samples.push(sample)
@@ -32,6 +34,7 @@ export class MetricsBuffer {
     this.samples.length = 0
     this.practice = null
     this.bestLap = null
+    this.pacing = null
   }
 
   get length(): number {

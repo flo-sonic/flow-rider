@@ -159,6 +159,7 @@ function Ride({ landscape }: { landscape?: Landscape }) {
     const stopLiveWorld = SettingsStore.getState().liveWorld
       ? startLiveWorld(world, route.points[0], pacer?.kind === 'plan' ? pacer.weather : location.state?.chapterCalm ? null : undefined)
       : () => {}
+    if (!SettingsStore.getState().liveWorld && pacer?.kind === 'plan') WeatherStore.getState().useSnapshot(pacer.weather)
     void bridge?.keepAwake(true)
     // A crash or a closed window mid-ride must not lose the ride: Home can recover it from this.
     const snapshots = setInterval(() => void saveRideSnapshot(), SNAPSHOT_INTERVAL_MS)
@@ -172,6 +173,7 @@ function Ride({ landscape }: { landscape?: Landscape }) {
       stopRadio()
       engine?.stop()
       stopLiveWorld()
+      WeatherStore.getState().clear()
       world.dispose()
     }
   }, [])
