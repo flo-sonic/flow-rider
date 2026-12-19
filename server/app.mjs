@@ -6,6 +6,7 @@
 // keeps only the token's SHA-256, so a leaked database holds no usable credentials.
 // Each rider has at most one ghost per route: their fastest full lap. The leaderboard ranks them.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createPhoneRoutes, PHONE_SCHEMA } from './phone.mjs'
 
 const MAX_BODY_BYTES = 512 * 1024 // a 6-hour ride's trace is about 40 KB
 const MAX_SPEED_MS = 30 // between two trace entries (108 km/h): faster is not a ride
@@ -43,6 +44,7 @@ const SCHEMA = `
     PRIMARY KEY (route_key, rider_id)
   );
   CREATE INDEX IF NOT EXISTS ghosts_by_lap ON ghosts (route_key, lap_s);
+  ${PHONE_SCHEMA}
 `
 
 const sha256 = (s) => createHash('sha256').update(s).digest('hex')
@@ -95,6 +97,8 @@ export function createHandler({ db, inviteCode, maxRiders = MAX_RIDERS }) {
     return { id: rider.id, name: rider.name }
   }
 
+  const phoneRoutes = createPhoneRoutes({ db, one, authenticate, readJson, hash: sha256, HttpError })
+
   const standing = async (routeKey, lapS) => ({
     rank: (await one('SELECT COUNT(*) + 1 AS rank FROM ghosts WHERE route_key = ? AND lap_s < ?', routeKey, lapS)).rank,
     of: (await one('SELECT COUNT(*) AS n FROM ghosts WHERE route_key = ?', routeKey)).n,
@@ -104,11 +108,14 @@ export function createHandler({ db, inviteCode, maxRiders = MAX_RIDERS }) {
     ready ??= db.executeMultiple(SCHEMA).catch((e) => { ready = null; throw e })
     await ready
     const url = new URL(request.url)
-    // On Vercel every path is rewritten to the one function, with the original path in `path`.
+    // On Vercel API requests reach one function, with the original path in `path`.
     const parts = (url.searchParams.get('path') ?? url.pathname).split('/').filter(Boolean)
     const pattern = `${request.method} /${parts.map((p, i) => (i === 2 && parts[1] === 'routes' ? ':key' : i === 4 ? ':id' : p)).join('/')}`
     const routeKey = parts[1] === 'routes' ? parts[2] : null
     if (routeKey !== null && !ROUTE_KEY.test(routeKey)) throw new HttpError(400, 'Bad route key')
+
+    const companion = await phoneRoutes(request, url, pattern)
+    if (companion) return companion
 
     switch (pattern) {
       case 'GET /health':
@@ -137,6 +144,7 @@ export function createHandler({ db, inviteCode, maxRiders = MAX_RIDERS }) {
         const { id } = await authenticate(request)
         await db.batch([
           { sql: 'DELETE FROM ghosts WHERE rider_id = ?', args: [id] },
+          { sql: 'DELETE FROM phone_sync WHERE rider_id = ?', args: [id] },
           { sql: 'DELETE FROM riders WHERE id = ?', args: [id] },
         ], 'write')
         return [204, null]
@@ -190,8 +198,8 @@ export function createHandler({ db, inviteCode, maxRiders = MAX_RIDERS }) {
 
   return async (request) => {
     try {
-      const [status, body] = await route(request)
-      return respond(status, body)
+      const [status, body, headers] = await route(request)
+      return respond(status, body, headers)
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e)
       return respond(e instanceof HttpError ? e.status : 500, { error: e instanceof HttpError ? e.message : 'Server error' })
@@ -199,13 +207,27 @@ export function createHandler({ db, inviteCode, maxRiders = MAX_RIDERS }) {
   }
 }
 
-const respond = (status, body) => body === null
-  ? new Response(null, { status })
-  : Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
+const respond = (status, body, extraHeaders) => {
+  const headers = { 'Cache-Control': 'no-store', ...extraHeaders }
+  return body === null ? new Response(null, { status, headers }) : Response.json(body, { status, headers })
+}
 
-async function readJson(request) {
-  const text = await request.text()
-  if (Buffer.byteLength(text) > MAX_BODY_BYTES) throw new HttpError(413, 'Request too large')
+async function readJson(request, maxBytes = MAX_BODY_BYTES) {
+  if (Number(request.headers.get('content-length')) > maxBytes) throw new HttpError(413, 'Request too large')
+  const reader = request.body?.getReader()
+  const chunks = []
+  let length = 0
+  while (reader) {
+    const { done, value } = await reader.read()
+    if (done) break
+    length += value.byteLength
+    if (length > maxBytes) {
+      await reader.cancel().catch(() => {})
+      throw new HttpError(413, 'Request too large')
+    }
+    chunks.push(value)
+  }
+  const text = Buffer.concat(chunks).toString('utf8')
   try {
     const body = JSON.parse(text)
     if (body && typeof body === 'object') return body

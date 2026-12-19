@@ -39,8 +39,8 @@ export const HistoryStore = create<HistoryState>((set, get) => {
     const run = async () => {
       await get().load()
       const rides = change(get().rides)
-      set({ rides })
       await writeStored(rides)
+      set({ rides })
     }
     const p = writes.then(run, run)
     writes = p.catch(() => undefined)

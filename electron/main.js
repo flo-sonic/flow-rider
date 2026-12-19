@@ -450,23 +450,31 @@ async function friendsSession() {
   return { api: await friendsApi, base: d.server, token: d.token }
 }
 
+// Account changes and phone sync are serialized so a pending write cannot undo a revocation.
+let friendsWrites = Promise.resolve()
+function friendsWrite(work) {
+  const write = friendsWrites.then(work, work)
+  friendsWrites = write.catch(() => {})
+  return write
+}
+
 ipcMain.handle('friends:status', async () => friendsStatus(await loadFriends()))
-ipcMain.handle('friends:join', async (_e, server, name, invite) => {
+ipcMain.handle('friends:join', (_e, server, name, invite) => friendsWrite(async () => {
   const api = await friendsApi
   const base = api.serverUrl(server)
   const rider = await api.join(fetch, base, String(name ?? ''), String(invite ?? ''))
   const data = { server: base, token: rider.token, rider: { id: rider.id, name: rider.name } }
   await saveFriends(data)
   return friendsStatus(data)
-})
-ipcMain.handle('friends:leave', async () => {
+}))
+ipcMain.handle('friends:leave', () => friendsWrite(async () => {
   const { api, base, token } = await friendsSession()
   // Deletes the rider and their ghosts on the server; a server that no longer knows the token is fine.
   await api.leave(fetch, base, token).catch((e) => { if (e.status !== 401) throw e })
   const data = { server: base }
   await saveFriends(data)
   return friendsStatus(data)
-})
+}))
 ipcMain.handle('friends:submit', async (_e, routeKey, ride) => {
   const { api, base, token } = await friendsSession()
   return api.submitGhost(fetch, base, token, String(routeKey), {
@@ -481,6 +489,45 @@ ipcMain.handle('friends:ghost', async (_e, routeKey, riderId) => {
   const { api, base, token } = await friendsSession()
   return api.ghost(fetch, base, token, String(routeKey), String(riderId))
 })
+
+const phoneStatus = (data) => ({
+  enabled: Boolean(data.token && data.phone),
+  includeRoutes: data.phone?.includeRoutes === true,
+})
+ipcMain.handle('phone:status', async () => phoneStatus(await loadFriends()))
+ipcMain.handle('phone:pair', () => friendsWrite(async () => {
+  const data = await loadFriends()
+  if (!data.token) throw new Error('Join your friends server in Settings first')
+  const api = await friendsApi
+  const pair = await api.createPhonePair(fetch, data.server, data.token)
+  if (!data.phone) await saveFriends({ ...data, phone: { includeRoutes: false } })
+  return { ...pair, server: data.server }
+}))
+ipcMain.handle('phone:include-routes', (_e, includeRoutes) => friendsWrite(async () => {
+  const data = await loadFriends()
+  if (!data.token || !data.phone) throw new Error('Enable phone history first')
+  const next = { ...data, phone: { includeRoutes: includeRoutes === true } }
+  await saveFriends(next)
+  return phoneStatus(next)
+}))
+ipcMain.handle('phone:sync', (_e, snapshot) => friendsWrite(async () => {
+  const data = await loadFriends()
+  if (!data.token || !data.phone) return null
+  const api = await friendsApi
+  return api.syncPhoneHistory(fetch, data.server, data.token, {
+    ...snapshot, routes: data.phone.includeRoutes ? snapshot.routes : [],
+  })
+}))
+ipcMain.handle('phone:disable', () => friendsWrite(async () => {
+  const data = await loadFriends()
+  if (data.token) {
+    const api = await friendsApi
+    await api.disablePhoneHistory(fetch, data.server, data.token)
+    const { phone, ...account } = data
+    await saveFriends(account)
+  }
+  return { enabled: false, includeRoutes: false }
+}))
 
 app.whenReady().then(() => {
   app.setName('Switchback')

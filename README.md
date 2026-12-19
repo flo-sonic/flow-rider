@@ -170,6 +170,12 @@ Each upload is what Zwift sends: the ride's FIT file (virtual ride, GPS track, p
 rate, cadence, speed, elevation, lap and session totals), flagged as a trainer ride and titled
 "Switchback - <route>", with an `external_id` so the same ride cannot be uploaded twice.
 
+## Phone companion
+
+The friends server's homepage lets you browse all preset routes and workouts from a phone.
+Pair from **Settings → Phone companion** on the Mac to see private ride history, workout results,
+section efforts, and climb checkpoints. [Setup and deployment](server/README.md#phone-companion).
+
 ## Friends server
 
 The one backend, and opt-in: friends race each other's ghosts on a leaderboard per route. A
