@@ -24,3 +24,15 @@ within 0.25 % in 5 ticks without overshoot above 5.5 % (unit-tested).
 | Date | kp / ki / kd | Look-ahead | Notes |
 |---|---|---|---|
 | | 0.8 / 0.1 / 0.05 | 5 s | defaults, not yet ridden on hardware |
+
+### Trainer control on pause and end
+
+A ride sends at most one resistance or ERG update at a time. Manual pause and
+normal ride end request flat resistance after any command already in flight.
+The HUD reports the acknowledged control mode separately from the power source.
+Trainer response codes and command failures can be checked in the diagnostics log.
+
+The simulated Control Point verifies ordering and recovery from a transient refusal.
+With a physical FTMS trainer, check manual pause, resume, ride end, and disconnect
+during a pending ERG command. Record the trainer model and firmware and confirm
+that the resistance actually eases when the trainer acknowledges the flat command.

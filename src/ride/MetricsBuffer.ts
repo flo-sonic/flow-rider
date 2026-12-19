@@ -3,6 +3,7 @@ import type { GhostTrace } from './ghost'
 export interface RideSample {
   timestampS: number // unix seconds
   power: number
+  simulated?: true
   powerMissing?: true // unavailable sensor data, distinct from a measured zero
   speedKmh: number
   cadence: number

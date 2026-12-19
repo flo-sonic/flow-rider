@@ -42,6 +42,10 @@ export class RideEngine {
   private sampleAccumMs = 0
   private raf = 0
   private fallback: ReturnType<typeof setInterval> | undefined
+  private running = false
+  private command: Promise<void> | null = null
+  private commandGeneration = 0
+  private sentTrainerCommand = false
   private paused = false // paused by the rider (as opposed to auto-paused)
   private motion: Motion = initialMotion()
   private pid = createGradePID()
@@ -57,6 +61,7 @@ export class RideEngine {
 
   /** Starts the loop. The clock and the recording start with the first pedal stroke. */
   start(): void {
+    this.running = true
     this.motion = initialMotion()
     const { points, currentDistanceM } = RouteStore.getState()
     const lapM = points.length ? points[points.length - 1].distanceFromStartM : 0
@@ -73,6 +78,9 @@ export class RideEngine {
   }
 
   stop(): void {
+    if (!this.running) return
+    this.running = false
+    this.releaseTrainer()
     cancelAnimationFrame(this.raf)
     clearInterval(this.fallback)
     this.raf = 0
@@ -81,6 +89,7 @@ export class RideEngine {
 
   pause(): void {
     this.paused = true
+    this.releaseTrainer()
     RideStore.getState().setStatus('paused')
   }
 
@@ -106,24 +115,59 @@ export class RideEngine {
    */
   private commandTrainer(grade: number, rider: Omit<ErgGuardInput, 'targetW'>): void {
     const source = this.source
-    if (!source) return
+    if (!source || this.command || (source.mode === 'ble' && !DeviceStore.getState().trainerConnected)) return
+    const generation = this.commandGeneration
+    const current = () => generation === this.commandGeneration
+    this.sentTrainerCommand = true
     const ergW = ergTargetW()
     this.debug.ergTargetW = ergW
     if (ergW === null) this.ergGuard.reset()
     const released = ergW !== null && this.ergGuard.update(TRAINER_COMMAND_INTERVAL_MS / 1000, { ...rider, targetW: ergW })
     this.debug.ergReleased = released
     if (WorkoutStore.getState().ergReleased !== released) WorkoutStore.setState({ ergReleased: released })
-    const sendGrade = () => source.setGrade(released ? 0 : grade)
+    const sendGrade = () => source.setGrade(released ? 0 : grade, current)
     const done = ergW === null || released
       ? sendGrade().then(() => false)
-      : source.setTargetPower(ergW).then(async (ok) => {
-          if (!ok) await sendGrade()
+      : source.setTargetPower(ergW, current).then(async (ok) => {
+          if (!ok && current()) await sendGrade()
           return ok
         })
-    done.then(
-      (erg) => { if (WorkoutStore.getState().ergActive !== erg) WorkoutStore.setState({ ergActive: erg }) },
-      (e) => console.warn('Trainer command failed:', e),
-    )
+    const command = done.then(
+      (erg) => {
+        if (!current()) return
+        if (WorkoutStore.getState().ergActive !== erg) WorkoutStore.setState({ ergActive: erg })
+        this.setControl(erg ? 'erg' : released ? 'flat' : 'road')
+      },
+      (e) => {
+        if (!current()) return
+        WorkoutStore.setState({ ergActive: false })
+        if (RideStore.getState().trainerControl !== 'unavailable') console.warn('Trainer command failed:', e)
+        this.setControl('unavailable')
+      },
+    ).finally(() => { if (this.command === command) this.command = null })
+    this.command = command
+  }
+
+  private setControl(trainerControl: ReturnType<typeof RideStore.getState>['trainerControl']) {
+    if (RideStore.getState().trainerControl !== trainerControl) RideStore.setState({ trainerControl })
+  }
+
+  private releaseTrainer(): void {
+    this.commandGeneration++
+    WorkoutStore.setState({ ergActive: false })
+    const source = this.source
+    if (!source || !this.sentTrainerCommand) return
+    this.sentTrainerCommand = false
+    const generation = this.commandGeneration
+    const release = Promise.resolve(this.command).then(async () => {
+      if (source.mode === 'ble' && !DeviceStore.getState().trainerConnected) return
+      await source.setGrade(0)
+      if (generation === this.commandGeneration) this.setControl('flat')
+    }).catch((e) => {
+      if (generation === this.commandGeneration) this.setControl('unavailable')
+      console.warn('Could not release trainer resistance:', e)
+    }).finally(() => { if (this.command === release) this.command = null })
+    this.command = release
   }
 
   private tick(nowMs: number): void {
@@ -147,7 +191,10 @@ export class RideEngine {
     const power = powerReading?.value ?? 0
     const cadence = cadenceReading?.value ?? 0
     const heartRate = resolveReading('heartRate', now, dev)?.value ?? 0
-    if (RideStore.getState().powerMissing !== stale) RideStore.setState({ powerMissing: stale })
+    const powerSource = powerReading?.source ?? null
+    const ride = RideStore.getState()
+    if (ride.powerMissing !== stale || ride.powerSource !== powerSource) RideStore.setState({ powerMissing: stale, powerSource })
+    if (!dev.trainerConnected && dev.sourceMode === 'ble') this.setControl('idle')
     const gradient = route.currentGradient()
 
     // Live weather: the wind along the road (a crosswind adds nothing).
@@ -216,7 +263,7 @@ export class RideEngine {
       this.sampleAccumMs -= 1000
       metricsBuffer.push({
         timestampS: Math.floor(Date.now() / 1000),
-        power, ...(stale ? { powerMissing: true as const } : {}), speedKmh: speedMs * 3.6, cadence, heartRate, distanceM,
+        power, ...(dev.sourceMode === 'mock' ? { simulated: true as const } : {}), ...(stale ? { powerMissing: true as const } : {}), speedKmh: speedMs * 3.6, cadence, heartRate, distanceM,
         elevationM: pos.elevationM, gradient, lat: pos.lat, lon: pos.lon,
       })
     }

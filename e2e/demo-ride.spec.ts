@@ -86,6 +86,8 @@ test('first launch, a demo ride and its summary', async () => {
 
   // Summary: real numbers from the ride.
   await expect(page.getByRole('heading', { name: 'Ride complete' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save demo FIT file' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Upload to Strava' })).toHaveCount(0)
   const stat = (label: string) => page.locator('.stat', { hasText: label })
   await expect(stat('Moving time')).not.toContainText('00:00')
   expect(Number(await stat('Avg power').locator('.stat-value').textContent().then((t) => t?.match(/\d+/)?.[0]))).toBeGreaterThan(50)

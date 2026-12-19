@@ -14,7 +14,6 @@ import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
 import { summarize } from '../ride/summary'
 import { trainingStress } from '../ride/load'
 import { RouteStore } from '../route/RouteStore'
-import { DeviceStore } from '../sensors/DeviceStore'
 import {
   SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, fmtSpeed, speedUnit,
 } from '../settings/SettingsStore'
@@ -52,7 +51,7 @@ export default function SummaryScreen() {
   const navigate = useNavigate()
   const [askStrava, setAskStrava] = useState(false)
   const [activityId, setActivityId] = useState<string | null>(null)
-  const isDemo = DeviceStore((st) => st.sourceMode) === 'mock'
+  const isDemo = metricsBuffer.samples.some((sample) => sample.simulated)
   const [shared, setShared] = useState<SubmitResult | null>(null)
 
   const hasData = metricsBuffer.length > 0
@@ -61,7 +60,7 @@ export default function SummaryScreen() {
   // Add the ride to the history (real rides only, not demo mode). Saving the same ride again
   // when this screen remounts replaces its record instead of adding a second one.
   useEffect(() => {
-    if (DeviceStore.getState().sourceMode !== 'ble') return
+    if (isDemo || !hasData) return
     const route = RouteStore.getState()
     const lapM = route.points.length ? route.points[route.points.length - 1].distanceFromStartM : 0
     const ghost = metricsBuffer.bestLap ?? buildGhostTrace(metricsBuffer.samples, lapM)
@@ -176,7 +175,13 @@ export default function SummaryScreen() {
           })}
         </svg>
 
-        {hasData && (
+        {hasData && isDemo && (
+          <section className="summary-card">
+            <div><h3>Demo export</h3><p className="muted">FIT file with simulated ride data.</p></div>
+            <button className="secondary-button" onClick={() => void saveFitFile(`demo-${routeName}`, settings.riderMassKg)}>Save demo FIT file</button>
+          </section>
+        )}
+        {hasData && !isDemo && (
           <StravaCard
             activityId={activityId}
             onUpload={() => setAskStrava(true)}
@@ -192,7 +197,7 @@ export default function SummaryScreen() {
         </div>
         {!hasData && <p className="muted">The ride ended before you started pedalling, so there is nothing to show.</p>}
       </main>
-      {askStrava && hasData && (
+      {askStrava && hasData && !isDemo && (
         <StravaUploadDialog
           routeName={routeName}
           onClose={() => setAskStrava(false)}
@@ -415,9 +420,7 @@ function FtpResult({ bestMinuteW, ftpW, isDemo }: { bestMinuteW: number; ftpW: n
           {isDemo ? ' This was a demo ride with simulated power.' : ' Saved with this ride in your history, so you can apply it later too.'}
         </p>
       </div>
-      <div className="summary-card-actions">
-        <ApplyFtpButton ftpW={ftpW} />
-      </div>
+      {!isDemo && <div className="summary-card-actions"><ApplyFtpButton ftpW={ftpW} /></div>}
     </section>
   )
 }

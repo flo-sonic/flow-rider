@@ -1,3 +1,4 @@
+import type { ReadingSource } from '../sensors/DeviceStore'
 import { create } from 'zustand'
 import { startClimb, stepClimb, type Climb } from '../route/climbing'
 
@@ -18,6 +19,8 @@ export interface TickSample {
 export interface RideState {
   status: RideStatus
   powerMissing: boolean
+  powerSource: ReadingSource | null
+  trainerControl: 'idle' | 'road' | 'erg' | 'flat' | 'unavailable'
   startedAtMs: number
   elapsedS: number // moving time (excludes pauses)
   distanceM: number
@@ -47,6 +50,8 @@ let climb: Climb | null = null
 const initial = {
   status: 'idle' as RideStatus,
   powerMissing: false,
+  powerSource: null,
+  trainerControl: 'idle' as const,
   startedAtMs: 0,
   elapsedS: 0,
   distanceM: 0,
