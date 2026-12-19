@@ -93,6 +93,20 @@ describe('FITWriter round-trip (decoded with fit-file-parser)', () => {
     expect(data.activity?.num_sessions ?? data.activities?.[0]?.num_sessions).toBe(1)
   })
 
+  it('exports the run-in and timed section as sequential laps with consistent totals', async () => {
+    const ride = tenSecondRide()
+    ride.samples.forEach((sample, i) => { if (i >= 5) sample.timestampS += 10 })
+    ride.practice = { section: { startM: 25, endM: 150 }, routeLengthM: 200, timeS: null, entrySpeedMs: 6 }
+    const data = await decode(new FITWriter().encode(ride, { weightKg: 75 }))
+    const [runIn, effort] = data.laps
+    expect(data.sessions[0].num_laps).toBe(2)
+    expect(effort.start_time).toEqual(runIn.timestamp)
+    expect(runIn.total_distance).toBe(25)
+    for (const field of ['total_distance', 'total_elapsed_time', 'total_timer_time']) {
+      expect(runIn[field] + effort[field]).toBeCloseTo(data.sessions[0][field], 2)
+    }
+  })
+
   it('distinguishes a power dropout from a recorded zero', async () => {
     const ride = tenSecondRide()
     ride.samples[0] = { ...ride.samples[0], power: 0, powerMissing: true }

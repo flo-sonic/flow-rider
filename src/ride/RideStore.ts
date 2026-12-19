@@ -22,6 +22,7 @@ export interface RideState {
   powerSource: ReadingSource | null
   trainerControl: 'idle' | 'road' | 'erg' | 'flat' | 'unavailable'
   startedAtMs: number
+  practiceStartS: number | null
   elapsedS: number // moving time (excludes pauses)
   distanceM: number
   speedMs: number
@@ -53,6 +54,7 @@ const initial = {
   powerSource: null,
   trainerControl: 'idle' as const,
   startedAtMs: 0,
+  practiceStartS: null,
   elapsedS: 0,
   distanceM: 0,
   speedMs: 0,

@@ -11,6 +11,7 @@ import { ChapterCue } from './ChapterResults'
 import { RideEngine } from '../ride/RideEngine'
 import { RideStore } from '../ride/RideStore'
 import { RouteStore } from '../route/RouteStore'
+import { practiceEntryM } from '../ride/sectionPractice'
 import { SegmentTimer } from '../ride/segmentTimer'
 import { DEVICE_LABEL } from './DeviceDrawer'
 import { toast } from './toast'
@@ -121,7 +122,8 @@ function Ride({ landscape }: { landscape?: Landscape }) {
     metricsBuffer.clear()
     resetTrainingSession()
     const route = RouteStore.getState()
-    const preview = src instanceof MockSensorSource && !training ? location.state?.demoStartM : 0
+    const preview = route.meta.practice ? practiceEntryM(route.meta.practice)
+      : src instanceof MockSensorSource && !training ? location.state?.demoStartM : 0
     route.load(route.points, route.name, route.meta, preview)
     const startM = RouteStore.getState().currentDistanceM
     SegmentTimer.getState().reset(startM)
@@ -173,6 +175,10 @@ function Ride({ landscape }: { landscape?: Landscape }) {
       world.dispose()
     }
   }, [])
+
+  useEffect(() => {
+    if (status === 'finished' && metricsBuffer.practice?.timeS != null) navigate('/summary', { replace: true })
+  }, [status, navigate])
 
   const togglePause = () => {
     const engine = engineRef.current
@@ -387,6 +393,7 @@ const LIGHTING_UPDATE_MS = 30_000
  * (fetched once per ride; until it arrives, or without a connection, the sky is clear).
  */
 function startLiveWorld(world: WorldScene, at: { lat: number; lon: number }, snapshot?: Weather | null): () => void {
+  if (RouteStore.getState().meta.practice) snapshot = null
   if (snapshot === undefined) void WeatherStore.getState().load(at.lat, at.lon)
   else WeatherStore.getState().useSnapshot(snapshot)
   const apply = () => {

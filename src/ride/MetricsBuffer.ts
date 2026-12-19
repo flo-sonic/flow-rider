@@ -1,3 +1,4 @@
+import type { PracticeResult } from './sectionPractice'
 import type { GhostTrace } from './ghost'
 
 export interface RideSample {
@@ -20,6 +21,7 @@ const MAX_SAMPLES = 86400 // 24 h at 1 Hz
 /** One sample per second of riding (paused time is not recorded), for summary + FIT export. */
 export class MetricsBuffer {
   readonly samples: RideSample[] = []
+  practice: PracticeResult | null = null
   bestLap: GhostTrace | null = null
 
   push(sample: RideSample): void {
@@ -28,6 +30,7 @@ export class MetricsBuffer {
 
   clear(): void {
     this.samples.length = 0
+    this.practice = null
     this.bestLap = null
   }
 

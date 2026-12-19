@@ -4,7 +4,7 @@ import richmondStill from '../assets/checkpoints/richmond.jpg'
 import stelvioStill from '../assets/checkpoints/stelvio.jpg'
 import { routeEnvironment, routePreviews } from '../world/environment/Environment'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { fetchElevations } from '../route/ElevationSource'
 import { fetchRoute, relationQuery } from '../route/OSMFetcher'
 import { parseGpx, type ParsedGpx } from '../route/GPXParser'
@@ -40,6 +40,8 @@ import ElevationProfile from './ElevationProfile'
 import { useFriendsLeaderboard } from './FriendsLeaderboard'
 import { ChapterPreview } from './ChapterResults'
 import RouteSegments from './RouteSegments'
+import PracticePicker from './PracticePicker'
+import { MIN_SECTION_M, validSection, type PracticeSection } from '../ride/sectionPractice'
 import WorkoutChart from './WorkoutChart'
 import { toast } from './toast'
 
@@ -59,10 +61,11 @@ const durationOptions = [
 interface RouteChoice { id: string; name: string; subtitle: string; hairpins?: number; surfaces?: SurfaceRun[]; points: RoutePoint[]; distanceM: number; elevationGainM: number }
 
 export default function HomeScreen() {
+  const incoming = useLocation().state?.section as { routeId: string; bounds: PracticeSection } | undefined
   const firstRunDone = SettingsStore((s) => s.firstRunDone)
   const units = SettingsStore((s) => s.units)
   const imported = ImportedRoutes((s) => s.routes)
-  const [selectedId, setSelectedId] = useState(() => RouteStore.getState().meta.id ?? PRESETS[0].id)
+  const [selectedId, setSelectedId] = useState(() => incoming?.routeId ?? RouteStore.getState().meta.id ?? PRESETS[0].id)
   // Which section's "Import a route…" opened the dialog; the imported route gets selected there.
   const [customFor, setCustomFor] = useState<'free' | 'training' | null>(null)
   // Training: pick a workout first, then a route. `?training=<id>` (e.g. from Settings) preselects one.
@@ -87,6 +90,8 @@ export default function HomeScreen() {
     }
   }, [preselected])
   useEffect(() => { screen.current?.scrollTo(0, 0) }, [showTraining, pickingRoute])
+
+  useEffect(() => { if (incoming) setSelectedId(incoming.routeId) }, [incoming])
 
   if (!firstRunDone) return <Navigate to="/welcome" replace />
 
@@ -278,6 +283,8 @@ function RouteGrid({ routes, selectedId, onSelect, units }: {
 
 /** The selected route in detail, what the ride will use, and the Start button. */
 function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout | null }) {
+  const request = useLocation().state?.section as { routeId: string; bounds: PracticeSection } | undefined
+  const initialSection = request?.routeId === route.id && validSection(request.bounds, route.distanceM) ? request.bounds : undefined
   const navigate = useNavigate()
   const settings = SettingsStore()
   const devices = DeviceStore((s) => s.devices)
@@ -308,15 +315,15 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   const powerSource = devices.power.status === 'connected' ? 'power' : devices.trainer.status === 'connected' ? 'trainer' : null
   const waitingFor = !powerSource && (['trainer', 'power'] as const).find((t) => devices[t].status === 'connecting' || devices[t].status === 'reconnecting')
 
-  const start = async (asDemo: boolean, demoStartM = 0) => {
-    if (startPending.current || (!demoStartM && !ready)) return
+  const start = async (asDemo: boolean, demoStartM = 0, practice?: PracticeSection) => {
+    if (startPending.current || (!demoStartM && !practice && !ready)) return
     startPending.current = true
     setStarting(true)
     try {
       if (asDemo) await setActiveSource(new MockSensorSource(demo, workout ? currentTargetW : undefined))
       WorkoutStore.setState({ workout })
-      PacerStore.setState({ pacer: demoStartM ? null : pacer })
-      RouteStore.getState().load(route.points, route.name, { id: route.id, subtitle: route.subtitle, hairpins: route.hairpins, surfaces: route.surfaces })
+      PacerStore.setState({ pacer: demoStartM || practice ? null : pacer })
+      RouteStore.getState().load(route.points, route.name, { id: route.id, subtitle: route.subtitle, hairpins: route.hairpins, surfaces: route.surfaces, practice })
       SegmentTimer.getState().setSegments(SegmentStore.getState().byRoute[route.id]?.segments ?? [])
       navigate('/ride', { state: { demoStartM, chapterCalm: !workout && chapterCalm && pacer?.kind !== 'plan' } })
     } catch (e) {
@@ -388,6 +395,11 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
             <small>The trainer holds each target power, whatever the gradient or your cadence. Off: you ride the road and hit the targets yourself. Sprints always ride the road. Toggle in the ride with E.</small>
           </span>
         </label>
+      )}
+
+      {!workout && route.distanceM >= MIN_SECTION_M && (
+        <PracticePicker key={`${route.id}:${u}:${initialSection?.startM}:${initialSection?.endM}`} lengthM={route.distanceM} initial={initialSection}
+          disabled={starting} asDemo={!powerSource} onStart={(section) => void start(!powerSource, 0, section)} />
       )}
 
       <div className="preview-devices">

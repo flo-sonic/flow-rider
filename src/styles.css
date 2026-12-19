@@ -428,6 +428,12 @@ code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg
 .preview-actions { display: flex; flex-direction: column; gap: var(--space-2); }
 .preview-actions .big { align-self: stretch; }
 
+.practice-picker summary { cursor: pointer; }
+.practice-picker .secondary-button { width: 100%; }
+.practice-bounds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin: var(--space-2) 0; }
+.practice-bounds input { min-width: 0; width: 100%; }
+.practice-picker p { margin: var(--space-2) 0; }
+
 /* Welcome (first launch) */
 .welcome-main { max-width: 640px; margin: var(--space-10) auto; padding: 0 var(--space-6) var(--space-10); display: flex; flex-direction: column; gap: var(--space-6); }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; gap: var(--space-2); }

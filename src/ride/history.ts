@@ -3,12 +3,14 @@
 import { isChapterAttempt, type ChapterAttempt } from './chapterTiming'
 import type { TrainingResult } from '../workout/result'
 import { isGhostTrace, type GhostTrace } from './ghost'
+import { isPracticeResult, type PracticeResult } from './sectionPractice'
 import type { RideSample } from './MetricsBuffer'
 import { summarize, type RideSummary } from './summary'
 import { isZoneSplit, zoneSplit, type ZoneSplit } from './weeklyGoal'
 
 export interface RideRecord {
   id: string // first sample's timestamp: saving the same ride again replaces it
+  practice?: PracticeResult
   startedAt: number // unix seconds
   routeName: string
   summary: RideSummary
@@ -91,6 +93,7 @@ export function parseRides(raw: unknown): RideRecord[] {
     if (out.chapters !== undefined && !isChapterAttempt(out.chapters)) delete out.chapters
     const t = out.training
     if (t !== undefined && !(typeof t?.name === 'string' && Array.isArray(t.efforts))) delete out.training
+    if (out.practice !== undefined && !isPracticeResult(out.practice)) delete out.practice
     const f = out.ftpTest
     if (f !== undefined && !(typeof f?.ftpW === 'number' && f.ftpW > 0 && typeof f.bestMinuteW === 'number')) delete out.ftpTest
     if (out.ghost !== undefined && !isGhostTrace(out.ghost)) delete out.ghost

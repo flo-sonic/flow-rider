@@ -1,5 +1,8 @@
 import { ChapterResults } from './ChapterResults'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ImportedRoutes } from '../route/ImportedRoutes'
+import { PRESETS } from '../route/presets'
 import { bridge, bridgeError } from '../bridge'
 import { HistoryStore } from '../ride/HistoryStore'
 import { totals, type RideRecord } from '../ride/history'
@@ -74,6 +77,10 @@ export default function HistoryScreen() {
 function RideRow({ ride, units }: { ride: RideRecord; units: Settings['units'] }) {
   const [confirm, setConfirm] = useState(false)
   const [open, setOpen] = useState(false)
+  const imported = ImportedRoutes((state) => state.routes)
+  const practice = ride.practice
+  const practiceRoute = practice && [...PRESETS, ...imported].find((route) =>
+    route.id === practice.routeId && route.distanceM === practice.routeLengthM)
   const s = ride.summary
   const { day, time } = fmtDate(ride.startedAt)
   const stress = rideStress(ride, SettingsStore.getState().ftpW)
@@ -84,6 +91,7 @@ function RideRow({ ride, units }: { ride: RideRecord; units: Settings['units'] }
     <li className="ride-row">
       <span className="ride-title">
         <b>{ride.routeName || 'Untitled route'}</b>
+        {practice && <span className="ride-training">Section practice{practice.timeS === null ? ' · ended early' : ` · ${fmtDuration(practice.timeS)}`}</span>}
         {ride.training && <span className="ride-training">{ride.training.name}{ride.training.completed ? '' : ' · ended early'}</span>}
         {ride.ftpTest && (
           <span className="ride-training">Ramp FTP Test · FTP {ride.ftpTest.ftpW} W <small>(best minute {ride.ftpTest.bestMinuteW} W)</small></span>
@@ -106,6 +114,9 @@ function RideRow({ ride, units }: { ride: RideRecord; units: Settings['units'] }
             {ride.ftpTest && <ApplyFtpButton ftpW={ride.ftpTest.ftpW} compact />}
             {(ride.training || ride.chapters) && (
               <button className="ghost-button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? 'Hide' : ride.chapters ? 'Chapters' : 'Efforts'}</button>
+            )}
+            {practice && practiceRoute && (
+              <Link className="ghost-button" to="/" state={{ section: { routeId: practiceRoute.id, bounds: practice.section } }}>Repeat section</Link>
             )}
             {ride.stravaActivityId && bridge && (
               <button className="ghost-button" onClick={() => void bridge!.openStravaActivity(ride.stravaActivityId!)}>Strava ↗</button>

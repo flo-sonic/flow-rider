@@ -17,6 +17,7 @@ import { metricsBuffer } from './MetricsBuffer'
 import { PacerStore, pacerDistanceAt } from './PacerStore'
 import { RideStore } from './RideStore'
 import { initialMotion, nextMotion, type Motion } from './autoPause'
+import { crossingFraction } from './sectionPractice'
 import { SegmentTimer } from './segmentTimer'
 import { StandDetector } from './standDetector'
 
@@ -53,6 +54,7 @@ export class RideEngine {
   private pid = createGradePID()
   private stand = new StandDetector() // the avatar stands up when the rider does
   private ergGuard = new ErgGuard()
+  private practiceStartS: number | null = null
   private laps: LapRecorder | null = null
   private raceLastLap = false
 
@@ -66,10 +68,14 @@ export class RideEngine {
   start(): void {
     this.running = true
     this.motion = initialMotion()
-    const { points, currentDistanceM } = RouteStore.getState()
+    const { points, currentDistanceM, meta } = RouteStore.getState()
     const lapM = points.length ? points[points.length - 1].distanceFromStartM : 0
     // A partial demo lap cannot serve as a full-lap ghost.
-    this.laps = currentDistanceM === 0 && lapM > 0 ? new LapRecorder(lapM) : null
+    this.practiceStartS = null
+    if (meta.practice) metricsBuffer.practice = {
+      section: meta.practice, routeId: meta.id, routeLengthM: lapM, timeS: null, entrySpeedMs: null,
+    }
+    this.laps = !meta.practice && currentDistanceM === 0 && lapM > 0 ? new LapRecorder(lapM) : null
     this.raceLastLap = !!this.laps && !PacerStore.getState().pacer && !WorkoutStore.getState().workout
     RideStore.getState().setStatus('waiting')
     this.lastTickMs = 0
@@ -177,7 +183,7 @@ export class RideEngine {
     if (this.lastTickMs === 0) this.lastTickMs = nowMs // first tick: dt = 0
     const dtMs = Math.max(0, Math.min(MAX_TICK_MS, nowMs - this.lastTickMs)) // timer and rAF clocks can interleave
     this.lastTickMs = nowMs
-    const dtS = dtMs / 1000
+    let dtS = dtMs / 1000
     const route = RouteStore.getState()
 
     if (this.paused) {
@@ -235,7 +241,19 @@ export class RideEngine {
     }
 
     // Past the top the route starts again at the bottom; the ride only ends when the rider ends it.
-    route.advance(speedMs * dtS)
+    const practice = metricsBuffer.practice
+    const nextM = route.currentDistanceM + speedMs * dtS
+    const endFraction = practice ? crossingFraction(route.currentDistanceM, nextM, practice.section.endM) : null
+    if (practice && this.practiceStartS === null) {
+      const entry = crossingFraction(route.currentDistanceM, nextM, practice.section.startM)
+      if (entry !== null) {
+        this.practiceStartS = RideStore.getState().elapsedS + dtS * entry
+        RideStore.setState({ practiceStartS: this.practiceStartS })
+        practice.entrySpeedMs = this.debug.speedMs + (speedMs - this.debug.speedMs) * entry
+      }
+    }
+    if (endFraction !== null) dtS *= endFraction
+    route.advance(practice && endFraction !== null ? practice.section.endM - route.currentDistanceM : speedMs * dtS)
     const { currentDistanceM: routeM, totalDistanceM: distanceM, lap } = RouteStore.getState()
     const pos = sampleRoute(route.points, routeM)
     if (this.chapterTiming) {
@@ -270,14 +288,23 @@ export class RideEngine {
       }
     }
 
-    this.sampleAccumMs += dtMs
-    if (this.sampleAccumMs >= 1000) {
-      this.sampleAccumMs -= 1000
-      metricsBuffer.push({
+    this.sampleAccumMs += dtS * 1000
+    if (this.sampleAccumMs >= 1000 || endFraction !== null) {
+      this.sampleAccumMs %= 1000
+      const sample = {
         timestampS: Math.floor(Date.now() / 1000),
         power, ...(dev.sourceMode === 'mock' ? { simulated: true as const } : {}), ...(stale ? { powerMissing: true as const } : {}), speedKmh: speedMs * 3.6, cadence, heartRate, distanceM,
         elevationM: pos.elevationM, gradient, lat: pos.lat, lon: pos.lon,
-      })
+      }
+      const last = metricsBuffer.samples.at(-1)
+      if (endFraction !== null && last?.timestampS === sample.timestampS) metricsBuffer.samples[metricsBuffer.length - 1] = sample
+      else metricsBuffer.push(sample)
+    }
+
+    if (practice && endFraction !== null && this.practiceStartS !== null) {
+      practice.timeS = RideStore.getState().elapsedS - this.practiceStartS
+      RideStore.getState().setStatus('finished')
+      this.stop()
     }
 
     const effort = power / Math.max(1, SettingsStore.getState().ftpW)
