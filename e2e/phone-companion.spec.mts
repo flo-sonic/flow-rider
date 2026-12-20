@@ -40,6 +40,21 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
     ])
     await phone.emulateMedia({ colorScheme: 'dark' })
     await phone.getByRole('heading', { name: "Alpe d'Huez", exact: true }).first().waitFor()
+    const manifestLink = phone.locator('link[rel="manifest"]')
+    const manifestResponse = await fetch(await manifestLink.evaluate((link: HTMLLinkElement) => link.href))
+    expect(manifestResponse.headers.get('content-type')).toContain('application/manifest+json')
+    const manifest = await manifestResponse.json() as { icons: { src: string; sizes: string }[] }
+    expect(manifest.icons.map(({ sizes }) => sizes)).toEqual(expect.arrayContaining(['192x192', '512x512']))
+    const touchIcon = phone.locator('link[rel="apple-touch-icon"]')
+    await expect(touchIcon).toHaveAttribute('sizes', '180x180')
+    const touchIconUrl = await touchIcon.evaluate((link: HTMLLinkElement) => link.href)
+    for (const { src, sizes } of [{ src: touchIconUrl, sizes: '180x180' }, ...manifest.icons]) {
+      const response = await fetch(new URL(src, origin))
+      expect(response.status).toBe(200)
+      expect(response.headers.get('content-type')).toBe('image/png')
+      const png = Buffer.from(await response.arrayBuffer())
+      expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`).toBe(sizes)
+    }
     await expect(phone.locator('.route-card')).toHaveCount(10)
     const routeCardBackground = await phone.locator('.route-card').first().evaluate((card) => getComputedStyle(card).backgroundColor)
     const headerBackground = await phone.locator('.top').evaluate((header) => getComputedStyle(header).backgroundColor)
