@@ -22,7 +22,7 @@ export default function PhoneConnect() {
 
   return (
     <div className="phone-connect">
-      <p className="muted">Sync route names, ride summaries and splits to your private phone history. To pair, open the link on your phone or enter the one-time code on its History tab.</p>
+      <p className="muted">Sync route names, ride summaries and workout results to your private phone history. To pair, open the link on your phone or enter the one-time code on its History tab.</p>
       <div className="summary-card-actions">
         <button className="primary-button" disabled={busy} onClick={() => { setCopied(''); setPairNotice(''); setConfirm(false); void makePair() }}>
           {enabled ? 'Create a new pairing code' : 'Enable sync and pair phone'}

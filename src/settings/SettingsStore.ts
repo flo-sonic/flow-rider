@@ -16,8 +16,6 @@ export interface Settings {
   ergMode: boolean // trainings: the trainer holds the target power instead of simulating the road
   maxHrBpm: number // for heart-rate zones; 0 = not set
   liveWorld: boolean // the ride's sky follows the real time of day and weather (and wind) at the route
-  legacyWorlds: string[]
-  landscapePerformance: boolean
   firstRunDone: boolean // the welcome flow has been completed or skipped
   raceRadio: boolean // a team director's announcements during rides
   radioVoice: string // speech voice for the race radio; '' = the most natural one installed
@@ -27,7 +25,7 @@ export interface Settings {
 }
 
 const DEFAULTS: Settings = {
-  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', theme: 'dark', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, landscapePerformance: false, legacyWorlds: [], firstRunDone: false, raceRadio: true, radioVoice: '', hideClock: false, weeklyGoal: null, trainingIntensity: {},
+  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', theme: 'dark', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false, raceRadio: true, radioVoice: '', hideClock: false, weeklyGoal: null, trainingIntensity: {},
 }
 const LOCAL_KEY = 'spinroad.settings'
 

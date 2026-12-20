@@ -4,10 +4,6 @@ import { bridge } from '../bridge'
 import { MIN_HISTORY_DISTANCE_M } from '../ride/history'
 import { metricsBuffer } from '../ride/MetricsBuffer'
 import { RadioStore, setRadioOn, startRaceRadio } from '../radio/RaceRadio'
-import { ChapterStore } from '../ride/ChapterStore'
-import { ChapterTiming } from '../ride/chapterTiming'
-import { routeCheckpoints, routeFingerprint } from '../route/chapters'
-import { ChapterCue } from './ChapterResults'
 import { RideEngine } from '../ride/RideEngine'
 import { RideStore } from '../ride/RideStore'
 import { RouteStore } from '../route/RouteStore'
@@ -40,11 +36,10 @@ import RouteMap from './RouteMap'
 export default function RideScreen() {
   const hasRoute = RouteStore((s) => s.points.length > 1)
   const id = RouteStore(s => s.meta.id)
-  const legacy = SettingsStore(s => s.legacyWorlds.includes(id ?? ''))
   const source = getActiveSource()
   if (!source) return <Navigate to="/" replace />
   if (!hasRoute) return <Navigate to="/route" replace />
-  return hasLandscape(id) && !legacy ? <MappedRide key={id} id={id} /> : <Ride />
+  return hasLandscape(id) ? <MappedRide key={id} id={id} /> : <Ride />
 }
 
 function MappedRide({ id }: { id?: string }) {
@@ -128,14 +123,9 @@ function Ride({ landscape }: { landscape?: Landscape }) {
     const startM = RouteStore.getState().currentDistanceM
     SegmentTimer.getState().reset(startM)
     ScreenshotStore.getState().clear()
-    const world = new WorldScene(canvasRef.current!, {
-      performanceMode: !!landscape && SettingsStore.getState().landscapePerformance,
-    })
+    const world = new WorldScene(canvasRef.current!)
     world.setRoute(route.points, { name: route.name, ...route.meta }, landscape, startM)
-    const checkpoints = !training && !('practice' in route.meta && route.meta.practice) && startM === 0 ? routeCheckpoints(route.points, route.meta.id, route.meta.hairpins) : []
-    ChapterStore.setState({ checkpoints, attempt: null })
     let engine: RideEngine | undefined
-    const revision = checkpoints.length ? routeFingerprint(route.points).catch(() => undefined) : undefined
     worldRef.current = world
     world.setGhost(PacerStore.getState().pacer !== null)
     let alive = true
@@ -144,10 +134,9 @@ function Ride({ landscape }: { landscape?: Landscape }) {
     // The ride (and its clock) starts once the world around the start is complete.
     void world.prepare(startM, { skyline: loadSkyline(route.points, route.meta.id), buildings: loadBuildings(route.meta.id, route.points) },
       (step, done) => { if (alive) setLoading({ step, done }) },
-    ).then(async () => {
-      const fingerprint = await revision
+    ).then(() => {
       if (!alive) return
-      const activeEngine = new RideEngine(world, src, fingerprint ? new ChapterTiming(checkpoints, fingerprint) : undefined)
+      const activeEngine = new RideEngine(world, src)
       engine = activeEngine
       engineRef.current = activeEngine
       activeEngine.start()
@@ -157,7 +146,7 @@ function Ride({ landscape }: { landscape?: Landscape }) {
     })
     const pacer = PacerStore.getState().pacer
     const stopLiveWorld = SettingsStore.getState().liveWorld
-      ? startLiveWorld(world, route.points[0], pacer?.kind === 'plan' ? pacer.weather : location.state?.chapterCalm ? null : undefined)
+      ? startLiveWorld(world, route.points[0], pacer?.kind === 'plan' ? pacer.weather : undefined)
       : () => {}
     if (!SettingsStore.getState().liveWorld && pacer?.kind === 'plan') WeatherStore.getState().useSnapshot(pacer.weather)
     void bridge?.keepAwake(true)
@@ -282,7 +271,6 @@ function Ride({ landscape }: { landscape?: Landscape }) {
               <span>The clock starts with your first pedal stroke.</span>
             </div>
           )}
-          {status === 'riding' && !confirmEnd && !finish && <ChapterCue />}
           {finish && !confirmEnd && <FinishCard {...finish} />}
           {status === 'autopaused' && !confirmEnd && !finish && (
             <div className="ride-banner">

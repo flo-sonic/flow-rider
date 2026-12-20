@@ -174,7 +174,7 @@ rate, cadence, speed, elevation, lap and session totals), flagged as a trainer r
 
 The friends server's homepage lets you browse all preset routes and workouts from a phone.
 Pair from **Settings → Phone companion** on the Mac to see private ride history, workout results,
-section efforts, and climb checkpoints. [Setup and deployment](server/README.md#phone-companion).
+and section efforts. [Setup and deployment](server/README.md#phone-companion).
 
 ## Friends server
 

@@ -1,5 +1,3 @@
-import { ChapterStore } from '../ride/ChapterStore'
-import { ChapterResults } from './ChapterResults'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { bridge, bridgeError, type SubmitResult } from '../bridge'
@@ -47,7 +45,6 @@ export default function SummaryScreen() {
     () => (WorkoutStore.getState().workout?.test === 'ramp' ? rampTestFtp(metricsBuffer.samples.map((x) => x.power)) : undefined),
     [],
   )
-  const chapters = ChapterStore((state) => state.attempt)
   const segmentResults = useMemo(() => SegmentTimer.getState().results, [])
   const routeName = RouteStore((st) => st.name)
   const settings = SettingsStore()
@@ -69,8 +66,7 @@ export default function SummaryScreen() {
     const route = RouteStore.getState()
     const lapM = route.points.length ? route.points[route.points.length - 1].distanceFromStartM : 0
     const ghost = metricsBuffer.bestLap ?? buildGhostTrace(metricsBuffer.samples, lapM)
-    const baseRecord = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost, SettingsStore.getState().ftpW)
-    const record = baseRecord && chapters ? { ...baseRecord, chapters } : baseRecord
+    const record = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost, SettingsStore.getState().ftpW)
     // The ride is safe in the history now (or too short to keep): drop its crash-recovery copy.
     if (record && metricsBuffer.pacing) record.pacing = metricsBuffer.pacing
     if (record) {
@@ -179,7 +175,6 @@ export default function SummaryScreen() {
         )}
         {training && next && !isDemo && <NextTimeCard trainingId={training.id} name={training.name} next={next} />}
 
-        {chapters && <ChapterResults attempt={chapters} rideId={rideId(metricsBuffer.samples)} />}
 
         {segmentResults.length > 0 && <SegmentResults results={segmentResults} />}
 

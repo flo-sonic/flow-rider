@@ -11,13 +11,13 @@ export function usePacingPlan(request: PlanRequest | null) {
   const [result, setResult] = useState<{ request: PlanRequest; plan: PacingPlan | null } | null>(null)
   useEffect(() => {
     if (!request) return
-    const { points, mode, value, config, wind, capW } = request
+    const { points, targetS, config, wind, capW } = request
     let routeCache = cache.get(points)
     if (!routeCache) {
       routeCache = new Map()
       cache.set(points, routeCache)
     }
-    const key = JSON.stringify([mode, value, config, wind, capW])
+    const key = JSON.stringify([targetS, config, wind, capW])
     if (routeCache.has(key)) {
       setResult({ request, plan: routeCache.get(key) ?? null })
       return
