@@ -1,6 +1,7 @@
 // Typed access to the Electron preload bridge. `bridge` is undefined when the renderer
 // runs in a plain browser (e.g. `vite` alone), so every caller has a browser fallback.
 
+import type { PhoneSnapshot } from './companion/model'
 import type { GhostTrace } from './ride/ghost'
 import type { SegmentCandidate } from './route/segments'
 
@@ -17,6 +18,9 @@ export interface LeaderboardEntry { riderId: string; name: string; lapS: number;
 export interface SharedGhost { name: string; lapS: number; startedAt: number; trace: GhostTrace }
 /** `kept`: this lap is now the rider's ghost on the route; rank and count are for their best lap. */
 export interface SubmitResult { kept: boolean; lapS: number; bestS: number; rank: number; of: number }
+
+export interface PhoneStatus { enabled: boolean; includeRoutes: boolean }
+export interface PhonePair { code: string; expiresAt: number; server: string }
 
 export interface Bridge {
   onBleDevices(cb: (devices: BleDeviceInfo[]) => void): () => void
@@ -51,6 +55,11 @@ export interface Bridge {
   stravaKnownSegments(bounds: [number, number, number, number], ids: number[]): Promise<{ candidates: SegmentCandidate[]; records: StravaSegmentRecords[] }>
   stravaSegmentRecords(ids: number[]): Promise<StravaSegmentRecords[]>
   openStravaActivity(activityId: string): Promise<void>
+  phoneStatus(): Promise<PhoneStatus>
+  phonePair(): Promise<PhonePair>
+  phoneIncludeRoutes(enabled: boolean): Promise<PhoneStatus>
+  phoneSync(snapshot: PhoneSnapshot): Promise<{ syncedAt: number } | null>
+  phoneDisable(): Promise<PhoneStatus>
   friendsStatus(): Promise<FriendsStatus>
   friendsJoin(server: string, name: string, invite: string): Promise<FriendsStatus>
   /** Deletes the rider and their ghosts from the server. */

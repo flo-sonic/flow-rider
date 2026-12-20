@@ -1,3 +1,4 @@
+import { bridge } from '../bridge'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { radioVoices, speak, voiceIsBasic } from '../radio/RaceRadio'
@@ -5,6 +6,7 @@ import type { Voice } from '../radio/voices'
 import { CDA_PRESETS, SettingsStore, type CdaPreset } from '../settings/SettingsStore'
 import { diagnosticsReport } from '../support/diagnostics'
 import AppHeader from './AppHeader'
+import PhoneConnect from './PhoneConnect'
 import FriendsConnect from './FriendsConnect'
 import StravaConnect from './StravaConnect'
 import { toast } from './toast'
@@ -128,6 +130,10 @@ export default function SettingsScreen() {
           <p className="muted">Race your friends' ghosts and see who is fastest on each route. Still solo: nobody rides live with you.</p>
           <FriendsConnect />
         </section>
+        {bridge && <section className="settings-section">
+          <h2>Phone companion</h2>
+          <PhoneConnect />
+        </section>}
         <section className="settings-section">
           <h2>Help and legal</h2>
           <p className="muted">

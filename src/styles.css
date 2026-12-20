@@ -796,3 +796,8 @@ select.text-input {
 .chapter-table table { width: 100%; border-collapse: collapse; text-align: left; }
 .chapter-table :is(th, td) { padding: var(--space-2); border-bottom: 1px solid var(--border-subtle); }
 .chapter-table tbody th { white-space: nowrap; }
+
+.phone-connect, .phone-pair { display: grid; gap: var(--space-3); }
+.phone-connect > p { margin: 0; }
+.phone-pair { padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.phone-pair input { max-width: 22rem; font-family: var(--font-mono); }

@@ -1,4 +1,4 @@
-// Vercel function: every path is rewritten here (vercel.json), the original path in `?path=`.
+// Vercel function: API paths are rewritten here (vercel.json), with the original path in `?path=`.
 // Env (Vercel project settings): SPINROAD_INVITE, TURSO_DATABASE_URL, TURSO_AUTH_TOKEN.
 import { createClient } from '@libsql/client'
 import { createHandler } from '../app.mjs'

@@ -10,7 +10,7 @@
     "build": "vite build && electron-builder",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "e2e": "vite build && playwright test"
+    "e2e": "vite build && npm --prefix server run build && playwright test"
   },
   "dependencies": {
     "@fontsource/dm-sans": "5.3.0",

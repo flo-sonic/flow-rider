@@ -25,7 +25,7 @@ export default function FriendsConnect() {
           <span>Riding as {status.name} on {new URL(status.server).host}</span>
           <button className="ghost-button" disabled={busy} onClick={() => void leave()}>Leave</button>
         </div>
-        <small className="muted">Leaving deletes your name and ghosts from the server.</small>
+        <small className="muted">Leaving deletes your name, ghosts and synced phone history from the server.</small>
         {error && <p className="error-text">{error}</p>}
       </>
     )

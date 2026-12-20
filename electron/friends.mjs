@@ -53,3 +53,12 @@ export const leaderboard = async (fetchFn, base, token, routeKey) =>
 
 export const ghost = (fetchFn, base, token, routeKey, riderId) =>
   call(fetchFn, base, `/v1/routes/${encodeURIComponent(routeKey)}/ghosts/${encodeURIComponent(riderId)}`, { token })
+
+export const createPhonePair = (fetchFn, base, token) =>
+  call(fetchFn, base, '/v1/companion/pair', { token, method: 'POST' })
+
+export const syncPhoneHistory = (fetchFn, base, token, snapshot) =>
+  call(fetchFn, base, '/v1/companion/history', { token, method: 'PUT', body: snapshot })
+
+export const disablePhoneHistory = (fetchFn, base, token) =>
+  call(fetchFn, base, '/v1/companion/history', { token, method: 'DELETE' })
