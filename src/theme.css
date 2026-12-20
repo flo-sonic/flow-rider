@@ -1,6 +1,6 @@
 /* Light theme (Settings › Appearance). The ride screen keeps the dark theme: its HUD is glass over
    the 3D world, and the :has() check keeps drawers and toasts opened during a ride dark too. */
-:is(:root[data-theme='light']:not(:has(.ride-screen)), .phone-history-view[data-theme='light']) {
+:root[data-theme='light']:not(:has(.ride-screen)) {
   --neutral-700: #dcdce2;
   --neutral-600: #c0c0c8;
   --fg-1: #16161a;

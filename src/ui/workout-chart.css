@@ -1,0 +1,12 @@
+/* Trainings: power-zone colours (Coggan zones 1–7, % of FTP) */
+.workout-chart polygon { fill: currentColor; stroke: var(--bg-base); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.workout-chart .done { opacity: 0.35; }
+.workout-chart .ftp-line { stroke: var(--fg-3); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.workout-chart .chart-marker { stroke: var(--fg-1); stroke-width: 2; vector-effect: non-scaling-stroke; }
+:is(.workout-chart .z1, .zone-text.z1) { color: var(--z1); }
+:is(.workout-chart .z2, .zone-text.z2) { color: var(--z2); }
+:is(.workout-chart .z3, .zone-text.z3) { color: var(--z3); }
+:is(.workout-chart .z4, .zone-text.z4) { color: var(--z4); }
+:is(.workout-chart .z5, .zone-text.z5) { color: var(--z5); }
+:is(.workout-chart .z6, .zone-text.z6) { color: var(--z6); }
+:is(.workout-chart .z7, .zone-text.z7) { color: var(--z7); }

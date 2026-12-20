@@ -10,6 +10,7 @@
 @import './theme.css';
 @import './ui/buttons.css';
 @import './ui/history-view.css';
+@import './ui/workout-chart.css';
 
 /* App styles on Flux tokens: dark layered surfaces, 1px low-opacity borders, one electric-blue
    accent used for primary actions, selection and data highlights. */
@@ -385,17 +386,6 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .ride-warnings { position: absolute; top: 76px; left: var(--space-6); display: flex; flex-direction: column; gap: var(--space-1\.5); pointer-events: none; }
 .ride-warning { padding: 5px 12px; border-radius: var(--radius-full); background: rgba(64, 30, 8, 0.85); border: 1px solid rgba(245, 158, 11, 0.4); color: var(--fg-warning); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 
-/* Trainings: power-zone colours (Coggan zones 1–7, % of FTP) */
-.workout-chart polygon { stroke: var(--bg-base); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.workout-chart .z1 { fill: var(--z1); } .workout-chart .z2 { fill: var(--z2); } .workout-chart .z3 { fill: var(--z3); }
-.workout-chart .z4 { fill: var(--z4); } .workout-chart .z5 { fill: var(--z5); } .workout-chart .z6 { fill: var(--z6); }
-.workout-chart .z7 { fill: var(--z7); }
-.workout-chart .done { opacity: 0.35; }
-.workout-chart .ftp-line { stroke: var(--fg-3); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
-.workout-chart .chart-marker { stroke: var(--fg-1); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.zone-text.z1 { color: var(--z1); } .zone-text.z2 { color: var(--z2); } .zone-text.z3 { color: var(--z3); }
-.zone-text.z4 { color: var(--z4); } .zone-text.z5 { color: var(--z5); } .zone-text.z6 { color: var(--z6); }
-.zone-text.z7 { color: var(--z7); }
 
 .workout-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--space-3); }
 .workout-thumb { display: block; width: 100%; height: 70px; background: var(--bg-base); border-bottom: 1px solid var(--border-subtle); }

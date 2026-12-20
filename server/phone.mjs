@@ -100,7 +100,6 @@ function snapshotOf(body) {
   })
   return {
     version: 1, units: body.units === 'imperial' ? 'imperial' : 'metric',
-    ...(body.theme === 'light' || body.theme === 'dark' ? { theme: body.theme } : {}),
     ...(Object.hasOwn(body, 'weeklyGoal') && { weeklyGoal: goalOf(body.weeklyGoal) }),
     rides, routes,
   }

@@ -38,8 +38,11 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
         return window.loadURL(url)
       }, origin),
     ])
+    await phone.emulateMedia({ colorScheme: 'dark' })
     await phone.getByRole('heading', { name: "Alpe d'Huez", exact: true }).first().waitFor()
     await expect(phone.locator('.route-card')).toHaveCount(10)
+    const routeCardBackground = await phone.locator('.route-card').first().evaluate((card) => getComputedStyle(card).backgroundColor)
+    const headerBackground = await phone.locator('.top').evaluate((header) => getComputedStyle(header).backgroundColor)
     await expect(phone.locator('.route-card img[srcset*="1920w"]')).toHaveCount(10)
     await expect.poll(() => phone.locator('.hero img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await phone.evaluate(() => innerWidth))
@@ -49,10 +52,22 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
     await phone.getByRole('link', { name: 'Training', exact: true }).click()
     const catalogue = await (await fetch(origin + '/catalogue.json')).json()
     await expect(phone.locator('.workout-card')).toHaveCount(catalogue.workouts.length)
+    const ramp = phone.locator('.workout-card', { hasText: 'Ramp FTP Test' })
+    const rampColors = await ramp.locator('polygon').evaluateAll((bars) => bars.map((bar) => getComputedStyle(bar).fill))
+    expect(new Set(rampColors).size).toBeGreaterThan(3)
+    await ramp.click()
+    await expect(phone.getByRole('heading', { name: 'Intervals' })).toBeVisible()
+    expect(await phone.locator('.interval-zone').evaluateAll((dots) =>
+      dots.map((dot) => getComputedStyle(dot).backgroundColor))).toEqual(rampColors)
+    expect(await phone.locator('.workout-chart polygon').evaluateAll((bars) =>
+      bars.map((bar) => getComputedStyle(bar).fill))).toEqual(rampColors)
+    await phone.getByRole('link', { name: 'All training', exact: false }).click()
     await phone.getByLabel('Duration').selectOption('long')
     await expect.poll(() => phone.locator('.workout-card').count()).toBeLessThan(catalogue.workouts.length)
     await phone.getByRole('link', { name: 'History', exact: true }).click()
     await expect(phone.getByRole('heading', { name: 'Pair your phone' })).toBeVisible()
+    await expect(phone.locator('.pair-form')).toHaveCSS('background-color', routeCardBackground)
+    await expect(phone.locator('.top')).toHaveCSS('background-color', headerBackground)
 
     await desktop.getByRole('button', { name: 'Skip setup' }).click()
     await desktop.evaluate(() => localStorage.setItem('spinroad.routes', JSON.stringify([{
@@ -60,6 +75,11 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
       waypoints: [{ lat: 45, lon: 6, elevationM: 500 }, { lat: 45.01, lon: 6, elevationM: 550 }],
     }])))
     await desktop.reload()
+    await desktop.getByRole('link', { name: 'Training', exact: true }).click()
+    const macRamp = desktop.locator('.workout-card', { hasText: 'Ramp FTP Test' })
+    await expect(macRamp).toBeVisible()
+    expect(await macRamp.locator('polygon').evaluateAll((bars) =>
+      bars.map((bar) => getComputedStyle(bar).fill))).toEqual(rampColors)
     await desktop.getByRole('link', { name: 'History', exact: true }).click()
     await desktop.getByRole('button', { name: 'Set a weekly goal' }).click()
     await desktop.getByLabel('Goal type').selectOption('distance')
@@ -77,6 +97,8 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
     await phone.getByLabel('Pairing code').fill(code)
     await phone.getByRole('button', { name: 'Pair phone', exact: true }).click()
     await expect(phone.getByRole('heading', { name: 'Last 12 weeks' })).toBeVisible()
+    await expect(desktop.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(phone.locator('.progress-card').first()).toHaveCSS('background-color', routeCardBackground)
     await desktop.getByRole('link', { name: 'History', exact: true }).click()
     await expect(desktop.getByRole('heading', { name: 'Fitness and form' })).toBeVisible()
     for (const selector of ['.weekly-goal-value', '.progress-caption', '.fitness-stats', '.week-title', '.history-alltime']) {
@@ -97,14 +119,8 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
     await expect(phone.locator('.effort-table')).not.toContainText('143 bpm')
     await phone.reload()
     await expect(phone.locator('.effort-table')).toContainText('220 W')
+    await expect(phone.locator('.detail-card').first()).toHaveCSS('background-color', routeCardBackground)
     await desktop.getByRole('link', { name: 'Settings', exact: true }).click()
-    await desktop.getByRole('button', { name: 'Light', exact: true }).click()
-    await expect.poll(async () => {
-      const data = await phone.evaluate(async () => (await fetch('/v1/phone/history')).json())
-      return data.snapshot?.theme
-    }).toBe('light')
-    await phone.reload()
-    await expect(phone.locator('.phone-history-view')).toHaveAttribute('data-theme', 'light')
     await phone.getByRole('link', { name: 'Routes', exact: true }).click()
     await expect(phone.locator('.route-card')).toHaveCount(10)
     await desktop.getByRole('checkbox', { name: 'Include my imported routes', exact: false }).check()
