@@ -34,7 +34,7 @@ test('training: compact panel in the middle, the steps ahead on the left', async
   await training.locator('.workout-card', { hasText: '4 × 5 min VO2max' }).click()
   await training.getByRole('button', { name: 'Choose a route →' }).click()
   await training.locator('.route-card', { hasText: "Alpe d'Huez" }).click()
-  await training.getByRole('button', { name: 'Start demo ride' }).click()
+  await training.getByRole('button', { name: 'Follow the training' }).click()
   const loading = page.getByRole('progressbar', { name: 'Loading the ride' })
   await expect(loading).toBeVisible({ timeout: 20_000 })
   await expect(loading).toBeHidden({ timeout: 60_000 })

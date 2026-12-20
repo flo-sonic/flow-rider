@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-test('Home keeps the primary action visible and filters Training with the keyboard', async () => {
+test('Home keeps demo actions secondary and filters Training with the keyboard', async () => {
   const userData = await mkdtemp(path.join(tmpdir(), 'switchback-home-'))
   await writeFile(path.join(userData, 'rides.json'), JSON.stringify([{
     id: 'completed-alpe', startedAt: 1_767_225_600, routeName: "Alpe d'Huez",
@@ -16,7 +16,9 @@ test('Home keeps the primary action visible and filters Training with the keyboa
     await page.getByRole('button', { name: 'Skip setup' }).click()
     for (const [width, height] of [[1280, 720], [1440, 847]]) {
       await app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setContentSize(...bounds), [width, height] as [number, number])
-      await expect(page.getByRole('button', { name: 'Start demo ride' })).toBeInViewport({ ratio: 1 })
+      await expect(page.getByRole('button', { name: 'Start demo ride' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Scripted intervals' })).toHaveClass(/secondary-button/)
+      await expect(page.getByRole('button', { name: 'I set the power', exact: false })).toBeEnabled()
     }
     await page.locator('.route-card', { hasText: "Alpe d'Huez" }).click()
     const preview = page.getByRole('complementary', { name: 'Selected route' })

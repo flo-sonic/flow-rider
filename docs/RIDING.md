@@ -17,8 +17,10 @@ from their panel.
 time estimate and device status. Paired devices are remembered and reconnect on their own. Each
 reading expires independently after five seconds. The trainer supplies fresh watts if your
 external power meter drops out. Switchback shows a power warning if it has no recent watts from
-either device. With no trainer or power meter connected, **Start demo ride** uses simulated power
-from scripted intervals or the arrow keys (↑/↓ = ±10 W, Shift = ±50 W).
+either device. With no trainer or power meter connected, **Scripted intervals** starts a demo ride
+with simulated power. **I set the power** starts a demo with power controlled by the arrow keys
+(↑/↓ = ±10 W, Shift = ±50 W). In Training, **Follow the training** starts a demo that follows
+the workout targets.
 
 At the top you ride under a finish gantry (ARRIVÉE, ARRIVO or FINISH, after the local
 language): confetti, a card with your time, and a call from the race radio. You carry on from the
@@ -61,8 +63,8 @@ You race one partner at a time.
 - **Friends**: the route's leaderboard on your friends server, fastest lap per rider. The fastest
   rider is selected; click another row to race that rider's ghost instead. Needs joining a
   friends server first (below).
-- **Target time** uses the ride's momentum model and displayed watt targets. The plan asks
-  for more power on steeper sections and shows the estimated finish at that power. With live
+- **Target time** calculates power targets to reach your chosen lap time. The plan asks for
+  more power on steeper sections and shows the estimated finish. With live
   time and weather enabled, the forecast wind at the route start is fixed for the plan and the
   whole ride. The preview says when it uses calm conditions. The HUD shows the power to hold
   and the ghost's gap.
