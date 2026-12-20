@@ -30,7 +30,6 @@ export interface PhoneRide {
   ftpBestMinuteW?: number
   stress?: RideStress
   zones?: ZoneSplit
-  splits: { label: string; elapsedS: number | null }[]
   training?: { id?: string; ftpW?: number; name: string; completed: boolean; efforts: { label: string; durationS: number | null; targetW: number | null; avgPowerW: number | null }[] }
   practice?: { startM: number | null; endM: number | null; timeS: number | null }
   pacing?: { expectedS: number | null; actualS: number | null }
@@ -63,7 +62,7 @@ export function phoneSnapshot(
   return {
     version: 1, units, weeklyGoal, routes: routes.map(phoneRoute),
     rides: rides.map((ride) => {
-      const { id, routeName, startedAt, summary, ghost, ftpTest, training, practice, chapters, pacing, zones } = ride
+      const { id, routeName, startedAt, summary, ghost, ftpTest, training, practice, pacing, zones } = ride
       const stress = rideStress(ride, ftpW)
       return {
         id, routeName, startedAt,
@@ -73,7 +72,6 @@ export function phoneSnapshot(
         ...(ftpTest && { ftpBestMinuteW: ftpTest.bestMinuteW }),
         ...(stress && { stress }),
         ...(weeklyGoal && zones && startedAt >= goalZonesSince && { zones }),
-        splits: chapters?.splits.map(({ label, elapsedS }) => ({ label, elapsedS })) ?? [],
         ...(training && { training: {
           id: training.id, ftpW: training.ftpW, name: training.name, completed: training.completed,
           efforts: training.efforts.map(({ label, durationS, targetW, avgPower }) => ({ label, durationS, targetW, avgPowerW: avgPower })),

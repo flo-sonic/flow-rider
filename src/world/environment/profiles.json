@@ -491,8 +491,7 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      },
-      "preview": true
+      }
     },
     "zoncolan": {
       "style": "alpine",
@@ -505,8 +504,7 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      },
-      "preview": true
+      }
     },
     "tourmalet": {
       "style": "pyrenean",
@@ -518,8 +516,7 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      },
-      "preview": true
+      }
     },
     "mont-ventoux": {
       "style": "limestone",
@@ -531,8 +528,7 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      },
-      "preview": true
+      }
     },
     "chianti": {
       "style": "mediterranean",
@@ -544,8 +540,7 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      },
-      "preview": true
+      }
     },
     "sa-calobra": {
       "style": "mediterranean",
@@ -558,8 +553,7 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      },
-      "preview": true
+      }
     },
     "flanders": {
       "style": "lowlands",
@@ -599,8 +593,7 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      },
-      "preview": true
+      }
     },
     "oosterschelde": {
       "style": "lowlands",
@@ -612,8 +605,7 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      },
-      "preview": true
+      }
     },
     "richmond-park": {
       "style": "english",
@@ -625,8 +617,7 @@
         "buildings": true,
         "road": true,
         "atmosphere": true
-      },
-      "preview": true
+      }
     }
   }
 }

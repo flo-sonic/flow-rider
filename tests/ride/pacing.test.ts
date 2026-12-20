@@ -6,7 +6,7 @@ import { PRESETS } from '../../src/route/presets'
 import { buildGhostTrace, ghostDistanceAt, ghostLapTimeS, ghostTimeAt, isGhostTrace, sameRoute } from '../../src/ride/ghost'
 import { toRecord, parseRides } from '../../src/ride/history'
 import type { RideSample } from '../../src/ride/MetricsBuffer'
-import { buildPacingPlan, buildPowerPlan, parseDuration, planDistanceAt, planPowerAt, planTimeAt } from '../../src/ride/pacing'
+import { buildPacingPlan, parseDuration, planDistanceAt, planPowerAt, planTimeAt } from '../../src/ride/pacing'
 import { buildRoute, type Waypoint } from '../../src/route/RouteBuilder'
 
 /** Straight north, 10 m spacing, elevation from a function of distance. */
@@ -105,23 +105,18 @@ describe('pacing plan', () => {
     }
   }, 45_000)
 
-  it('keeps the same power budget in wind and caps every displayed target', () => {
+  it('caps every displayed target when wind makes the requested time unachievable', () => {
     const cap = 175
-    const calm = buildPowerPlan(points, 170, DEFAULT_PHYSICS, null, cap)!
     const wind = { windSpeedMs: 6, windFromDeg: 0 }
-    const windy = buildPowerPlan(points, 170, DEFAULT_PHYSICS, wind, cap)!
-    expect(windy.powerW).toEqual(calm.powerW)
-    expect(Math.max(...windy.powerW)).toBe(cap)
-    expect(windy.totalS).toBeGreaterThan(calm.totalS)
-    expect(replay(points, windy.powerW, wind.windSpeedMs, wind.windFromDeg)).toBeCloseTo(windy.totalS, 0)
     const capped = buildPacingPlan(points, 60, DEFAULT_PHYSICS, wind, cap)!
     expect(capped.feasible).toBe(false)
     expect(Math.max(...capped.powerW)).toBe(cap)
+    expect(replay(points, capped.powerW, wind.windSpeedMs, wind.windFromDeg)).toBeCloseTo(capped.totalS, 0)
   })
 
-  it('shares the same split trajectory for power, time and the pace partner', () => {
+  it('uses the same trajectory for time and distance along the pace plan', () => {
     const config = { ...DEFAULT_PHYSICS, riderMassKg: 105, CdA: 0.4 }
-    const plan = buildPowerPlan(points, 180, config, { windSpeedMs: 5, windFromDeg: 0 }, 250)!
+    const plan = buildPacingPlan(points, 600, config, { windSpeedMs: 5, windFromDeg: 0 }, 250)!
     for (const distance of [150, 1000, 1700, 2000, 2700]) {
       const t = planTimeAt(plan, points, distance)
       expect(planDistanceAt(plan, points, t)).toBeCloseTo(distance, 5)

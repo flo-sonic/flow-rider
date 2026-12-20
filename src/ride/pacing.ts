@@ -63,17 +63,6 @@ function preparePlan(points: RoutePoint[], config: PhysicsConfig, wind: RouteWin
   return { lengthM, capW, simulate }
 }
 
-export function buildPowerPlan(
-  points: RoutePoint[], baseW: number, config: PhysicsConfig, wind: RouteWind | null = null, maxPowerW = MAX_POWER_W,
-): PacingPlan | null {
-  if (!Number.isFinite(baseW) || baseW < 5 || baseW > maxPowerW) return null
-  const prepared = preparePlan(points, config, wind, maxPowerW)
-  if (!prepared) return null
-  const result = prepared.simulate(baseW)
-  if (!Number.isFinite(result.totalS)) return null
-  return { ...result, targetS: result.totalS, routeLengthM: prepared.lengthM, averageW: Math.round(result.averageW), feasible: true }
-}
-
 export function buildPacingPlan(
   points: RoutePoint[], targetS: number, config: PhysicsConfig, wind: RouteWind | null = null, maxPowerW = MAX_POWER_W,
 ): PacingPlan | null {

@@ -25,8 +25,7 @@ language): confetti, a card with your time, and a call from the race radio. You 
 bottom for another lap; the ride ends when you end it.
 
 Routes with a mapped world list **Preview** buttons (e.g. "Preview lower switchbacks") that start
-a demo ride at that point, and every route but the Stelvio shows **Enhanced scenery (preview)**:
-untick it to ride that route in the older procedural world.
+a demo ride at that point.
 
 ## Trainings
 
@@ -136,8 +135,6 @@ in the open meadows (red deer in Richmond Park, cows on Alpine pastures, sheep i
 and Mallorca) and look up as you pass; birds cross the road; trees and grass bend in the live wind.
 Imported routes get the same world on their first ride in the desktop app (downloading heights,
 land cover and buildings, then cached); offline, they ride in the procedural world.
-Settings → **Detailed scenery performance mode** trades smoother edges and sharper shadows for
-speed.
 
 Roadside detail is derived from the route itself: guard rails on the outside of hairpins and
 tight bends, low stone walls where the ground drops away, kilometre posts (on climbs, cyclist

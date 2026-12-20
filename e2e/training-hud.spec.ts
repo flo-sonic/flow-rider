@@ -35,7 +35,9 @@ test('training: compact panel in the middle, the steps ahead on the left', async
   await training.getByRole('button', { name: 'Choose a route →' }).click()
   await training.locator('.route-card', { hasText: "Alpe d'Huez" }).click()
   await training.getByRole('button', { name: 'Start demo ride' }).click()
-  await expect(page.getByRole('progressbar', { name: 'Loading the ride' })).toBeHidden({ timeout: 30_000 })
+  const loading = page.getByRole('progressbar', { name: 'Loading the ride' })
+  await expect(loading).toBeVisible({ timeout: 20_000 })
+  await expect(loading).toBeHidden({ timeout: 60_000 })
   await expect(page.getByText('Start pedalling to begin')).toBeHidden({ timeout: 20_000 })
 
   // Warm-up, then 4 intervals with 3 recoveries between them, then the cool-down: 9 steps.

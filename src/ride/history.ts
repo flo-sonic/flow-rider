@@ -1,6 +1,5 @@
 // Ride history: one small record per finished ride (key facts only, no per-second data).
 // Pure list operations; HistoryStore handles loading and saving.
-import { isChapterAttempt, type ChapterAttempt } from './chapterTiming'
 import type { TrainingResult } from '../workout/result'
 import { isGhostTrace, type GhostTrace } from './ghost'
 import { isPracticeResult, type PracticeResult } from './sectionPractice'
@@ -22,7 +21,6 @@ export interface RideRecord {
   pacing?: PacingResult
   ftpW?: number // the rider's FTP when riding it, for training load (absent in rides saved before it was added)
   stravaActivityId?: string
-  chapters?: ChapterAttempt
 }
 
 /** A ramp test's outcome: FTP is 75 % of the best minute. */
@@ -98,7 +96,6 @@ export function parseRides(raw: unknown): RideRecord[] {
   // A malformed training result, FTP test result or ghost drops that part, not the ride.
   const clean = (r: RideRecord): RideRecord => {
     const out = { ...r }
-    if (out.chapters !== undefined && !isChapterAttempt(out.chapters)) delete out.chapters
     const t = out.training
     if (t !== undefined && !(typeof t?.name === 'string' && Array.isArray(t.efforts))) delete out.training
     if (out.practice !== undefined && !isPracticeResult(out.practice)) delete out.practice

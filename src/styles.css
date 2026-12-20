@@ -293,9 +293,7 @@ code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg
   .home-section > .route-preview { position: static; }
 }
 .route-loading { display: grid; place-items: center; }
-.home-duration { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-.home-recent { margin: 0 0 var(--space-4); }
-.home-recent p { margin: var(--space-1) 0 0; }
+.home-duration { margin-top: var(--space-2); }
 .route-preview h2 { overflow-wrap: anywhere; }
 .route-checkpoint-still { margin: 0; position: relative; overflow: hidden; border-radius: var(--radius-md); background: var(--bg-base); }
 .route-checkpoint-still img { width: 100%; height: auto; aspect-ratio: 3 / 1; object-fit: cover; display: block; }
@@ -325,10 +323,12 @@ code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg
 .preview-actions { display: flex; flex-direction: column; gap: var(--space-2); }
 .preview-actions .big { align-self: stretch; }
 
-.practice-picker summary { cursor: pointer; }
+.practice-picker summary { display: block; }
+.practice-picker summary::-webkit-details-marker { display: none; }
 .practice-picker .secondary-button { width: 100%; }
 .practice-bounds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin: var(--space-2) 0; }
-.practice-bounds input { min-width: 0; width: 100%; }
+.practice-bounds input { min-width: 0; width: 100%; appearance: textfield; }
+.practice-bounds input::-webkit-inner-spin-button { appearance: none; }
 .practice-picker p { margin: var(--space-2) 0; }
 
 /* Welcome (first launch) */
@@ -591,7 +591,7 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .seg-foot .ahead { color: var(--fg-success); font-family: var(--font-mono); }
 .seg-foot .behind { color: var(--fg-warning); font-family: var(--font-mono); }
 
-select.text-input {
+select.text-input, .practice-picker summary {
   appearance: none; padding-right: 32px; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23a1a1aa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 10px center;
@@ -621,9 +621,6 @@ select.text-input {
 .steps-more { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); padding: var(--space-1\.5) var(--space-3); background: rgba(14, 14, 16, 0.8); backdrop-filter: blur(12px); border-radius: var(--radius-md); font-size: var(--text-xs); color: var(--fg-2); }
 .steps-more b { font-weight: var(--weight-semibold); color: var(--fg-1); }
 
-.route-chapters summary { cursor: pointer; }
-.route-chapters ol { margin: var(--space-2) 0 0; padding-left: var(--space-5); }
-.route-chapters small { color: var(--fg-2); }
 .phone-connect, .phone-pair { display: grid; gap: var(--space-3); }
 .phone-connect > p { margin: 0; }
 .phone-pair { padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }

@@ -95,7 +95,6 @@ export type PrepareStep = 'mountains' | 'villages' | 'terrain' | 'forest' | 'sha
 
 /** `size`: render at this fixed size (the flyover video) instead of filling the canvas's parent. */
 export interface WorldSceneOptions {
-  performanceMode?: boolean
   size?: { width: number; height: number }
 }
 
@@ -154,7 +153,7 @@ export class WorldScene {
   private birds = new Birds()
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly options: WorldSceneOptions = {}) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !options.performanceMode, powerPreference: 'high-performance' })
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(options.size ? 1 : Math.min(window.devicePixelRatio, 2))
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
@@ -173,7 +172,7 @@ export class WorldScene {
     const sun = this.sun
     sun.position.copy(SUN_DIRECTION).multiplyScalar(SUN_DISTANCE)
     sun.castShadow = true
-    sun.shadow.mapSize.setScalar(options.performanceMode ? SHADOW_MAP / 2 : SHADOW_MAP)
+    sun.shadow.mapSize.setScalar(SHADOW_MAP)
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.04
     this.rider.group.traverse((o) => (o.castShadow = o.receiveShadow = o instanceof THREE.Mesh))
@@ -217,7 +216,7 @@ export class WorldScene {
     this.cornering = new Cornering(this.path)
     this.cornering.reset(this.pacing.at(startM))
     this.ghostCornering = null
-    this.scenery = landscape?.environment.features.vegetation ? new Forest(this.points, field, landscape, this.wind, this.options.performanceMode ? 54 : 72) : new ScenerySpawner(this.points, field, this.wind)
+    this.scenery = landscape?.environment.features.vegetation ? new Forest(this.points, field, landscape, this.wind) : new ScenerySpawner(this.points, field, this.wind)
     if (this.scenery instanceof Forest) this.scenery.applyTextures()
     this.road = buildRoadMesh(this.path.densify(ROAD_STEP_M, ROAD_EXTEND_M), info.surfaces, 1, landscape?.environment.features.road ? field : undefined)
     // Roadside furniture from the route as given (the smoothing keeps distances, so it lines up).

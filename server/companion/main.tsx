@@ -16,7 +16,6 @@ import './history.css'
 type Route = PhoneRoute & {
   photo?: { src: string; srcSet: string }
   hairpins?: number
-  checkpoints?: { label: string; distanceM: number }[]
 }
 type Catalogue = { routes: Route[]; workouts: Workout[] }
 type HistoryData = { snapshot: PhoneSnapshot | null; syncedAt: number | null }
@@ -278,10 +277,6 @@ function RouteDetail({ route, units, imported, pending }: { route?: Route; units
             <ElevationChart values={route.profile} large />
             {route.hairpins && <p>{route.hairpins} numbered bends</p>}
           </div>
-          {!!route.checkpoints?.length && <section className="card detail-card">
-            <h2>Climb checkpoints</h2>
-            <ul className="rows">{route.checkpoints.map((point) => <li key={point.distanceM}><span>{point.label}</span><b>{distance(point.distanceM, units, 2)}</b></li>)}</ul>
-          </section>}
           {!imported && <a className="button" href={`${DEMO}#/?route=${encodeURIComponent(route.id)}`}>Try this route in the 3D demo ↗</a>}
         </>
       )}
@@ -446,21 +441,6 @@ function RideDetail({ ride, units }: { ride?: PhoneRide; units: Units }) {
         <h2>Section practice</h2>
         <p>{optional(ride.practice.startM, (m) => distance(m, units, 2))} to {optional(ride.practice.endM, (m) => distance(m, units, 2))}</p>
         <p>{ride.practice.timeS === null ? 'Ended before the finish' : `Timed section · ${fmtDuration(ride.practice.timeS)}`}</p>
-      </section>}
-      {ride.splits.length > 0 && <section className="card detail-card">
-        <h2>Climb chapters</h2>
-        <div className="chapter-table">
-          <table>
-            <thead><tr><th scope="col">Checkpoint</th><th scope="col">Split</th><th scope="col">Elapsed</th></tr></thead>
-            <tbody>{ride.splits.map((split, index) => {
-              const previousTime = index === 0 ? 0 : ride.splits[index - 1].elapsedS
-              const elapsed = split.elapsedS
-              const splitTime = elapsed === null || previousTime === null ? null : elapsed - previousTime
-              return <tr key={index}><th scope="row">{split.label}</th><td>{optional(splitTime, fmtDuration)}</td>
-                <td>{optional(elapsed, fmtDuration)}</td></tr>
-            })}</tbody>
-          </table>
-        </div>
       </section>}
       {training && <section className="card detail-card">
         <h2>{training.name}</h2>
