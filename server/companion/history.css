@@ -7,33 +7,32 @@
 @import '@fontsource/jetbrains-mono/latin-400.css';
 @import '@fontsource/jetbrains-mono/latin-500.css';
 
-@import '../../src/flux.css';
-@import '../../src/theme.css';
 @import '../../src/ui/buttons.css';
 @import '../../src/ui/history-view.css';
 
 .phone-history-view {
-  min-height: 100dvh;
-  background: var(--bg-base);
+  --bg-base: var(--canvas);
+  --bg-raised: var(--surface);
+  --bg-elevated: #e8ede2;
+  --bg-hover: #eff0e9;
+  --neutral-700: var(--edge);
+  --border-subtle: var(--edge);
+  --border-default: var(--edge);
+  --border-strong: var(--control-edge);
+  --border-focus: var(--focus-ring);
+  --fg-1: var(--ink);
+  --fg-2: var(--muted);
+  --fg-3: var(--muted);
+  --fg-accent: var(--forest);
+  --accent-500: var(--forest);
+  --fg-success: var(--forest);
+  --fg-warning: var(--focus-ring);
+  --fg-error: var(--error-ink);
   color: var(--fg-1);
-  color-scheme: dark;
   font: var(--text-base)/var(--leading-normal) var(--font-body);
 }
 
-.phone-history-view[data-theme='dark'] { --fg-3: #9696a3; }
-.phone-history-view[data-theme='light'] { color-scheme: light; }
-.phone-history-view .top { background: var(--bg-base); color: var(--fg-1); border-bottom: 1px solid var(--border-subtle); }
-.phone-history-view .brand { font-family: var(--font-display); color: var(--fg-1); letter-spacing: var(--tracking-tighter); }
-.phone-history-view .brand > span > span {
-  background: linear-gradient(90deg, #ff7a3d, #ff4d8d);
-  background-clip: text;
-  color: transparent;
-}
-.phone-history-view .brand small, .phone-history-view .tabs a { color: var(--fg-2); }
-.phone-history-view .demo-link, .phone-history-view .tabs, .phone-history-view .footer { border-color: var(--border-default); }
-.phone-history-view .tabs a[aria-current] { color: var(--fg-1); border-bottom-color: var(--accent-500); }
-.phone-history-view .tabs a:hover, .phone-history-view .demo-link:hover { color: var(--fg-accent); }
-.phone-history-view .footer, .phone-history-view .muted, .phone-history-view p { color: var(--fg-2); }
+.phone-history-view .muted, .phone-history-view p { color: var(--fg-2); }
 .phone-history-view .error { color: var(--fg-error); }
 
 .phone-history-view :is(h1, h2, h3) { font-family: var(--font-display); color: var(--fg-1); }
@@ -48,15 +47,6 @@
 .phone-history-view .back:hover, .phone-history-view .ride-title a:hover { color: var(--fg-accent); }
 .phone-history-view :focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
 
-.phone-history-view :is(.notice, .card) {
-  background: var(--bg-raised);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  color: var(--fg-1);
-}
-
-.phone-history-view input { background: var(--bg-overlay); color: var(--fg-1); border-color: var(--border-default); }
-.phone-history-view input::placeholder { color: var(--fg-3); }
 .phone-history-view .history-main { --ride-cols: minmax(0, 1.8fr) repeat(3, minmax(0, 0.9fr)) minmax(0, 1.25fr); margin: 0; padding: 0; max-width: none; }
 .phone-history-view .history-main > h1 { margin-bottom: var(--space-3); }
 .phone-history-view .sync-status { margin: 0 0 var(--space-4); color: var(--fg-3); }

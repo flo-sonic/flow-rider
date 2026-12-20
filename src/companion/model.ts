@@ -39,7 +39,6 @@ export interface PhoneRide {
 export interface PhoneSnapshot {
   version: 1
   units: 'metric' | 'imperial'
-  theme?: Settings['theme']
   weeklyGoal?: WeeklyGoal | null
   rides: PhoneRide[]
   routes: PhoneRoute[]
@@ -55,14 +54,14 @@ export function phoneRoute({ id, name, subtitle, points, distanceM, elevationGai
 }
 
 export function phoneSnapshot(
-  rides: RideRecord[], routes: ImportedRoute[], settings: Pick<Settings, 'units' | 'theme' | 'weeklyGoal' | 'ftpW'>, nowMs = Date.now(),
+  rides: RideRecord[], routes: ImportedRoute[], settings: Pick<Settings, 'units' | 'weeklyGoal' | 'ftpW'>, nowMs = Date.now(),
 ): PhoneSnapshot {
-  const { units, theme, weeklyGoal, ftpW } = settings
+  const { units, weeklyGoal, ftpW } = settings
   // Only recent zone aggregates are needed for the current goal. Include the previous week
   // so its Sunday rides still count if the phone is in a different time zone.
   const goalZonesSince = addWeeks(weekStartS(nowMs), -1)
   return {
-    version: 1, units, theme, weeklyGoal, routes: routes.map(phoneRoute),
+    version: 1, units, weeklyGoal, routes: routes.map(phoneRoute),
     rides: rides.map((ride) => {
       const { id, routeName, startedAt, summary, ghost, ftpTest, training, practice, chapters, pacing, zones } = ride
       const stress = rideStress(ride, ftpW)

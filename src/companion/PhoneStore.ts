@@ -100,7 +100,7 @@ export function startPhoneSync() {
     if (PhoneStore.getState().includeRoutes && next.routes !== prev.routes) store.sync()
   })
   SettingsStore.subscribe((next, prev) => {
-    if (next.units !== prev.units || next.theme !== prev.theme || next.weeklyGoal !== prev.weeklyGoal || next.ftpW !== prev.ftpW) store.sync()
+    if (next.units !== prev.units || next.weeklyGoal !== prev.weeklyGoal || next.ftpW !== prev.ftpW) store.sync()
   })
   FriendsStore.subscribe((next, prev) => {
     if (prev.status?.joined && !next.status?.joined) {

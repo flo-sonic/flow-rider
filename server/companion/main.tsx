@@ -8,7 +8,8 @@ import HistoryContent from '../../src/ui/HistoryContent'
 import HistoryRideRow from '../../src/ui/HistoryRideRow'
 import TrainingResultTable, { trainingStatus } from '../../src/ui/TrainingResultTable'
 import { WeeklyGoalProgress } from '../../src/ui/WeeklyGoalProgress'
-import type { Workout } from '../../src/workout/workouts'
+import WorkoutChart from '../../src/ui/WorkoutChart'
+import { powerZone, POWER_ZONE_NAMES, type Workout } from '../../src/workout/workouts'
 import './styles.css'
 import './history.css'
 
@@ -144,8 +145,7 @@ function App() {
   }
 
   return (
-    <div className={tab === 'history' ? 'phone-history-view' : undefined}
-      data-theme={tab === 'history' ? phone?.snapshot?.theme ?? 'dark' : undefined}>
+    <>
       <header className="top">
         <div className="shell top-inner">
           <a className="brand" href="#routes">
@@ -161,7 +161,7 @@ function App() {
         </nav>
       </header>
 
-      <main className="shell">
+      <main className={tab === 'history' ? 'shell phone-history-view' : 'shell'}>
         {tab !== 'history' && !catalogue ? (
           <section className="notice" role="status">
             {catalogueError || 'Loading the Switchback catalogue…'}
@@ -197,7 +197,7 @@ function App() {
         )}
       </main>
       <footer className="shell footer"><a href={DEMO}>Switchback browser demo ↗</a></footer>
-    </div>
+    </>
   )
 }
 
@@ -289,23 +289,6 @@ function RouteDetail({ route, units, imported, pending }: { route?: Route; units
   )
 }
 
-function WorkoutChart({ workout }: { workout: Workout }) {
-  const total = workout.steps.reduce((sum, step) => sum + step.durationS, 0)
-  const peak = Math.min(1.8, Math.max(1, ...workout.steps.map((step) => Math.max(step.from, step.to))))
-  let x = 0
-  return (
-    <svg className="workout-chart" viewBox="0 0 320 76" preserveAspectRatio="none" role="img" aria-label="Workout intensity by time">
-      <path className="chart-grid" d="M0 25H320 M0 49H320 M0 74H320" />
-      {workout.steps.map((step, i) => {
-        const start = x
-        x += 320 * step.durationS / total
-        const height = (power: number) => 74 - Math.min(peak, power) * 66 / peak
-        return <path className={`step step-${step.kind}`} key={i} d={`M${start},74 V${height(step.from)} L${x},${height(step.to)} V74 Z`} />
-      })}
-    </svg>
-  )
-}
-
 function WorkoutDuration({ workout }: { workout: Workout }) {
   return <span>{workout.test ? '20–30 min · FTP test' : `${minutes(workout)} min`}</span>
 }
@@ -336,7 +319,7 @@ function Training({ workouts }: { workouts: Workout[] }) {
       </div>
       {items.length ? <div className="cards">
         {items.map((workout) => <a className="card workout-card" key={workout.id} href={`#training/${workout.id}`}>
-          <WorkoutChart workout={workout} />
+          <WorkoutChart workout={workout} width={320} height={76} />
           <div className="card-body">
             <h2>{workout.name}</h2>
             <p>{workout.summary}</p>
@@ -358,16 +341,22 @@ function WorkoutDetail({ workout }: { workout?: Workout }) {
         <div className="card detail-card">
           <h2>Workout profile</h2>
           <div className="route-stats"><WorkoutDuration workout={workout} /><span>{workout.focus.join(' · ')}</span></div>
-          <WorkoutChart workout={workout} />
+          <WorkoutChart workout={workout} width={320} height={76} />
           <p>{workout.improves}</p>
         </div>
         <section className="card detail-card">
           <h2>Intervals</h2>
-          <ul className="rows">{workout.steps.map((step, i) => <li key={i}>
-            <span>{step.label}</span>
-            <span>{duration(step.durationS)}</span>
-            <b>{percent(step.from)}{step.from !== step.to && `–${percent(step.to)}`}% FTP</b>
-          </li>)}</ul>
+          <ul className="rows">{workout.steps.map((step, i) => {
+            const zone = powerZone(Math.max(step.from, step.to))
+            return <li key={i}>
+              <span className="interval-label">
+                <span className={`interval-zone zone-text z${zone}`} aria-hidden="true" />
+                <span>{step.label}<span className="sr-only"> · Zone {zone} {POWER_ZONE_NAMES[zone - 1]}</span></span>
+              </span>
+              <span>{duration(step.durationS)}</span>
+              <b>{percent(step.from)}{step.from !== step.to && `–${percent(step.to)}`}% FTP</b>
+            </li>
+          })}</ul>
         </section>
         <a className="button" href={`${DEMO}#/?training=${encodeURIComponent(workout.id)}`}>Try this training in the 3D demo ↗</a>
       </> : <PageTitle title="Workout unavailable" />}
