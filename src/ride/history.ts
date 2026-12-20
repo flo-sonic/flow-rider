@@ -69,13 +69,19 @@ export const removeRide = (rides: RideRecord[], id: string): RideRecord[] => rid
 export const linkStrava = (rides: RideRecord[], id: string, activityId: string): RideRecord[] =>
   rides.map((r) => (r.id === id ? { ...r, stravaActivityId: activityId } : r))
 
-export function totals(rides: RideRecord[]) {
+/** The part of a history record needed to group rides and total the timeline. */
+export interface TimelineRide {
+  startedAt: number
+  summary: { movingTimeS: number | null; distanceM: number | null; elevationGainM: number | null }
+}
+
+export function totals(rides: TimelineRide[]) {
   return rides.reduce(
     (t, r) => ({
       count: t.count + 1,
-      movingTimeS: t.movingTimeS + r.summary.movingTimeS,
-      distanceM: t.distanceM + r.summary.distanceM,
-      elevationGainM: t.elevationGainM + r.summary.elevationGainM,
+      movingTimeS: t.movingTimeS + (r.summary.movingTimeS ?? 0),
+      distanceM: t.distanceM + (r.summary.distanceM ?? 0),
+      elevationGainM: t.elevationGainM + (r.summary.elevationGainM ?? 0),
     }),
     { count: 0, movingTimeS: 0, distanceM: 0, elevationGainM: 0 },
   )

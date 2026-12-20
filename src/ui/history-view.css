@@ -1,0 +1,118 @@
+/* History */
+.history-main { --ride-cols: minmax(200px, 2fr) 0.8fr 1fr 0.8fr 1.4fr 0.9fr 150px; max-width: 1100px; margin: var(--space-8) auto; padding: 0 var(--space-6) var(--space-10); }
+/* History: 12-week chart, then one section per week (sticky header with the week's totals) */
+.progress-card { background: var(--bg-raised); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: var(--space-4); margin-bottom: var(--space-6); }
+.progress-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-3); }
+.progress-head h2 { margin: 0; }
+.progress-head .segmented { flex: none; }
+.progress-chart { display: block; width: 100%; height: auto; }
+.progress-chart .axis { stroke: var(--border-default); }
+.progress-chart .hit { fill: transparent; }
+.progress-chart .bar { fill: var(--accent-500); opacity: 0.45; transition: opacity var(--duration-normal); }
+.progress-chart .current .bar { opacity: 1; }
+.progress-chart .pickable { cursor: pointer; outline: none; }
+.progress-chart .pickable:hover .bar, .progress-chart .pickable:focus-visible .bar { opacity: 0.8; }
+.progress-chart .current.pickable:hover .bar { opacity: 1; }
+.progress-chart .pickable:focus-visible .hit { stroke: var(--border-focus); stroke-width: 2; }
+.progress-chart .bar-value { fill: var(--fg-1); font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
+.progress-chart .bar-label { fill: var(--fg-3); font-size: 12px; }
+.progress-chart .current .bar-label { fill: var(--fg-1); font-weight: 600; }
+.progress-chart .goal-line line { stroke: var(--fg-2); stroke-dasharray: 6 5; }
+.progress-chart .goal-line text { fill: var(--fg-2); font-size: 12px; }
+.progress-caption { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--fg-2); }
+.progress-caption .delta { font-size: inherit; color: var(--fg-2); }
+.progress-caption .delta.up { color: var(--fg-success); }
+.progress-caption b { color: var(--fg-1); font-family: var(--font-mono); font-weight: var(--weight-medium); }
+.fitness-stats { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-6); margin-bottom: var(--space-3); }
+.fitness-stat { display: flex; flex-direction: column; gap: 1px; }
+.fitness-stat span { font-size: var(--text-2xs); font-weight: var(--weight-medium); letter-spacing: var(--tracking-widest); text-transform: uppercase; color: var(--fg-3); }
+.fitness-stat b { font-family: var(--font-mono); font-weight: var(--weight-medium); font-size: var(--text-lg); font-variant-numeric: tabular-nums; color: var(--fg-1); }
+.fitness-stat.fitness span { color: var(--fg-accent); }
+.fitness-verdict { flex: 1 1 16rem; margin: 0; font-size: var(--text-sm); color: var(--fg-2); }
+.fitness-chart .tss-bar { fill: var(--fg-3); opacity: 0.45; }
+.fitness-chart .load-line { fill: none; stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.fitness-chart .load-line.fitness { stroke: var(--accent-500); }
+.fitness-chart .load-line.fatigue { stroke: var(--fg-2); stroke-dasharray: 5 4; stroke-width: 1.5; }
+.week { margin-bottom: var(--space-5); }
+/* Same columns as the rides below (plus the list's 1px border), so each total sits above its column */
+.week-head { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: var(--ride-cols); align-items: center; gap: var(--space-3); padding: var(--space-3) calc(var(--space-4) + 1px); background: var(--bg-base); border-bottom: 1px solid var(--border-subtle); margin-bottom: var(--space-2); }
+.week-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.week-title small { font-size: var(--text-xs); color: var(--fg-3); }
+.week-title b { font-family: var(--font-display); font-weight: var(--weight-semibold); font-size: var(--text-md); white-space: nowrap; }
+.week-badge { font-size: var(--text-2xs); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-widest); text-transform: uppercase; color: var(--accent-500); }
+.week-days { grid-column: span 2; display: flex; gap: 2px; list-style: none; margin: 0; padding: 0; }
+.week-days li { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; width: 24px; height: 40px; }
+.week-days small { font-size: var(--text-2xs); color: var(--fg-3); }
+.day-dot { border-radius: var(--radius-full); background: var(--neutral-700); }
+.day-dot.ridden { background: var(--accent-500); }
+.week-stat { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.week-stat-label { font-size: var(--text-2xs); font-weight: var(--weight-medium); letter-spacing: var(--tracking-widest); text-transform: uppercase; color: var(--fg-3); }
+.week-stat b { font-family: var(--font-mono); font-weight: var(--weight-medium); font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--fg-1); white-space: nowrap; }
+.delta { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-3); white-space: nowrap; }
+.delta.up { color: var(--fg-success); }
+.week-empty { margin: 0; padding: var(--space-2) calc(var(--space-4) + 1px); font-size: var(--text-sm); }
+.week-gap { margin: 0 0 var(--space-5); padding: var(--space-2) var(--space-1); border-block: 1px dashed var(--border-subtle); text-align: center; font-size: var(--text-sm); color: var(--fg-3); }
+.history-alltime { margin: var(--space-8) 0 0; text-align: center; font-size: var(--text-sm); color: var(--fg-3); }
+.ride-list { list-style: none; margin: 0; padding: 0; background: var(--bg-raised); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
+.ride-row { display: grid; grid-template-columns: var(--ride-cols); gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-subtle); font-family: var(--font-mono); font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--fg-1); }
+.ride-row small { font-family: var(--font-body); font-size: var(--text-xs); color: var(--fg-3); }
+.ride-title { display: flex; flex-direction: column; gap: 2px; font-family: var(--font-body); min-width: 0; }
+.ride-title b { font-family: var(--font-display); font-weight: var(--weight-semibold); font-size: var(--text-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ride-actions { display: flex; justify-content: flex-end; gap: var(--space-1); }
+/* Training results: summary + history */
+.training-result p { margin: 0 0 var(--space-3); font-size: var(--text-sm); }
+.training-result .training-done { color: var(--fg-success); }
+.training-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; background: var(--bg-raised); border: 1px solid var(--border-default); border-radius: var(--radius-md); overflow: hidden; }
+.training-table th { text-align: left; font-size: var(--text-2xs); font-weight: var(--weight-medium); letter-spacing: var(--tracking-widest); text-transform: uppercase; color: var(--fg-3); padding: var(--space-2) var(--space-3); }
+.training-table td { padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-subtle); font-family: var(--font-mono); }
+.training-table td:first-child { font-family: var(--font-body); }
+.training-table small { color: var(--fg-3); font-family: var(--font-body); font-size: var(--text-xs); margin-left: var(--space-1); }
+.training-table .fit-ok { color: var(--fg-success); }
+.training-table .fit-low { color: var(--fg-warning); }
+.training-table .fit-high { color: var(--fg-error); }
+/* Efforts: the power column takes the spare width for a bar per row; the others fit their content */
+.effort-table th, .effort-table td { width: 1%; white-space: nowrap; }
+.effort-table .effort-power { width: auto; }
+.effort-power-cell { display: flex; align-items: center; gap: var(--space-3); }
+.effort-row-track { position: relative; flex: 1; min-width: 80px; height: 10px; border-radius: var(--radius-full); background: var(--neutral-700); }
+.effort-row-fill { position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-full); background: var(--fg-success); }
+.effort-row-fill.fit-low { background: var(--fg-warning); }
+.effort-row-fill.fit-high { background: var(--fg-error); }
+.effort-row-target { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--fg-1); }
+.effort-power-value { flex: none; width: 7.5rem; }
+.ride-training { font-size: var(--text-xs); color: var(--fg-accent); font-weight: var(--weight-medium); }
+.ride-details { grid-column: 1 / -1; font-family: var(--font-body); padding-bottom: var(--space-2); }
+.ride-details p { margin: 0 0 var(--space-2); font-size: var(--text-xs); }
+
+/* Home: weekly goal, progress coloured by power zone */
+.weekly-goal { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-raised); }
+.weekly-goal h2 { margin: 0; font-size: var(--text-lg); }
+.weekly-goal-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.weekly-goal-head h2 { margin-right: auto; }
+.weekly-goal-value { color: var(--fg-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.weekly-goal-value b { font-size: var(--text-base); font-weight: var(--weight-semibold); color: var(--fg-1); }
+.weekly-goal-pct { padding: 2px var(--space-2); border-radius: var(--radius-full); border: 1px solid var(--border-default); background: var(--bg-base); font-size: var(--text-xs); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; color: var(--fg-1); }
+.weekly-goal-pct.reached { color: var(--fg-success); border-color: currentColor; }
+.weekly-goal-head .ghost-button { margin-right: calc(-1 * var(--space-2)); }
+.weekly-goal-bar { display: flex; height: 14px; border-radius: var(--radius-full); background: var(--bg-base); border: 1px solid var(--border-subtle); overflow: hidden; }
+.weekly-goal-bar .seg { height: 100%; }
+.weekly-goal .seg.z1 { background: var(--z1); } .weekly-goal .seg.z2 { background: var(--z2); } .weekly-goal .seg.z3 { background: var(--z3); }
+.weekly-goal .seg.z4 { background: var(--z4); } .weekly-goal .seg.z5 { background: var(--z5); } .weekly-goal .seg.z6 { background: var(--z6); }
+.weekly-goal .seg.z7 { background: var(--z7); }
+.weekly-goal .seg.unzoned { background: repeating-linear-gradient(45deg, var(--fg-3) 0 4px, transparent 4px 8px); }
+.weekly-goal-legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; font-size: var(--text-xs); }
+.weekly-goal-legend li { display: flex; align-items: center; gap: var(--space-1\.5); }
+.weekly-goal-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.weekly-goal-empty { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.weekly-goal-empty p { margin: 0; font-size: var(--text-sm); }
+.weekly-goal-form { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.weekly-goal-form input { width: 110px; font-family: var(--font-mono); }
+.weekly-goal-form .muted { font-size: var(--text-sm); }
+.chapter-results { margin: var(--space-5) 0; }
+.chapter-results > h2 { margin: 0; }
+.chapter-table { overflow-x: auto; margin-top: var(--space-3); }
+.chapter-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.chapter-table :is(th, td) { padding: var(--space-2); border-bottom: 1px solid var(--border-subtle); }
+.chapter-table tbody th { white-space: nowrap; }
+
+.history-main > .weekly-goal { margin-bottom: var(--space-5); }

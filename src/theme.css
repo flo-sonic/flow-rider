@@ -1,0 +1,31 @@
+/* Light theme (Settings › Appearance). The ride screen keeps the dark theme: its HUD is glass over
+   the 3D world, and the :has() check keeps drawers and toasts opened during a ride dark too. */
+:is(:root[data-theme='light']:not(:has(.ride-screen)), .phone-history-view[data-theme='light']) {
+  --neutral-700: #dcdce2;
+  --neutral-600: #c0c0c8;
+  --fg-1: #16161a;
+  --fg-2: #50505c;
+  --fg-3: #71717e;
+  --fg-accent: var(--accent-700);
+  --fg-link: #0055eb;
+  --fg-success: var(--success-600);
+  --fg-warning: var(--warning-600);
+  --fg-error: var(--error-600);
+  --bg-base: #f2f2f5;
+  --bg-raised: #ffffff;
+  --bg-overlay: #ffffff;
+  --bg-elevated: #e8e8ed;
+  --bg-hover: rgba(0, 0, 0, 0.04);
+  --bg-active: rgba(0, 0, 0, 0.06);
+  --border-subtle: rgba(0, 0, 0, 0.06);
+  --border-default: rgba(0, 0, 0, 0.1);
+  --border-strong: rgba(0, 0, 0, 0.16);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.12);
+  --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.16);
+  --hr: var(--error-600);
+  --climb: var(--error-600);
+  --descent: var(--success-600);
+  color-scheme: light;
+}

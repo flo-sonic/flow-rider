@@ -1,10 +1,10 @@
 // History by week: the 12-week progress chart, week headers with week-over-week change, gaps.
 import { useState } from 'react'
-import type { RideRecord } from '../ride/history'
-import type { GoalMetric } from '../ride/weeklyGoal'
+import type { TimelineRide } from '../ride/history'
+import type { GoalMetric, WeeklyGoal } from '../ride/weeklyGoal'
 import { addWeeks, change, lastWeeks, metricValue, weeklyAverage, type HistoryItem, type Totals } from '../ride/weeks'
-import { SettingsStore, type Settings } from '../settings/SettingsStore'
-import { METRIC_LABEL, fmt } from './WeeklyGoal'
+import type { Settings } from '../settings/SettingsStore'
+import { METRIC_LABEL, fmt } from './WeeklyGoalProgress'
 
 type WeekItem = Extract<HistoryItem, { kind: 'week' }>
 type Units = Settings['units']
@@ -28,21 +28,22 @@ const dayDate = (startS: number, i: number) => {
 
 const METRICS: GoalMetric[] = ['time', 'distance', 'elevation']
 const WEEKS = 12
-const W = 1000
-const SLOT = W / WEEKS
-const BAR = 52
 const TOP = 24 // room for the value above the tallest bar
 const BASE = 160
 
 /** Bars for the last 12 weeks in time, distance or climbing; a click jumps to that week. */
-export function ProgressChart({ rides, current, nowMs, onPick }: {
-  rides: RideRecord[]
+export function ProgressChart({ rides, current, nowMs, onPick, units, goal, compact }: {
+  rides: TimelineRide[]
   current: WeekItem | undefined
   nowMs: number
   onPick: (weekStartS: number) => void
+  units: Units
+  goal: WeeklyGoal | null
+  compact?: boolean
 }) {
-  const goal = SettingsStore((s) => s.weeklyGoal)
-  const units = SettingsStore((s) => s.units)
+  const width = compact ? 460 : 1000
+  const slot = width / WEEKS
+  const bar = slot * 0.624
   const [metric, setMetric] = useState<GoalMetric>(goal?.metric ?? 'time')
 
   const weeks = lastWeeks(rides, nowMs, WEEKS)
@@ -65,13 +66,15 @@ export function ProgressChart({ rides, current, nowMs, onPick }: {
           ))}
         </div>
       </div>
-      <svg className="progress-chart" viewBox={`0 0 ${W} 190`} role="img" aria-label={`${METRIC_LABEL[metric]} per week, last 12 weeks`}>
-        <line className="axis" x1={0} x2={W} y1={BASE} y2={BASE} />
+      <svg className="progress-chart" viewBox={`0 0 ${width} 190`} role="img" aria-label={`${METRIC_LABEL[metric]} per week, last 12 weeks`}>
+        <line className="axis" x1={0} x2={width} y1={BASE} y2={BASE} />
         {weeks.map((w, i) => {
           const v = values[i]
-          const x = i * SLOT + (SLOT - BAR) / 2
+          const x = i * slot + (slot - bar) / 2
           const isCurrent = i === WEEKS - 1
+          const labelAt = compact && isCurrent ? width - 2 : x + bar / 2
           const label = isCurrent ? 'This week' : new Date(w.startS * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+          const value = fmt(metric, v, units)
           const pick = w.rides.length ? () => onPick(w.startS) : undefined
           return (
             <g
@@ -79,18 +82,18 @@ export function ProgressChart({ rides, current, nowMs, onPick }: {
               onClick={pick} onKeyDown={pick && ((e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick() } })}
               tabIndex={pick ? 0 : undefined} role={pick ? 'button' : undefined}
             >
-              <title>{`${fmtRange(w.startS, addWeeks(w.startS, 1), nowMs)}: ${fmt(metric, v, units)}, ${plural(w.totals.count, 'ride')}`}</title>
-              <rect className="hit" x={i * SLOT} y={0} width={SLOT} height={190} />
-              <rect className="bar" x={x} y={y(v)} width={BAR} height={Math.max(BASE - y(v), v ? 2 : 0)} rx={4} />
-              {v > 0 && <text className="bar-value" x={x + BAR / 2} y={y(v) - 7} textAnchor="middle">{fmt(metric, v, units)}</text>}
-              <text className="bar-label" x={x + BAR / 2} y={180} textAnchor="middle">{label}</text>
+              <title>{`${fmtRange(w.startS, addWeeks(w.startS, 1), nowMs)}: ${value}, ${plural(w.totals.count, 'ride')}`}</title>
+              <rect className="hit" x={i * slot} y={0} width={slot} height={190} />
+              <rect className="bar" x={x} y={y(v)} width={bar} height={Math.max(BASE - y(v), v ? 2 : 0)} rx={4} />
+              {v > 0 && <text className="bar-value" x={x + bar / 2} y={y(v) - 7} textAnchor="middle">{compact ? value.split(' ')[0] : value}</text>}
+              {(!compact || isCurrent || i % 3 === 0) && <text className="bar-label" x={labelAt} y={180} textAnchor={compact && isCurrent ? 'end' : 'middle'}>{label}</text>}
             </g>
           )
         })}
         {goalValue !== null && (
           <g className="goal-line">
-            <line x1={0} x2={W} y1={y(goalValue)} y2={y(goalValue)} />
-            <text x={W - 4} y={y(goalValue) - 5} textAnchor="end">Goal</text>
+            <line x1={0} x2={width} y1={y(goalValue)} y2={y(goalValue)} />
+            <text x={width - 4} y={y(goalValue) - 5} textAnchor="end">Goal</text>
           </g>
         )}
       </svg>

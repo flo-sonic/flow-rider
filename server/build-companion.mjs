@@ -18,6 +18,7 @@ const { catalogue, PHOTO_WIDTHS } = await import('data:text/javascript;base64,' 
 
 await build({
   configFile: false, root: path.join(root, 'companion'),
+  resolve: { dedupe: ['react', 'react-dom'] },
   build: { outDir: dist, emptyOutDir: true },
 })
 await writeFile(path.join(dist, 'catalogue.json'), JSON.stringify(catalogue))

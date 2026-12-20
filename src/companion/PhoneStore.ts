@@ -35,7 +35,7 @@ async function upload() {
     const snapshot = phoneSnapshot(
       HistoryStore.getState().rides,
       includeRoutes ? ImportedRoutes.getState().routes : [],
-      SettingsStore.getState().units,
+      SettingsStore.getState(),
     )
     const result = await api.phoneSync(snapshot)
     if (result && PhoneStore.getState().enabled) PhoneStore.setState({ syncedAt: result.syncedAt })
@@ -99,7 +99,9 @@ export function startPhoneSync() {
   ImportedRoutes.subscribe((next, prev) => {
     if (PhoneStore.getState().includeRoutes && next.routes !== prev.routes) store.sync()
   })
-  SettingsStore.subscribe((next, prev) => { if (next.units !== prev.units) store.sync() })
+  SettingsStore.subscribe((next, prev) => {
+    if (next.units !== prev.units || next.theme !== prev.theme || next.weeklyGoal !== prev.weeklyGoal || next.ftpW !== prev.ftpW) store.sync()
+  })
   FriendsStore.subscribe((next, prev) => {
     if (prev.status?.joined && !next.status?.joined) {
       pending = false

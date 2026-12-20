@@ -41,18 +41,38 @@ const text = (value) => typeof value === 'string' ? value.slice(0, 180) : ''
 const number = (value) => Number.isFinite(value) && value >= 0 ? value : null
 const list = (value) => Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : []
 
+function goalOf(goal) {
+  const target = number(goal?.target)
+  return ['distance', 'elevation', 'time'].includes(goal?.metric) && target > 0 ? { metric: goal.metric, target } : null
+}
+
+function zonesOf(zones) {
+  const valid = (values) => Array.isArray(values) && values.length === 7 && values.every((value) => number(value) !== null)
+  return valid(zones?.timeS) && valid(zones?.distanceM) && valid(zones?.gainM)
+    ? { timeS: zones.timeS, distanceM: zones.distanceM, gainM: zones.gainM }
+    : null
+}
+
 function snapshotOf(body) {
   if (body.version !== 1 || !Array.isArray(body.rides) || !Array.isArray(body.routes)) return null
   const rides = list(body.rides).flatMap((ride) => {
     const startedAt = number(ride.startedAt)
     const id = text(ride.id)
     if (!id || startedAt === null || startedAt <= 0 || startedAt > 253402300799) return []
+    const tss = number(ride.stress?.tss)
+    const intensityFactor = number(ride.stress?.intensityFactor)
+    const zones = zonesOf(ride.zones)
     return [{
       id, startedAt, routeName: text(ride.routeName), distanceM: number(ride.distanceM),
       elevationGainM: number(ride.elevationGainM), movingTimeS: number(ride.movingTimeS),
       avgPowerW: number(ride.avgPowerW), normalizedPowerW: number(ride.normalizedPowerW),
       bestLapS: number(ride.bestLapS), ftpW: number(ride.ftpW),
+      ...(number(ride.ftpBestMinuteW) !== null && { ftpBestMinuteW: ride.ftpBestMinuteW }),
+      ...(tss !== null && intensityFactor !== null && { stress: { tss, intensityFactor } }),
+      ...(zones && { zones }),
       ...(ride.training && { training: {
+        ...(text(ride.training.id) && { id: text(ride.training.id) }),
+        ...(number(ride.training.ftpW) !== null && { ftpW: ride.training.ftpW }),
         name: text(ride.training.name), completed: ride.training.completed === true,
         efforts: list(ride.training.efforts).slice(0, 100).map((effort) => ({
           label: text(effort.label), durationS: number(effort.durationS),
@@ -78,7 +98,12 @@ function snapshotOf(body) {
       elevationGainM: number(route.elevationGainM) ?? 0, profile,
     }]
   })
-  return { version: 1, units: body.units === 'imperial' ? 'imperial' : 'metric', rides, routes }
+  return {
+    version: 1, units: body.units === 'imperial' ? 'imperial' : 'metric',
+    ...(body.theme === 'light' || body.theme === 'dark' ? { theme: body.theme } : {}),
+    ...(Object.hasOwn(body, 'weeklyGoal') && { weeklyGoal: goalOf(body.weeklyGoal) }),
+    rides, routes,
+  }
 }
 
 export function createPhoneRoutes({ db, one, authenticate, readJson, hash, HttpError }) {
