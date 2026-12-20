@@ -5,6 +5,8 @@ const types = {
   css: 'text/css; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
   json: 'application/json; charset=utf-8',
+  webmanifest: 'application/manifest+json; charset=utf-8',
+  png: 'image/png',
   webp: 'image/webp',
   woff: 'font/woff',
   woff2: 'font/woff2',
@@ -16,7 +18,7 @@ export async function companionAsset(request, directory) {
   const pathname = new URL(request.url).pathname
   const path = pathname === '/' ? '/index.html' : pathname
   if (!['GET', 'HEAD'].includes(request.method) ||
-      !/^\/(index\.html|catalogue\.json|assets\/[\w-]+\.(?:css|js|webp|svg|woff2?))$/.test(path)) return null
+      !/^\/(index\.html|catalogue\.json|manifest\.webmanifest|apple-touch-icon\.png|assets\/[\w-]+\.(?:css|js|png|webp|svg|woff2?))$/.test(path)) return null
   let body
   try {
     body = await readFile(new URL('.' + path, directory))
