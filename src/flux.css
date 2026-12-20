@@ -2,15 +2,6 @@
    Fonts come from local @fontsource packages instead of Google Fonts, so the app works
    offline and under its Content-Security-Policy. */
 
-@import '@fontsource/space-grotesk/latin-500.css';
-@import '@fontsource/space-grotesk/latin-600.css';
-@import '@fontsource/space-grotesk/latin-700.css';
-@import '@fontsource/dm-sans/latin-400.css';
-@import '@fontsource/dm-sans/latin-500.css';
-@import '@fontsource/dm-sans/latin-600.css';
-@import '@fontsource/jetbrains-mono/latin-400.css';
-@import '@fontsource/jetbrains-mono/latin-500.css';
-
 :root {
   /* Font stacks */
   --font-display: 'Space Grotesk', system-ui, sans-serif;
@@ -116,6 +107,9 @@
   --border-accent: var(--accent-500);
   --border-focus: var(--accent-500);
   --border-error: var(--error-500);
+
+  /* Power zones */
+  --z1: #8b8f98; --z2: #3385ff; --z3: #34d399; --z4: #fbbf24; --z5: #fb923c; --z6: #f87171; --z7: #c084fc;
 
   /* Spacing (4px grid) */
   --space-1: 0.25rem;

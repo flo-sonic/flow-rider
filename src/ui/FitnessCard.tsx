@@ -1,10 +1,5 @@
 // Fitness, fatigue and form from each ride's training stress, over the last 12 weeks.
-import type { RideRecord } from '../ride/history'
-import { formState, loadSeries, type FormState } from '../ride/load'
-import { SettingsStore } from '../settings/SettingsStore'
-
-const DAYS = 84
-const W = 1000
+import { formState, type FormState, type LoadDay } from '../ride/load'
 const TOP = 12
 const BASE = 150
 const LABEL_EVERY = 21 // days between date labels
@@ -16,14 +11,13 @@ const FORM_TEXT: Record<FormState, string> = {
   overreaching: 'Overreaching: a lot of load lately, take a few easy days',
 }
 
-export default function FitnessCard({ rides, nowMs }: { rides: RideRecord[]; nowMs: number }) {
-  const ftpW = SettingsStore((s) => s.ftpW)
-  const days = loadSeries(rides, ftpW, nowMs, DAYS)
+export default function FitnessCard({ days, compact }: { days: LoadDay[]; compact?: boolean }) {
+  const width = compact ? 460 : 1000
   const today = days[days.length - 1]
   if (!days.some((d) => d.tss > 0 || d.fitness >= 1)) return null // no rides with power yet
 
   const top = Math.max(1, ...days.map((d) => Math.max(d.tss, d.fitness, d.fatigue)))
-  const x = (i: number) => (i + 0.5) * (W / DAYS)
+  const x = (i: number) => (i + 0.5) * (width / days.length)
   const y = (v: number) => BASE - (v / top) * (BASE - TOP)
   const line = (key: 'fitness' | 'fatigue') => days.map((d, i) => `${x(i).toFixed(1)},${y(d[key]).toFixed(1)}`).join(' ')
   const date = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
@@ -40,8 +34,8 @@ export default function FitnessCard({ rides, nowMs }: { rides: RideRecord[]; now
         <div className="fitness-stat"><span>Form</span><b>{form > 0 ? `+${form}` : form}</b></div>
         <p className="fitness-verdict">{FORM_TEXT[formState(today.form)]}</p>
       </div>
-      <svg className="progress-chart fitness-chart" viewBox={`0 0 ${W} 180`} role="img" aria-label="Fitness, fatigue and daily training stress, last 12 weeks">
-        <line className="axis" x1={0} x2={W} y1={BASE} y2={BASE} />
+      <svg className="progress-chart fitness-chart" viewBox={`0 0 ${width} 180`} role="img" aria-label="Fitness, fatigue and daily training stress, last 12 weeks">
+        <line className="axis" x1={0} x2={width} y1={BASE} y2={BASE} />
         {days.map((d, i) => d.tss > 0 && (
           <rect key={d.startS} className="tss-bar" x={x(i) - 3} y={y(d.tss)} width={6} height={BASE - y(d.tss)} rx={1}>
             <title>{`${date(d.startS)}: ${Math.round(d.tss)} TSS`}</title>
@@ -49,9 +43,9 @@ export default function FitnessCard({ rides, nowMs }: { rides: RideRecord[]; now
         ))}
         <polyline className="load-line fatigue" points={line('fatigue')} />
         <polyline className="load-line fitness" points={line('fitness')} />
-        {days.map((d, i) => (DAYS - 1 - i) % LABEL_EVERY === 0 && (
-          <text key={d.startS} className="bar-label" x={x(i)} y={172} textAnchor={i === DAYS - 1 ? 'end' : 'middle'}>
-            {i === DAYS - 1 ? 'Today' : date(d.startS)}
+        {days.map((d, i) => (days.length - 1 - i) % LABEL_EVERY === 0 && (
+          <text key={d.startS} className="bar-label" x={x(i)} y={172} textAnchor={i === days.length - 1 ? 'end' : 'middle'}>
+            {i === days.length - 1 ? 'Today' : date(d.startS)}
           </text>
         ))}
       </svg>

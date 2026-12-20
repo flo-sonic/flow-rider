@@ -1,19 +1,19 @@
 // Ride history by calendar week (Monday to Sunday, local time) and the change from week to week.
-import { totals, type RideRecord } from './history'
+import { totals, type TimelineRide } from './history'
 import { weekStartS, type GoalMetric } from './weeklyGoal'
 
 export type Totals = ReturnType<typeof totals>
 
-export interface Week {
+export interface Week<Ride extends TimelineRide = TimelineRide> {
   startS: number // Monday 00:00, unix seconds
-  rides: RideRecord[] // newest first
+  rides: Ride[] // newest first
   totals: Totals
   dayTimeS: number[] // moving time per weekday, Monday first
 }
 
-export type HistoryItem =
+export type HistoryItem<Ride extends TimelineRide = TimelineRide> =
   /** `prev`: the week before, up to the same point for the current week; null before the first ride. */
-  | { kind: 'week'; week: Week; prev: Totals | null; current: boolean }
+  | { kind: 'week'; week: Week<Ride>; prev: Totals | null; current: boolean }
   /** A run of weeks without rides, from Monday `fromS` to Monday `toS` (exclusive). */
   | { kind: 'gap'; fromS: number; toS: number; weeks: number }
 
@@ -31,8 +31,8 @@ function sameTimeLastWeek(nowMs: number): number {
   return d.getTime() / 1000
 }
 
-function byWeek(rides: RideRecord[]): Map<number, RideRecord[]> {
-  const out = new Map<number, RideRecord[]>()
+function byWeek<Ride extends TimelineRide>(rides: Ride[]): Map<number, Ride[]> {
+  const out = new Map<number, Ride[]>()
   for (const r of rides) {
     const s = weekStartS(r.startedAt * 1000)
     out.set(s, [...(out.get(s) ?? []), r])
@@ -40,9 +40,9 @@ function byWeek(rides: RideRecord[]): Map<number, RideRecord[]> {
   return out
 }
 
-function weekOf(startS: number, rides: RideRecord[]): Week {
+function weekOf<Ride extends TimelineRide>(startS: number, rides: Ride[]): Week<Ride> {
   const dayTimeS = Array.from({ length: 7 }, () => 0)
-  for (const r of rides) dayTimeS[(new Date(r.startedAt * 1000).getDay() + 6) % 7] += r.summary.movingTimeS
+  for (const r of rides) dayTimeS[(new Date(r.startedAt * 1000).getDay() + 6) % 7] += r.summary.movingTimeS ?? 0
   return { startS, rides: [...rides].sort((a, b) => b.startedAt - a.startedAt), totals: totals(rides), dayTimeS }
 }
 
@@ -50,14 +50,14 @@ function weekOf(startS: number, rides: RideRecord[]): Week {
  * The history from the current week back to the first ride's week, newest first. The current
  * week is always there; other weeks without rides are folded into gaps.
  */
-export function historyItems(rides: RideRecord[], nowMs: number): HistoryItem[] {
+export function historyItems<Ride extends TimelineRide>(rides: Ride[], nowMs: number): HistoryItem<Ride>[] {
   if (!rides.length) return []
   const weeks = byWeek(rides)
   const current = weekStartS(nowMs)
   const starts = [...weeks.keys()]
   const first = Math.min(...starts)
   const last = Math.max(current, ...starts)
-  const items: HistoryItem[] = []
+  const items: HistoryItem<Ride>[] = []
   let gap: Extract<HistoryItem, { kind: 'gap' }> | null = null
   for (let s = last; s >= first; s = addWeeks(s, -1)) {
     const rs = weeks.get(s) ?? []
@@ -76,7 +76,7 @@ export function historyItems(rides: RideRecord[], nowMs: number): HistoryItem[] 
 }
 
 /** The last `count` weeks up to and including the current one, oldest first, empty weeks included. */
-export function lastWeeks(rides: RideRecord[], nowMs: number, count: number): Week[] {
+export function lastWeeks<Ride extends TimelineRide>(rides: Ride[], nowMs: number, count: number): Week<Ride>[] {
   const weeks = byWeek(rides)
   const current = weekStartS(nowMs)
   return Array.from({ length: count }, (_, i) => {

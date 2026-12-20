@@ -45,13 +45,19 @@ const midnight = (ms: number) => {
  * at the first ride, so they only count rides in Switchback.
  */
 export function loadSeries(rides: RideRecord[], fallbackFtpW: number, nowMs: number, days = 84): LoadDay[] {
+  const stresses = rides.flatMap((ride) => {
+    const stress = rideStress(ride, fallbackFtpW)
+    return stress ? [{ startedAt: ride.startedAt, tss: stress.tss }] : []
+  })
+  return loadSeriesFromStress(stresses, nowMs, days)
+}
+
+export function loadSeriesFromStress(rides: { startedAt: number; tss: number }[], nowMs: number, days = 84): LoadDay[] {
   const daily = new Map<number, number>()
   let first = Infinity
-  for (const r of rides) {
-    const stress = rideStress(r, fallbackFtpW)
-    if (!stress) continue
-    const day = midnight(r.startedAt * 1000).getTime()
-    daily.set(day, (daily.get(day) ?? 0) + stress.tss)
+  for (const ride of rides) {
+    const day = midnight(ride.startedAt * 1000).getTime()
+    daily.set(day, (daily.get(day) ?? 0) + ride.tss)
     first = Math.min(first, day)
   }
   const today = midnight(nowMs)

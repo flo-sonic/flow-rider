@@ -1,8 +1,16 @@
-import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { PhoneRide, PhoneRoute, PhoneSnapshot } from '../../src/companion/model'
+import { loadSeriesFromStress } from '../../src/ride/load'
+import { weeklyProgress } from '../../src/ride/weeklyGoal'
+import { fmtDuration } from '../../src/settings/format'
+import HistoryContent from '../../src/ui/HistoryContent'
+import HistoryRideRow from '../../src/ui/HistoryRideRow'
+import TrainingResultTable, { trainingStatus } from '../../src/ui/TrainingResultTable'
+import { WeeklyGoalProgress } from '../../src/ui/WeeklyGoalProgress'
 import type { Workout } from '../../src/workout/workouts'
 import './styles.css'
+import './history.css'
 
 type Route = PhoneRoute & {
   photo?: { src: string; srcSet: string }
@@ -136,7 +144,8 @@ function App() {
   }
 
   return (
-    <React.Fragment>
+    <div className={tab === 'history' ? 'phone-history-view' : undefined}
+      data-theme={tab === 'history' ? phone?.snapshot?.theme ?? 'dark' : undefined}>
       <header className="top">
         <div className="shell top-inner">
           <a className="brand" href="#routes">
@@ -188,7 +197,7 @@ function App() {
         )}
       </main>
       <footer className="shell footer"><a href={DEMO}>Switchback browser demo ↗</a></footer>
-    </React.Fragment>
+    </div>
   )
 }
 
@@ -376,94 +385,108 @@ function RideHistory({ data, units, id, busy, error, refresh, signOut }: {
   const [query, setQuery] = useState('')
   const rides = data.snapshot?.rides ?? []
   if (id) return <RideDetail ride={rides.find((ride) => ride.id === id)} units={units} />
-  const monday = new Date()
-  monday.setHours(0, 0, 0, 0)
-  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
-  const week = rides.filter((ride) => ride.startedAt * 1000 >= monday.getTime())
-  const totals = week.reduce((t, ride) => ({
-    distanceM: t.distanceM + (ride.distanceM ?? 0),
-    elevationM: t.elevationM + (ride.elevationGainM ?? 0),
-    movingTimeS: t.movingTimeS + (ride.movingTimeS ?? 0),
-  }), { distanceM: 0, elevationM: 0, movingTimeS: 0 })
-  const best = new Map<string, number>()
-  for (const ride of rides) {
-    if (ride.bestLapS === null) continue
-    best.set(ride.routeName, Math.min(ride.bestLapS, best.get(ride.routeName) ?? Infinity))
-  }
-  const found = rides.filter((ride) => matches(query, ride.routeName, ride.training?.name ?? ''))
+  const nowMs = Date.now()
+  const goal = data.snapshot?.weeklyGoal ?? null
+  const timeline = rides.map((ride) => ({
+    ...ride,
+    summary: {
+      movingTimeS: ride.movingTimeS, distanceM: ride.distanceM, elevationGainM: ride.elevationGainM,
+      avgPower: ride.avgPowerW, normalizedPower: ride.normalizedPowerW,
+    },
+    ftpTest: ride.ftpW === null ? undefined : { ftpW: ride.ftpW, bestMinuteW: ride.ftpBestMinuteW },
+  }))
+  const load = loadSeriesFromStress(rides.flatMap((ride) =>
+    ride.stress ? [{ startedAt: ride.startedAt, tss: ride.stress.tss }] : []), nowMs)
+
   return (
-    <>
-      <PageTitle title="Ride history" />
+    <div className="history-main">
+      <h1>Ride history</h1>
       <div className="sync-status">
-        <span>{data.syncedAt ? `Synced ${localDate(data.syncedAt)} · ${new Date(data.syncedAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Waiting for first sync'}</span>
-        <button className="text-button" disabled={busy} onClick={refresh}>Refresh</button>
-        <button className="text-button" disabled={busy} onClick={signOut}>Sign out</button>
+        <span>{data.syncedAt ? <>Synced {localDate(data.syncedAt)} · <time>{new Date(data.syncedAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></> : 'Waiting for first sync'}</span>
+        <button className="ghost-button" disabled={busy} onClick={refresh}>Refresh</button>
+        <button className="ghost-button" disabled={busy} onClick={signOut}>Sign out</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      <section className="card detail-card">
-        <h2>This week</h2>
-        <div className="metrics">
-          <Metric label="Rides">{week.length}</Metric><Metric label="Time">{duration(totals.movingTimeS)}</Metric>
-          <Metric label="Distance">{distance(totals.distanceM, units)}</Metric><Metric label="Climbing">{elevation(totals.elevationM, units)}</Metric>
-        </div>
-      </section>
-      <div className="list-heading">
-        <h2>All rides</h2>
-        <label className="search"><span className="sr-only">Search rides</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search rides" /></label>
-      </div>
-      {found.length ? <ul className="card history-list">{found.map((ride) => <li key={ride.id}>
-        <a href={`#history/${encodeURIComponent(ride.id)}`}>
-          <span>
-            <small>{localDate(ride.startedAt)}</small>
-            <strong>{ride.routeName || 'Unnamed route'}</strong>
-            <small>{ride.training?.name ?? (ride.practice ? 'Section practice' : 'Free ride')}</small>
-          </span>
-          <span>
-            <b>{optional(ride.movingTimeS, duration)}</b>
-            <small>{optional(ride.distanceM, (m) => distance(m, units))}</small>
-            {ride.bestLapS !== null && ride.bestLapS === best.get(ride.routeName) && <small className="best">Fastest lap</small>}
-          </span>
-        </a>
-      </li>)}</ul> : <p className="notice">{rides.length ? 'No rides match your search.' : 'Saved rides appear here after Switchback syncs on your Mac.'}</p>}
-    </>
+      {goal ? <WeeklyGoalProgress goal={goal} units={units} progress={weeklyProgress(timeline, goal, nowMs)} /> : (
+        <section className="weekly-goal" aria-labelledby="weekly-goal-title">
+          <h2 id="weekly-goal-title">Weekly goal</h2>
+          <div className="weekly-goal-empty"><p className="muted">{data.snapshot?.weeklyGoal === null
+            ? 'Set a weekly goal in History on your Mac.'
+            : 'Your weekly goal appears here after syncing from your Mac.'}</p></div>
+        </section>
+      )}
+      {timeline.length ? (
+        <HistoryContent rides={timeline} units={units} goal={goal} load={load} nowMs={nowMs} compact
+          listControls={
+            <label className="history-search">
+              <span className="sr-only">Search rides</span>
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search rides" />
+            </label>
+          }
+          filterRide={query.trim() ? (ride) => matches(query, ride.routeName, ride.training?.name ?? '') : undefined}
+          renderRide={(ride) => <HistoryRideRow key={ride.id} ride={ride} units={units} stress={ride.stress} showHeartRate={false}
+            href={`#history/${encodeURIComponent(ride.id)}`} />}
+        />
+      ) : <p className="notice">Saved rides appear here after Switchback syncs on your Mac.</p>}
+    </div>
   )
 }
 
 function RideDetail({ ride, units }: { ride?: PhoneRide; units: Units }) {
+  const training = ride?.training
+  const efforts = training?.efforts.flatMap((effort) =>
+    effort.durationS === null || effort.targetW === null || effort.avgPowerW === null ? [] : [{
+      label: effort.label, durationS: effort.durationS, targetW: effort.targetW, avgPower: effort.avgPowerW, avgHeartRate: 0,
+    }]) ?? []
   return <article className="detail">
     <a className="back" href="#history">← Ride history</a>
     {ride ? <>
       <PageTitle title={ride.routeName || 'Unnamed route'}>{localDate(ride.startedAt)}</PageTitle>
       <div className="card detail-card">
         <div className="metrics">
-          <Metric label="Moving time">{optional(ride.movingTimeS, duration)}</Metric>
+          <Metric label="Moving time">{optional(ride.movingTimeS, fmtDuration)}</Metric>
           <Metric label="Distance">{optional(ride.distanceM, (m) => distance(m, units))}</Metric>
           <Metric label="Climbing">{optional(ride.elevationGainM, (m) => elevation(m, units))}</Metric>
           <Metric label="Average power">{optional(ride.avgPowerW, watts)}</Metric>
           <Metric label="Normalized power">{optional(ride.normalizedPowerW, watts)}</Metric>
-          {ride.bestLapS !== null && <Metric label="Lap time">{duration(ride.bestLapS)}</Metric>}
+          {ride.bestLapS !== null && <Metric label="Lap time">{fmtDuration(ride.bestLapS)}</Metric>}
           {ride.ftpW !== null && <Metric label="FTP test">{watts(ride.ftpW)}</Metric>}
         </div>
       </div>
       {ride.practice && <section className="card detail-card">
         <h2>Section practice</h2>
         <p>{optional(ride.practice.startM, (m) => distance(m, units, 2))} to {optional(ride.practice.endM, (m) => distance(m, units, 2))}</p>
-        <p>{ride.practice.timeS === null ? 'Ended before the finish' : `Timed section · ${duration(ride.practice.timeS)}`}</p>
+        <p>{ride.practice.timeS === null ? 'Ended before the finish' : `Timed section · ${fmtDuration(ride.practice.timeS)}`}</p>
       </section>}
       {ride.splits.length > 0 && <section className="card detail-card">
-        <h2>Climb checkpoints</h2>
-        <ul className="rows">{ride.splits.map((split, i) => <li key={i}><span>{split.label}</span><b>{optional(split.elapsedS, duration)}</b></li>)}</ul>
+        <h2>Climb chapters</h2>
+        <div className="chapter-table">
+          <table>
+            <thead><tr><th scope="col">Checkpoint</th><th scope="col">Split</th><th scope="col">Elapsed</th></tr></thead>
+            <tbody>{ride.splits.map((split, index) => {
+              const previousTime = index === 0 ? 0 : ride.splits[index - 1].elapsedS
+              const elapsed = split.elapsedS
+              const splitTime = elapsed === null || previousTime === null ? null : elapsed - previousTime
+              return <tr key={index}><th scope="row">{split.label}</th><td>{optional(splitTime, fmtDuration)}</td>
+                <td>{optional(elapsed, fmtDuration)}</td></tr>
+            })}</tbody>
+          </table>
+        </div>
       </section>}
-      {ride.training && <section className="card detail-card">
-        <h2>{ride.training.name}</h2><p>{ride.training.completed ? 'Workout completed' : 'Workout ended early'}</p>
-        <ul className="rows">{ride.training.efforts.map((effort, i) => <li key={i}><span>{effort.label}</span>
-          <b>{optional(effort.avgPowerW, watts)} / {optional(effort.targetW, watts)} target</b></li>)}</ul>
+      {training && <section className="card detail-card">
+        <h2>{training.name}</h2>
+        <p>{training.ftpW === undefined ? (training.completed ? 'Completed' : 'Ended early') : trainingStatus({
+          id: training.id ?? '', ftpW: training.ftpW, name: training.name, completed: training.completed, efforts,
+        })}</p>
+        <div className="history-scroll">
+          <TrainingResultTable result={{ efforts }} showHeartRate={false} />
+        </div>
       </section>}
       {ride.pacing && <section className="card detail-card">
         <h2>Pacing plan</h2>
         <div className="metrics">
-          <Metric label="Estimated first lap">{optional(ride.pacing.expectedS, duration)}</Metric>
-          <Metric label="Actual first lap">{optional(ride.pacing.actualS, duration)}</Metric>
+          <Metric label="Estimated first lap">{optional(ride.pacing.expectedS, fmtDuration)}</Metric>
+          <Metric label="Actual first lap">{optional(ride.pacing.actualS, fmtDuration)}</Metric>
         </div>
       </section>}
     </> : <PageTitle title="Ride unavailable" />}

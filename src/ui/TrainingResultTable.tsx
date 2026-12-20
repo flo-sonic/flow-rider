@@ -1,4 +1,4 @@
-import { fmtDuration } from '../settings/SettingsStore'
+import { fmtDuration } from '../settings/format'
 import { effortCount, effortFit, type EffortResult, type TrainingResult } from '../workout/result'
 import { WORKOUTS } from '../workout/workouts'
 
@@ -6,13 +6,15 @@ import { WORKOUTS } from '../workout/workouts'
  * Each effort of a training: target vs. what was ridden, with a power bar per row (one scale for
  * all rows: the strongest effort or target) and the target as a tick. Used by the summary and the history.
  */
-export default function TrainingResultTable({ result }: { result: TrainingResult }) {
+export default function TrainingResultTable({ result, showHeartRate = true }: {
+  result: Pick<TrainingResult, 'efforts'>; showHeartRate?: boolean
+}) {
   if (!result.efforts.length) return <p className="muted">The ride ended before the first effort.</p>
   const top = Math.max(1, ...result.efforts.flatMap((e) => [e.avgPower, e.targetW]))
   return (
     <table className="training-table effort-table">
       <thead>
-        <tr><th>Effort</th><th>Time</th><th>Target</th><th className="effort-power">Avg power</th><th>Heart rate</th></tr>
+        <tr><th>Effort</th><th>Time</th><th>Target</th><th className="effort-power">Avg power</th>{showHeartRate && <th>Heart rate</th>}</tr>
       </thead>
       <tbody>
         {result.efforts.map((e) => {
@@ -33,7 +35,7 @@ export default function TrainingResultTable({ result }: { result: TrainingResult
                   </span>
                 </div>
               </td>
-              <td>{e.avgHeartRate ? `${e.avgHeartRate} bpm` : '--'}</td>
+              {showHeartRate && <td>{e.avgHeartRate ? `${e.avgHeartRate} bpm` : '--'}</td>}
             </tr>
           )
         })}

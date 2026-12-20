@@ -1,7 +1,7 @@
 // Weekly goal (distance, climbing or time) and the progress towards it, split by power zone.
 import { stepClimb, startClimb } from '../route/climbing'
 import { powerZone } from '../workout/workouts'
-import type { RideRecord } from './history'
+import type { TimelineRide } from './history'
 import type { RideSample } from './MetricsBuffer'
 
 export type GoalMetric = 'distance' | 'elevation' | 'time'
@@ -49,8 +49,9 @@ export function weekStartS(nowMs: number): number {
 }
 
 const KEY = { distance: 'distanceM', elevation: 'gainM', time: 'timeS' } as const
-const total = (r: RideRecord, m: GoalMetric) =>
-  m === 'distance' ? r.summary.distanceM : m === 'elevation' ? r.summary.elevationGainM : r.summary.movingTimeS
+type GoalRide = TimelineRide & { zones?: ZoneSplit }
+const total = (r: GoalRide, m: GoalMetric) =>
+  (m === 'distance' ? r.summary.distanceM : m === 'elevation' ? r.summary.elevationGainM : r.summary.movingTimeS) ?? 0
 
 export interface WeeklyProgress {
   perZone: number[] // goal units ridden in each power zone
@@ -60,7 +61,7 @@ export interface WeeklyProgress {
 }
 
 /** This week's rides (Monday to now) counted towards the goal. */
-export function weeklyProgress(rides: RideRecord[], goal: WeeklyGoal, nowMs: number): WeeklyProgress {
+export function weeklyProgress(rides: GoalRide[], goal: WeeklyGoal, nowMs: number): WeeklyProgress {
   const from = weekStartS(nowMs)
   const perZone = zeros()
   let unzoned = 0

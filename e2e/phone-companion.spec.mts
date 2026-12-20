@@ -6,12 +6,23 @@ import { createNodeServer } from '../server/node.mjs'
 
 test('browse the catalogue and pair into private Mac history on a phone-sized screen', async () => {
   const userData = await mkdtemp(path.join(tmpdir(), 'switchback-phone-'))
+  const now = Math.floor(Date.now() / 1000)
   await writeFile(path.join(userData, 'rides.json'), JSON.stringify([{
-    id: 'ride-1', startedAt: Math.floor(Date.now() / 1000), routeName: "Alpe d'Huez",
-    summary: { movingTimeS: 3415, distanceM: 13870, elevationGainM: 1014, avgPower: 220, normalizedPower: 231 },
+    id: 'ride-1', startedAt: now, routeName: "Alpe d'Huez", ftpW: 250,
+    summary: { movingTimeS: 3415, distanceM: 13870, elevationGainM: 1014, avgPower: 220, normalizedPower: 231, avgHeartRate: 143 },
+    zones: {
+      timeS: [0, 0, 3415, 0, 0, 0, 0], distanceM: [0, 0, 13870, 0, 0, 0, 0], gainM: [0, 0, 1014, 0, 0, 0, 0],
+    },
+    training: {
+      id: 'rehearsal', name: 'Climb rehearsal', completed: true, ftpW: 250,
+      efforts: [{ label: 'Interval 1', durationS: 300, targetW: 225, avgPower: 220, avgHeartRate: 143 }],
+    },
     chapters: {
       revision: 'test-course', conditions: 'Calm', splits: [{ label: 'Bend 16', distanceM: 3000, elapsedS: 650, avgPowerW: 220, powerCoverage: 1 }],
     },
+  }, {
+    id: 'ride-2', startedAt: now - 14 * 86400, routeName: 'Richmond Park',
+    summary: { movingTimeS: 1700, distanceM: 10810, elevationGainM: 90, avgPower: 175, normalizedPower: 180 },
   }]))
   const server = createNodeServer({ dbUrl: ':memory:', inviteCode: 'mac phone test invitation' })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -49,6 +60,11 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
       waypoints: [{ lat: 45, lon: 6, elevationM: 500 }, { lat: 45.01, lon: 6, elevationM: 550 }],
     }])))
     await desktop.reload()
+    await desktop.getByRole('link', { name: 'History', exact: true }).click()
+    await desktop.getByRole('button', { name: 'Set a weekly goal' }).click()
+    await desktop.getByLabel('Goal type').selectOption('distance')
+    await desktop.getByLabel('Weekly target').fill('30')
+    await desktop.getByRole('button', { name: 'Save', exact: true }).click()
     await desktop.getByRole('link', { name: 'Settings', exact: true }).click()
     const friends = desktop.locator('.settings-section', { has: desktop.getByRole('heading', { name: 'Friends leaderboard' }) })
     await friends.getByLabel('Server').fill(origin)
@@ -60,12 +76,36 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
     const code = await desktop.getByLabel('Pairing code', { exact: false }).inputValue()
     await phone.getByLabel('Pairing code').fill(code)
     await phone.getByRole('button', { name: 'Pair phone', exact: true }).click()
-    await expect(phone.getByRole('heading', { name: 'This week' })).toBeVisible()
+    await expect(phone.getByRole('heading', { name: 'Last 12 weeks' })).toBeVisible()
+    await desktop.getByRole('link', { name: 'History', exact: true }).click()
+    await expect(desktop.getByRole('heading', { name: 'Fitness and form' })).toBeVisible()
+    for (const selector of ['.weekly-goal-value', '.progress-caption', '.fitness-stats', '.week-title', '.history-alltime']) {
+      const expected = await desktop.locator(selector).first().textContent()
+      await expect(phone.locator(selector).first()).toHaveText(expected!)
+    }
+    await expect(phone.locator('.ride-list .ride-row')).toHaveCount(2)
+    await expect(phone.locator('.weekly-goal-legend')).toContainText('Z3')
+    await expect(phone.locator('.week-gap')).toBeVisible()
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await phone.evaluate(() => innerWidth))
+    await phone.getByRole('button', { name: 'Climbing', exact: true }).click()
+    await expect(phone.getByRole('button', { name: 'Climbing', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await phone.getByRole('searchbox', { name: 'Search rides' }).fill('rehearsal')
+    await expect(phone.locator('.ride-row')).toHaveCount(1)
     await phone.getByRole('link', { name: "Alpe d'Huez", exact: false }).click()
     await expect(phone.getByText('Bend 16')).toBeVisible()
-    await expect(phone.getByText('220 W')).toBeVisible()
+    await expect(phone.locator('.effort-table')).toContainText('220 W')
+    await expect(phone.locator('.chapter-table')).toContainText('10:50')
+    await expect(phone.locator('.effort-table')).not.toContainText('143 bpm')
     await phone.reload()
     await expect(phone.getByText('Bend 16')).toBeVisible()
+    await desktop.getByRole('link', { name: 'Settings', exact: true }).click()
+    await desktop.getByRole('button', { name: 'Light', exact: true }).click()
+    await expect.poll(async () => {
+      const data = await phone.evaluate(async () => (await fetch('/v1/phone/history')).json())
+      return data.snapshot?.theme
+    }).toBe('light')
+    await phone.reload()
+    await expect(phone.locator('.phone-history-view')).toHaveAttribute('data-theme', 'light')
     await phone.getByRole('link', { name: 'Routes', exact: true }).click()
     await expect(phone.locator('.route-card')).toHaveCount(10)
     await desktop.getByRole('checkbox', { name: 'Include my imported routes', exact: false }).check()
@@ -77,12 +117,13 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
     await expect(phone.locator('.route-card')).toHaveCount(11)
 
     await desktop.getByRole('link', { name: 'History', exact: true }).click()
-    await desktop.getByRole('button', { name: 'Delete ride' }).click()
-    await desktop.getByRole('button', { name: 'Delete', exact: true }).click()
+    const alpe = desktop.locator('.ride-row', { hasText: "Alpe d'Huez" })
+    await alpe.getByRole('button', { name: 'Delete ride' }).click()
+    await alpe.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.poll(async () => {
       const data = await phone.evaluate(async () => (await fetch('/v1/phone/history')).json())
-      return data.snapshot?.rides.length
-    }).toBe(0)
+      return data.snapshot?.rides.map((ride: { id: string }) => ride.id)
+    }).toEqual(['ride-2'])
     await desktop.getByRole('link', { name: 'Settings', exact: true }).click()
     await desktop.getByRole('button', { name: 'Stop syncing' }).click()
     await desktop.getByRole('button', { name: 'Stop sync and remove phone history' }).click()
