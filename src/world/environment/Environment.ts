@@ -7,7 +7,6 @@ export type RouteEnvironment = Omit<typeof profiles.routes.stelvio, 'hairpinLabe
   ridgeStepM?: number
   reliefSize?: number
   hairpinLabel: string | null
-  preview?: boolean
   /** Carriageway width (m) where no interval applies; 7 m when absent. */
   roadWidthM?: number
   /** [fromM, toM, widthM] along the route, e.g. narrow cobbled climbs. */

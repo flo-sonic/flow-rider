@@ -1,11 +1,10 @@
-import { buildPacingPlan, buildPowerPlan } from './pacing'
+import { buildPacingPlan } from './pacing'
 import type { RoutePoint } from '../route/RouteBuilder'
 import type { PhysicsConfig } from '../physics/SpeedModel'
 import type { RouteWind } from '../physics/RouteSimulation'
 
 export interface PlanRequest {
-  mode: 'power' | 'time'
-  value: number
+  targetS: number
   points: RoutePoint[]
   config: PhysicsConfig
   wind: RouteWind | null
@@ -13,7 +12,6 @@ export interface PlanRequest {
 }
 
 self.onmessage = ({ data }: MessageEvent<PlanRequest>) => {
-  const { mode, value, points, config, wind, capW } = data
-  const build = mode === 'power' ? buildPowerPlan : buildPacingPlan
-  self.postMessage(build(points, value, config, wind, capW))
+  const { targetS, points, config, wind, capW } = data
+  self.postMessage(buildPacingPlan(points, targetS, config, wind, capW))
 }

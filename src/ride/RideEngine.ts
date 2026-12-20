@@ -11,8 +11,6 @@ import type { WorldScene } from '../world/WorldScene'
 import { WorkoutStore, ergTargetW } from '../workout/WorkoutStore'
 import { ErgGuard, type ErgGuardInput } from '../workout/ergGuard'
 import { compactLapTrace, ghostLapTimeS, LapRecorder } from './ghost'
-import { ChapterStore } from './ChapterStore'
-import { ChapterTiming } from './chapterTiming'
 import { metricsBuffer } from './MetricsBuffer'
 import { PacerStore, pacerDistanceAt } from './PacerStore'
 import { RideStore } from './RideStore'
@@ -61,7 +59,6 @@ export class RideEngine {
   constructor(
     private readonly world: WorldScene,
     private readonly source: SensorSource | null,
-    private readonly chapterTiming?: ChapterTiming,
   ) {}
 
   /** Starts the loop. The clock and the recording start with the first pedal stroke. */
@@ -260,16 +257,6 @@ export class RideEngine {
     route.advance(practice && endFraction !== null ? practice.section.endM - route.currentDistanceM : speedMs * dtS)
     const { currentDistanceM: routeM, totalDistanceM: distanceM, lap } = RouteStore.getState()
     const pos = sampleRoute(route.points, routeM)
-    if (this.chapterTiming) {
-      const setup = physicsConfig()
-      const conditions = [
-        weather?.windSpeedMs ? `${weather.windSpeedMs} m/s from ${weather.windFromDeg}°` : 'Calm',
-        `${setup.riderMassKg + setup.bikeMassKg} kg · CdA ${setup.CdA}`,
-      ].join(' · ')
-      const attempt = this.chapterTiming.update(distanceM, RideStore.getState().elapsedS + dtS, stale ? undefined : power, conditions)
-      if (attempt) ChapterStore.setState({ attempt })
-    }
-
     RideStore.getState().addSample({ dtS, power, speedMs, cadence, heartRate, gradient, distanceM, elevationM: pos.elevationM })
     if (lap > route.lap) {
       // Over the finish line: it was crossed routeM ago, during this tick.

@@ -90,17 +90,6 @@ export default function SettingsScreen() {
             </small>
           </span>
         </label>
-        <label className="erg-toggle">
-          <input type="checkbox" checked={s.landscapePerformance}
-            onChange={(e) => s.update({ landscapePerformance: e.target.checked })} />
-          <span>
-            <b>Detailed scenery performance mode</b>
-            <small>
-              Keep full pixel density, disable multisample anti-aliasing and use 2048 px shadows.
-              Edges may shimmer. Leave off for smoother edges and 4096 px shadows.
-            </small>
-          </span>
-        </label>
         <div className="field">
           <span>Units</span>
           <div className="segmented">

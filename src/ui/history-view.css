@@ -108,11 +108,5 @@
 .weekly-goal-form { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .weekly-goal-form input { width: 110px; font-family: var(--font-mono); }
 .weekly-goal-form .muted { font-size: var(--text-sm); }
-.chapter-results { margin: var(--space-5) 0; }
-.chapter-results > h2 { margin: 0; }
-.chapter-table { overflow-x: auto; margin-top: var(--space-3); }
-.chapter-table table { width: 100%; border-collapse: collapse; text-align: left; }
-.chapter-table :is(th, td) { padding: var(--space-2); border-bottom: 1px solid var(--border-subtle); }
-.chapter-table tbody th { white-space: nowrap; }
 
 .history-main > .weekly-goal { margin-bottom: var(--space-5); }

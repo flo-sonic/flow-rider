@@ -9,7 +9,11 @@ test('finishes at a custom section boundary and repeats as a fresh ride', async 
   try {
     const page = await app.firstWindow()
     await page.getByRole('button', { name: 'Skip setup' }).click()
-    await page.getByText('Practice a section', { exact: true }).click()
+    const sectionPicker = page.getByText('Practice a section', { exact: true })
+    await expect(sectionPicker).toHaveCSS('appearance', 'none')
+    await sectionPicker.click()
+    await expect(page.getByLabel('Start (km)')).toHaveValue('0.000')
+    await expect(page.getByRole('button', { name: 'Select final 4 km' })).toHaveCount(0)
     await page.getByLabel('Start (km)').fill('0')
     await page.getByLabel('Finish (km)').fill('0.12')
     await page.getByRole('button', { name: 'Start demo section' }).click()

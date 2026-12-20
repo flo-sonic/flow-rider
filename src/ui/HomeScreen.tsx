@@ -39,7 +39,6 @@ import AppHeader from './AppHeader'
 import { DEVICE_LABEL, openDevices, statusText } from './DeviceDrawer'
 import ElevationProfile from './ElevationProfile'
 import { useFriendsLeaderboard } from './FriendsLeaderboard'
-import { ChapterPreview } from './ChapterResults'
 import RouteSegments from './RouteSegments'
 import PracticePicker from './PracticePicker'
 import { MIN_SECTION_M, validSection, type PracticeSection } from '../ride/sectionPractice'
@@ -127,7 +126,6 @@ export default function HomeScreen() {
           </div>
           <RoutePreview route={selected} workout={null} />
           <div className="home-catalogue">
-            <RecentRoute routes={routes} />
             <RouteGrid routes={routes} selectedId={selected.id} onSelect={(id) => { setSelectedId(id); if (requestedRoute) setParams({}) }} units={units} />
             <p className="attribution">
               Road geometry © OpenStreetMap contributors (ODbL). Elevation: SRTM / EU-DEM terrain data. Preset routes work offline.
@@ -151,9 +149,9 @@ export default function HomeScreen() {
               <div className="route-heading">
                 <div>
                   <h1 id="training-title">Training</h1>
-                  <label className="home-duration">
+                  <label className="field home-duration">
                     <span>Workout duration</span>
-                    <select value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
+                    <select className="text-input" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
                       {durationOptions.map((option, i) => <option key={option.label} value={i}>{option.label}</option>)}
                     </select>
                   </label>
@@ -232,30 +230,6 @@ function RecoverRide() {
   )
 }
 
-function RecentRoute({ routes }: { routes: RouteChoice[] }) {
-  const rides = HistoryStore((s) => s.rides)
-  const units = SettingsStore((s) => s.units)
-  const last = rides.find((ride) => ride.ghost && routes.some((route) =>
-    route.name === ride.routeName && sameRoute(ride.ghost!, route.distanceM) && ghostLapTimeS(ride.ghost!) !== null))
-  if (!last?.ghost) return null
-  const route = routes.find((route) => route.name === last.routeName && sameRoute(last.ghost!, route.distanceM))!
-  const time = ghostLapTimeS(last.ghost)!
-  const previous = rides.find((ride) => ride.id !== last.id && ride.routeName === last.routeName && ride.ghost &&
-    sameRoute(ride.ghost, route.distanceM) && ghostLapTimeS(ride.ghost) !== null)
-  const delta = previous?.ghost ? Math.round(time - ghostLapTimeS(previous.ghost)!) : null
-  return (
-    <section className="summary-card home-recent">
-      <div>
-        <h3>Last completed route</h3>
-        <p>{last.routeName} · {fmtDistance(route.distanceM, units).toFixed(1)} {distanceUnit(units)} · {fmtDuration(time)}
-          {delta !== null && (delta === 0 ? ' · Same time as previous' : ` · ${fmtDuration(Math.abs(delta))} ${delta < 0 ? 'faster' : 'slower'} than previous`)}
-        </p>
-      </div>
-      <Link className="secondary-button" to={`/?route=${encodeURIComponent(route.id)}`}>Select route</Link>
-    </section>
-  )
-}
-
 function RouteGrid({ routes, selectedId, onSelect, units }: {
   routes: RouteChoice[]; selectedId: string; onSelect: (id: string) => void; units: Settings['units']
 }) {
@@ -289,7 +263,6 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   const navigate = useNavigate()
   const settings = SettingsStore()
   const devices = DeviceStore((s) => s.devices)
-  const [chapterCalm, setChapterCalm] = useState(false)
   const [demo, setDemo] = useState<MockBehaviour>('scripted')
   const imported = ImportedRoutes((s) => s.routes.some((r) => r.id === route.id))
   // The name being typed while renaming an imported route; null when not renaming.
@@ -315,6 +288,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
 
   const powerSource = devices.power.status === 'connected' ? 'power' : devices.trainer.status === 'connected' ? 'trainer' : null
   const waitingFor = !powerSource && (['trainer', 'power'] as const).find((t) => devices[t].status === 'connecting' || devices[t].status === 'reconnecting')
+  const still = workout ? checkpointStill[route.id] : undefined
 
   const start = async (asDemo: boolean, demoStartM = 0, practice?: PracticeSection) => {
     if (startPending.current || (!demoStartM && !practice && !ready)) return
@@ -326,7 +300,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
       PacerStore.setState({ pacer: demoStartM || practice ? null : pacer })
       RouteStore.getState().load(route.points, route.name, { id: route.id, subtitle: route.subtitle, hairpins: route.hairpins, surfaces: route.surfaces, practice })
       SegmentTimer.getState().setSegments(SegmentStore.getState().byRoute[route.id]?.segments ?? [])
-      navigate('/ride', { state: { demoStartM, chapterCalm: !workout && chapterCalm && pacer?.kind !== 'plan' } })
+      navigate('/ride', { state: { demoStartM } })
     } catch (e) {
       startPending.current = false
       setStarting(false)
@@ -366,10 +340,10 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
         onClick={() => void start(!powerSource)}>
         {powerSource ? 'Start ride' : 'Start demo ride'}
       </button>
-      {checkpointStill[route.id] && (
+      {still && (
         <figure className="route-checkpoint-still">
-          <img src={checkpointStill[route.id]?.src} alt="" width={360} height={120} />
-          <figcaption>{checkpointStill[route.id]?.caption}</figcaption>
+          <img src={still.src} alt="" width={360} height={120} />
+          <figcaption>{still.caption}</figcaption>
         </figure>
       )}
       <ElevationProfile points={route.points} segments={segments} width={360} height={130} className="preview-profile" />
@@ -386,7 +360,6 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
       </p>
       {workout && <TrainingFit workout={workout} etaS={etaS} />}
       {picker}
-      {!workout && <ChapterPreview points={route.points} id={route.id} hairpins={route.hairpins} calm={chapterCalm} onCalm={setChapterCalm} />}
       <RouteSegments routeId={route.id} points={route.points} />
       {workout && (
         <label className="erg-toggle">
@@ -416,12 +389,6 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
         )}
       </div>
 
-      {(routeEnvironment(route.id)?.preview || imported) && (
-        <label className="erg-toggle">
-          <input type="checkbox" checked={!settings.legacyWorlds.includes(route.id)} onChange={e => settings.update({ legacyWorlds: e.target.checked ? settings.legacyWorlds.filter(id => id !== route.id) : [...settings.legacyWorlds, route.id] })} />
-          <span>Enhanced scenery (preview)</span>
-        </label>
-      )}
       {!powerSource && (
         <>
           <div className="segmented" role="radiogroup" aria-label="Demo power">
@@ -446,7 +413,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   )
 }
 
-type PaceMode = 'none' | 'ghost' | 'friends' | 'effort' | 'plan'
+type PaceMode = 'none' | 'ghost' | 'friends' | 'plan'
 
 /**
  * Free rides: race a ghost of a past ride on this route or of a friend's fastest lap, or follow a
@@ -460,7 +427,6 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean, confi
   const [mode, setMode] = useState<PaceMode>('ghost')
   const [ghostId, setGhostId] = useState<string | null>(null)
   const [targetText, setTargetText] = useState('')
-  const [budgetText, setBudgetText] = useState('')
   const [capText, setCapText] = useState('')
   const [windMode, setWindMode] = useState<'calm' | 'snapshot'>(() => settings.liveWorld ? 'snapshot' : 'calm')
   const [acceptedCap, setAcceptedCap] = useState<ReturnType<typeof usePacingPlan>['plan']>(null)
@@ -486,7 +452,7 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean, confi
   const defaultTarget = Number.isFinite(etaS) ? fmtDuration(Math.max(60, Math.round(etaS / 60) * 60)) : ''
   const targetS = parseDuration(targetText || defaultTarget)
   const at = route.points[0]
-  const planning = enabled && (mode === 'plan' || mode === 'effort')
+  const planning = enabled && mode === 'plan'
   const weatherKey = planning && windMode === 'snapshot' ? `${at.lat},${at.lon}` : null
   const [forecast, setForecast] = useState<{ key: string; weather: Weather | null; capturedAt: number } | null>(null)
   useEffect(() => {
@@ -500,16 +466,13 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean, confi
   }, [weatherKey, at.lat, at.lon])
   const weatherReady = weatherKey === null || forecast?.key === weatherKey
   const weather = weatherKey !== null && forecast?.key === weatherKey && !forecast.weather?.windUnavailable ? forecast.weather : null
-  const defaultBudget = Math.max(5, typicalPowerW(settings.riderMassKg))
-  const defaultCap = Math.min(MAX_POWER_W, Math.max(defaultBudget, Math.floor(Math.max(300, settings.ftpW * 1.4) / 5) * 5))
-  const budgetW = Number(budgetText || defaultBudget)
+  const defaultCap = Math.min(MAX_POWER_W, Math.max(typicalPowerW(settings.riderMassKg), Math.floor(Math.max(300, settings.ftpW * 1.4) / 5) * 5))
   const capW = Number(capText || defaultCap)
-  const value = mode === 'effort' ? budgetW : targetS
   const valid = Number.isFinite(capW) && capW >= 5 && capW <= MAX_POWER_W && capW % 5 === 0 &&
-    (mode === 'effort' ? budgetW >= 5 && budgetW <= capW : targetS !== null && targetS <= MAX_SIMULATION_S)
-  const request = useMemo(() => planning && weatherReady && valid && value !== null ? {
-    mode: mode === 'effort' ? 'power' as const : 'time' as const, value, points: route.points, config, wind: weather, capW,
-  } : null, [planning, mode, value, route.points, config, weatherReady, weather, valid, capW])
+    targetS !== null && targetS <= MAX_SIMULATION_S
+  const request = useMemo(() => planning && weatherReady && valid ? {
+    targetS, points: route.points, config, wind: weather, capW,
+  } : null, [planning, targetS, route.points, config, weatherReady, weather, valid, capW])
   const { plan, calculating } = usePacingPlan(request)
 
   if (!enabled) return { pacer: null, picker: null, ready: true }
@@ -526,8 +489,8 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean, confi
   if (planning && plan && (plan.feasible || acceptedCap === plan)) pacer = {
     kind: 'plan', plan, points: route.points, weather, config,
     pacing: {
-      version: 1, mode: mode === 'effort' ? 'power' : 'time',
-      targetS: mode === 'plan' ? plan.targetS : undefined, expectedS: plan.totalS, averageW: plan.averageW, capW, config,
+      version: 1, mode: 'time',
+      targetS: plan.targetS, expectedS: plan.totalS, averageW: plan.averageW, capW, config,
       conditions: weather ? 'snapshot' : weatherKey ? 'unavailable' : 'calm',
       wind: weather ? { windSpeedMs: weather.windSpeedMs, windFromDeg: weather.windFromDeg } : null,
       capturedAt: weather ? forecast?.capturedAt : undefined,
@@ -538,7 +501,7 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean, confi
     <div className="pace-picker">
       <div className="preview-kicker">Pace partner</div>
       <div className="segmented" role="radiogroup" aria-label="Pace partner">
-        {([['none', 'None'], ['ghost', 'Past ride'], ['friends', 'Friends'], ['effort', 'Power budget'], ['plan', 'Target time']] as const).map(([m, label]) => (
+        {([['none', 'None'], ['ghost', 'Past ride'], ['friends', 'Friends'], ['plan', 'Target time']] as const).map(([m, label]) => (
           <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'active' : ''} onClick={() => setMode(m)}>{label}</button>
         ))}
       </div>
@@ -555,19 +518,11 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean, confi
       {mode === 'friends' && friends.element}
       {planning && (
         <>
-          {mode === 'plan' ? (
-            <label className="pace-target">
-              <span>One lap in</span>
-              <input className="text-input" value={targetText} placeholder={defaultTarget} onChange={(e) => setTargetText(e.target.value)}
-                aria-label="Target time (minutes, m:ss or h:mm:ss)" />
-            </label>
-          ) : (
-            <label className="pace-target">
-              <span>Base power (W)</span>
-              <input className="text-input" type="number" min={5} max={capW} value={budgetText} placeholder={String(defaultBudget)}
-                onChange={(e) => setBudgetText(e.target.value)} />
-            </label>
-          )}
+          <label className="pace-target">
+            <span>One lap in</span>
+            <input className="text-input" value={targetText} placeholder={defaultTarget} onChange={(e) => setTargetText(e.target.value)}
+              aria-label="Target time (minutes, m:ss or h:mm:ss)" />
+          </label>
           <label className="pace-target">
             <span>Maximum target (W)</span>
             <input className="text-input" type="number" min={5} max={MAX_POWER_W} step={5} value={capText} placeholder={String(defaultCap)}
@@ -581,8 +536,7 @@ function usePacePicker(route: RouteChoice, etaS: number, enabled: boolean, confi
             </select>
           </label>
           {!valid ? (
-            <p className="error-text">{mode === 'plan' ? 'Use a time up to 24 hours and a power cap from 5 to 1500 W in 5 W steps.'
-              : 'Use a base power no higher than your cap, with a cap from 5 to 1500 W in 5 W steps.'}</p>
+            <p className="error-text">Use a time up to 24 hours and a power cap from 5 to 1500 W in 5 W steps.</p>
           ) : !weatherReady || calculating ? (
             <p className="preview-note" role="status">{weatherReady ? 'Calculating pace…' : 'Checking wind for this route…'}</p>
           ) : !plan ? (

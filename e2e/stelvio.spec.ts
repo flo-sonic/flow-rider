@@ -1,10 +1,13 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-test('Stelvio loads its local landscape and respects the explicit performance setting', async () => {
+test('Stelvio loads its local landscape at full quality with old scenery preferences', async () => {
   const profile = await mkdtemp(path.join(tmpdir(), 'switchback-stelvio-'))
+  await writeFile(path.join(profile, 'settings.json'), JSON.stringify({
+    legacyWorlds: ['stelvio'], landscapePerformance: true, liveWorld: false,
+  }))
   const app = await electron.launch({
     args: ['.'], env: { ...process.env, SPINROAD_USER_DATA: profile, VITE_DEV_SERVER_URL: '' },
   })
@@ -17,10 +20,7 @@ test('Stelvio loads its local landscape and respects the explicit performance se
     })
     await page.getByRole('button', { name: 'Skip setup' }).click()
     await page.getByRole('link', { name: 'Settings' }).click()
-    const toggle = page.getByRole('checkbox', { name: /Detailed scenery performance mode/ })
-    await expect(toggle).not.toBeChecked()
-    await toggle.check()
-    await page.getByRole('checkbox', { name: /Live time and weather/ }).uncheck()
+    await expect(page.getByRole('checkbox', { name: /Detailed scenery performance mode/ })).toHaveCount(0)
     await page.getByRole('link', { name: 'Home' }).click()
     const freeRide = page.locator('section[aria-labelledby="free-ride-title"]')
     await freeRide.locator('.route-card', { hasText: 'Stelvio' }).click()
@@ -31,7 +31,7 @@ test('Stelvio loads its local landscape and respects the explicit performance se
       const ratio = Math.min(devicePixelRatio, 2)
       return el.width === Math.floor(el.clientWidth * ratio) &&
         el.height === Math.floor(el.clientHeight * ratio) &&
-        el.getContext('webgl2')?.getContextAttributes()?.antialias === false
+        el.getContext('webgl2')?.getContextAttributes()?.antialias === true
     })).toBe(true)
     await expect(page.getByText('Start pedalling to begin')).toBeHidden({ timeout: 20000 })
     await expect(page.getByText('32 % of the distance done')).toBeVisible()

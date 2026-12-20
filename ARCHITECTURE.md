@@ -117,7 +117,7 @@ flowchart LR
 and footprint rules), so an imported route looks like a preset. Imported
 routes wait up to 45 s for their buildings; if OpenStreetMap is slower, the ride starts without
 them and they are kept for the next ride. Offline on a first ride, an imported route falls back
-to the procedural world, as does any preset whose "Enhanced scenery" is switched off.
+to the procedural world.
 
 On top of the landscape, `WorldScene` places, by distance from the rider: forests (fir and
 broadleaf impostors far off, 3D firs near), scanned rocks, buildings merged per 200 m cell,

@@ -3,7 +3,7 @@ import type { PhysicsConfig } from '../physics/SpeedModel'
 
 export interface PacingResult {
   version: 1
-  mode: 'power' | 'time'
+  mode: 'power' | 'time' // saved rides can still contain a power-based plan
   conditions: 'calm' | 'snapshot' | 'unavailable'
   config: PhysicsConfig
   capW: number

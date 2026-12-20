@@ -1,4 +1,3 @@
-import { ChapterResults } from './ChapterResults'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ImportedRoutes } from '../route/ImportedRoutes'
@@ -68,8 +67,8 @@ function RideRow({ ride, units, stress }: { ride: RideRecord; units: Settings['u
         ) : (
           <>
             {ride.ftpTest && <ApplyFtpButton ftpW={ride.ftpTest.ftpW} compact />}
-            {(ride.training || ride.chapters) && (
-              <button className="ghost-button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? 'Hide' : ride.chapters ? 'Chapters' : 'Efforts'}</button>
+            {ride.training && (
+              <button className="ghost-button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? 'Hide' : 'Efforts'}</button>
             )}
             {practice && practiceRoute && (
               <Link className="ghost-button" to="/" state={{ section: { routeId: practiceRoute.id, bounds: practice.section } }}>Repeat section</Link>
@@ -81,7 +80,6 @@ function RideRow({ ride, units, stress }: { ride: RideRecord; units: Settings['u
           </>
         )
       }>
-      {open && ride.chapters && <div className="ride-details"><ChapterResults attempt={ride.chapters} rideId={ride.id} /></div>}
       {open && ride.training && (
         <div className="ride-details">
           <p className="muted">{trainingStatus(ride.training)}</p>
