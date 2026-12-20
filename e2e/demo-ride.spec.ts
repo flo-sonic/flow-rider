@@ -27,7 +27,7 @@ test('first launch, a demo ride and its summary', async () => {
   await page.getByRole('button', { name: 'Skip setup' }).click()
   await expect(page.getByRole('heading', { name: 'Free ride' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Training', exact: true })).toBeInViewport()
-  await expect(page.getByRole('button', { name: 'Start demo ride' })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('button', { name: 'Start demo ride' })).toHaveCount(0)
 
   // Pick a climb; the preview shows its profile and the demo option (no trainer connected).
   const freeRide = page.locator('section[aria-labelledby="free-ride-title"]')
@@ -44,7 +44,7 @@ test('first launch, a demo ride and its summary', async () => {
   })
   await freeRide.getByRole('radio', { name: 'Target time' }).click()
   await expect(freeRide.getByText('Uses current wind, fixed for this ride.', { exact: false })).toBeVisible()
-  await freeRide.getByRole('button', { name: 'Start demo ride' }).click()
+  await freeRide.getByRole('button', { name: 'Scripted intervals' }).click()
 
   // Cold asset decoding and shader preparation finish behind the loading screen.
   // Wait for that lifecycle before checking the running ride or sending controls.
