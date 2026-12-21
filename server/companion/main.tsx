@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { createRoot } from 'react-dom/client'
 import type { PhoneRide, PhoneRoute, PhoneSnapshot } from '../../src/companion/model'
 import { loadSeriesFromStress } from '../../src/ride/load'
+import type { RouteMapDrawing } from '../../src/ride/routeMap'
 import { weeklyProgress } from '../../src/ride/weeklyGoal'
 import { fmtDuration } from '../../src/settings/format'
 import HistoryContent from '../../src/ui/HistoryContent'
 import HistoryRideRow from '../../src/ui/HistoryRideRow'
+import RouteMapGraphic from '../../src/ui/RouteMapGraphic'
 import TrainingResultTable, { trainingStatus } from '../../src/ui/TrainingResultTable'
 import { WeeklyGoalProgress } from '../../src/ui/WeeklyGoalProgress'
 import WorkoutChart from '../../src/ui/WorkoutChart'
@@ -16,6 +18,7 @@ import './history.css'
 type Route = PhoneRoute & {
   photo?: { src: string; srcSet: string }
   hairpins?: number
+  map?: RouteMapDrawing
 }
 type Catalogue = { routes: Route[]; workouts: Workout[] }
 type HistoryData = { snapshot: PhoneSnapshot | null; syncedAt: number | null }
@@ -271,11 +274,17 @@ function RouteDetail({ route, units, imported, pending }: { route?: Route; units
           <PageTitle title={route.name}>{route.subtitle}</PageTitle>
           {route.photo && <img className="detail-photo" src={route.photo.src} srcSet={route.photo.srcSet}
             sizes="(max-width: 825px) 92vw, 760px" alt="" width="1920" height="1080" />}
-          <div className="card profile-card">
-            <h2>Elevation profile</h2>
-            <RouteStats route={route} units={units} />
-            <ElevationChart values={route.profile} large />
-            {route.hairpins && <p>{route.hairpins} numbered bends</p>}
+          <div className={route.map ? 'route-visuals' : undefined}>
+            <section className="card profile-card">
+              <h2>Elevation profile</h2>
+              <RouteStats route={route} units={units} />
+              <ElevationChart values={route.profile} large />
+              {route.hairpins && <p>{route.hairpins} numbered bends</p>}
+            </section>
+            {route.map && <section className="card profile-card">
+              <h2>Route preview</h2>
+              <RouteMapGraphic name={route.name} map={route.map} units={units} />
+            </section>}
           </div>
           {!imported && <a className="button" href={`${DEMO}#/?route=${encodeURIComponent(route.id)}`}>Try this route in the 3D demo ↗</a>}
         </>

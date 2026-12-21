@@ -1,11 +1,25 @@
-// Geometry for the pause screen's route map: how to fit the route into the map (north up), and a
-// round scale bar. Pure, so it can be tested.
-import type { RoutePoint } from '../route/RouteBuilder'
+// Geometry shared by the pause screen and the companion's static route previews.
+import { sampleRoute, type RoutePoint } from '../route/RouteBuilder'
+import { summitOf, type Hairpin } from '../world/roadside'
 
 type XZ = Pick<RoutePoint, 'x' | 'z'>
+type XY = [number, number]
+
+export const MAP_SIZE = 400
+export const MAP_PAD = 44
+export const BADGE_RADIUS = 9
+const BADGE_GAP_PX = 20
+
+interface MapBadge { number: number; distanceM: number; at: XY }
+export interface RouteMapDrawing {
+  path: string
+  pxPerM: number
+  badges: MapBadge[]
+  summit: { at: XY; elevationM: number } | null
+}
 
 /** Map pixels from route metres (x east, z north), north up. */
-export interface MapFrame { pxPerM: number; project: (p: XZ) => [number, number] }
+export interface MapFrame { pxPerM: number; project: (p: XZ) => XY }
 
 /** Fits the points into a size × size box with `pad` px to spare, centred, north up. */
 export function fitFrame(points: XZ[], size: number, pad: number): MapFrame {
@@ -18,6 +32,35 @@ export function fitFrame(points: XZ[], size: number, pad: number): MapFrame {
   const cx = (minX + maxX) / 2
   const cz = (minZ + maxZ) / 2
   return { pxPerM, project: (p) => [size / 2 + (p.x - cx) * pxPerM, size / 2 - (p.z - cz) * pxPerM] }
+}
+
+export function mapPath(points: XZ[], frame: MapFrame, minSpacingPx = 0): string {
+  const coordinates: XY[] = []
+  for (const [i, point] of points.entries()) {
+    const at = frame.project(point)
+    const last = coordinates[coordinates.length - 1]
+    // At preview size, points less than a pixel apart can share a vertex.
+    if (last && i < points.length - 1 && Math.hypot(at[0] - last[0], at[1] - last[1]) < minSpacingPx) continue
+    coordinates.push(at)
+  }
+  return 'M' + coordinates.map((at) => at.map((v) => v.toFixed(1)).join(',')).join('L')
+}
+
+/** Place bends in priority order, skipping numbers that would overlap. */
+export function mapHairpinBadges(points: RoutePoint[], hairpins: Hairpin[], frame: MapFrame): MapBadge[] {
+  const badges: MapBadge[] = []
+  for (const { number, distanceM } of hairpins) {
+    if (number <= 0) continue
+    const at = frame.project(sampleRoute(points, distanceM))
+    if (badges.some((badge) => Math.hypot(badge.at[0] - at[0], badge.at[1] - at[1]) < BADGE_GAP_PX)) continue
+    badges.push({ number, distanceM, at })
+  }
+  return badges
+}
+
+export function mapSummit(points: RoutePoint[], frame: MapFrame): RouteMapDrawing['summit'] {
+  const { topM, elevationM, climb } = summitOf(points)
+  return climb ? { at: frame.project(sampleRoute(points, topM)), elevationM } : null
 }
 
 const METRIC_BARS: [number, string][] = [[100, '100 m'], [200, '200 m'], [500, '500 m'], [1000, '1 km'], [2000, '2 km'], [5000, '5 km']]
