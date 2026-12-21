@@ -55,10 +55,10 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
       const png = Buffer.from(await response.arrayBuffer())
       expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`).toBe(sizes)
     }
-    await expect(phone.locator('.route-card')).toHaveCount(10)
+    await expect(phone.locator('.route-card')).toHaveCount(13)
     const routeCardBackground = await phone.locator('.route-card').first().evaluate((card) => getComputedStyle(card).backgroundColor)
     const headerBackground = await phone.locator('.top').evaluate((header) => getComputedStyle(header).backgroundColor)
-    await expect(phone.locator('.route-card img[srcset*="1920w"]')).toHaveCount(10)
+    await expect(phone.locator('.route-card img[srcset*="1920w"]')).toHaveCount(13)
     await expect.poll(() => phone.locator('.hero img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await phone.evaluate(() => innerWidth))
     await phone.locator('.hero').click()
@@ -69,6 +69,19 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
     await expect(phone.locator('.detail-photo')).toBeVisible()
     await expect(phone.getByRole('img', { name: 'Elevation profile' })).toBeVisible()
     await phone.getByRole('link', { name: 'All routes' }).click()
+    for (const [id, name] of [
+      ['nurburgring', 'Nürburgring'],
+      ['mosel', 'Mosel Cycle Path'],
+      ['paris-roubaix', 'Paris–Roubaix Finale'],
+    ]) {
+      await phone.locator(`a[href="#routes/${id}"]`).click()
+      await expect(phone.getByRole('heading', { name, exact: true })).toBeVisible()
+      await expect(phone.getByRole('img', { name: `Map of ${name}` })).toBeVisible()
+      await expect(phone.getByRole('img', { name: 'Elevation profile' })).toBeVisible()
+      await expect.poll(() => phone.locator('.detail-photo').evaluate((photo: HTMLImageElement) => photo.naturalWidth)).toBeGreaterThan(0)
+      await expect(phone.getByRole('link', { name: 'Try this route in the 3D demo' })).toHaveAttribute('href', new RegExp(`route=${id}$`))
+      await phone.getByRole('link', { name: 'All routes' }).click()
+    }
     await phone.getByRole('searchbox', { name: 'Search routes' }).fill('calobra')
     await expect(phone.locator('.route-card')).toHaveCount(1)
     await expect.poll(() => phone.locator('.route-card img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
@@ -156,14 +169,14 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
     await expect(phone.locator('.detail-card').first()).toHaveCSS('background-color', routeCardBackground)
     await desktop.getByRole('link', { name: 'Settings', exact: true }).click()
     await phone.getByRole('link', { name: 'Routes', exact: true }).click()
-    await expect(phone.locator('.route-card')).toHaveCount(10)
+    await expect(phone.locator('.route-card')).toHaveCount(13)
     await desktop.getByRole('checkbox', { name: 'Include my imported routes', exact: false }).check()
     await expect.poll(async () => {
       const data = await phone.evaluate(async () => (await fetch('/v1/phone/history')).json())
       return data.snapshot?.routes.map((route: { name: string }) => route.name)
     }).toEqual(['My rehearsal route'])
     await phone.reload()
-    await expect(phone.locator('.route-card')).toHaveCount(11)
+    await expect(phone.locator('.route-card')).toHaveCount(14)
 
     await desktop.getByRole('link', { name: 'History', exact: true }).click()
     const alpe = desktop.locator('.ride-row', { hasText: "Alpe d'Huez" })

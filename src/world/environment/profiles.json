@@ -607,6 +607,47 @@
         "atmosphere": true
       }
     },
+    "nurburgring": {
+      "style": "lowlands",
+      "enabled": true,
+      "hairpinLabel": null,
+      "roadWidthM": 9,
+      "roadWidths": [
+        [2850, 4780, 6]
+      ],
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "atmosphere": true
+      }
+    },
+    "mosel": {
+      "style": "lowlands",
+      "enabled": true,
+      "hairpinLabel": null,
+      "roadWidthM": 3,
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "atmosphere": true
+      }
+    },
+    "paris-roubaix": {
+      "style": "lowlands",
+      "enabled": true,
+      "hairpinLabel": null,
+      "features": {
+        "terrain": true,
+        "vegetation": true,
+        "buildings": true,
+        "road": true,
+        "atmosphere": true
+      }
+    },
     "richmond-park": {
       "style": "english",
       "enabled": true,

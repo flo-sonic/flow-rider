@@ -3,11 +3,10 @@
 Generate the bundled preset routes in src/route/presets/<id>.json (run once, offline;
 the output is committed so preset rides never touch the network at runtime).
 
-1. Road geometry from OpenStreetMap via Overpass: all ways carrying the climb's road `ref`
-   inside a bounding box (or, for routes that change roads, all ways of the given `highway`
-   types), joined into a graph, then the shortest path from the start through any `via`
-   points to the finish (this orders the ways and drops side branches/roundabouts; with
-   via points a route can also be a loop that ends where it starts).
+1. Road geometry from OpenStreetMap: a climb's road `ref` or selected `highway` types
+   inside a bounding box via Overpass, or selected way IDs via the OSM data API.
+   The shortest path through the ordered `via` points drops side branches and can
+   also close a loop when start and finish are the same.
 2. Resampled to an even 10 m spacing.
 3. Elevation per point, from one of the sources below, then cleaned (clean_profile):
    --source opentopography  SRTM GL1 (30 m) GeoTIFF from OpenTopography, sampled with
@@ -109,6 +108,9 @@ PRESETS = {
         'start': (43.7330, 11.2990), 'end': (43.5850, 11.3150),
     },
 }
+with open(os.path.join(os.path.dirname(__file__), 'curated-routes.json')) as f:
+    CURATED_ROUTES = json.load(f)
+PRESETS.update(CURATED_ROUTES)
 
 
 def haversine(a, b):
@@ -135,7 +137,35 @@ def http(url, data=None, tries=4):
             delay *= 2
 
 
+def fetch_curated_ways(ids):
+    """Fetch the selected ways and their nodes in batches from the OSM data API."""
+    def elements(kind, ids):
+        size = 150
+        out = []
+        for i in range(0, len(ids), size):
+            batch = ','.join(map(str, ids[i:i + size]))
+            url = f'https://api.openstreetmap.org/api/0.6/{kind}.json?{kind}={batch}'
+            out.extend(json.loads(http(url))['elements'])
+        return out
+
+    cache = os.path.join(CACHE_DIR, 'osm-ways-%s.json' % hashlib.sha1(str(ids).encode()).hexdigest()[:12])
+    if os.path.exists(cache):
+        with open(cache) as f:
+            return json.load(f)
+    ways = elements('ways', ids)
+    nodes = elements('nodes', sorted({node for way in ways for node in way['nodes']}))
+    coordinates = {node['id']: {'lat': node['lat'], 'lon': node['lon']} for node in nodes}
+    for way in ways:
+        way['geometry'] = [coordinates[node] for node in way['nodes']]
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    with open(cache, 'w') as f:
+        json.dump(ways, f, separators=(',', ':'))
+    return ways
+
+
 def fetch_ways(preset):
+    if 'way_ids' in preset:
+        return fetch_curated_ways(preset['way_ids'])
     s, w, n, e = preset['bbox']
     tag = '["highway"]["ref"~"%s"]' % preset['ref'] if 'ref' in preset else '["highway"~"%s"]' % preset['highway']
     box = '(%f,%f,%f,%f)' % (s, w, n, e)
@@ -225,6 +255,19 @@ def shortest_path(ways, stops, bridge_gaps=True):
             else:
                 path.append(n)
     return [coords[n] for n in path]
+
+
+def course_path(preset, ways):
+    stops = [preset['start'], *preset.get('via', ()), preset['end']]
+    bridge_gaps = 'ref' in preset or 'name_re' in preset
+    if 'paddock_return' not in preset:
+        return shortest_path(ways, stops, bridge_gaps)
+    # The event uses an adjacent lane on the paved apron here. OSM's connected
+    # graph would send it back along the same GP straight used at the start.
+    paddock = [tuple(point) for point in preset['paddock_return']]
+    approach = shortest_path(ways, [stops[0], *preset['paddock_approach'], paddock[0]], bridge_gaps)
+    remainder = shortest_path(ways, [paddock[-1], *stops[1:]], bridge_gaps)
+    return [*approach, *paddock[1:-1], *remainder]
 
 
 def resample(points, spacing):
@@ -352,8 +395,8 @@ def main():
     for pid in args.presets:
         p = PRESETS[pid]
         print('%s: fetching OSM ways' % pid)
-        stops = [p['start'], *p.get('via', []), p['end']]
-        path = shortest_path(fetch_ways(p), stops, bridge_gaps='ref' in p or 'name_re' in p)
+        path = course_path(p, fetch_ways(p))
+        path.extend(tuple(point) for point in p.get('finish_points', ()))
         pts = resample(path, SPACING_M)
         print('  %d OSM nodes → %d points at %.0f m' % (len(path), len(pts), SPACING_M))
         if args.source == 'terrain-tiles':
@@ -372,9 +415,12 @@ def main():
         steepest = max((b - a) / SPACING_M * 100 for a, b in zip(elev, elev[1:]))
         print('  %.2f km, %.0f → %.0f m, gain %.0f m (raw %.0f m), max %.1f %%'
               % (length / 1000, elev[0], elev[-1], gain, raw_gain, steepest))
+        geometry = 'Geometry (c) OpenStreetMap contributors (ODbL)'
+        if 'course_source' in p:
+            geometry += '; ' + p['course_source']
         out = {
             'id': pid, 'name': p['name'], 'subtitle': p['subtitle'],
-            'source': 'Geometry (c) OpenStreetMap contributors (ODbL); elevation: ' + source,
+            'source': geometry + '; elevation: ' + source,
             **({'hairpins': p['hairpins']} if 'hairpins' in p else {}),
             'points': [{'lat': round(a, 6), 'lon': round(b, 6), 'elevationM': round(z, 1)}
                        for (a, b), z in zip(pts, elev)],

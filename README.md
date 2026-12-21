@@ -28,8 +28,8 @@
 ## What it does
 
 **Riding**
-- **Real climbs in 3D**: ten preset routes (Alpe d'Huez, Mont Ventoux, Stelvio, Tourmalet, Zoncolan,
-  Sa Calobra, the Flemish bergs, Richmond Park and more), or import any GPX file or OSM relation.
+- **Real routes in 3D**: thirteen presets, including Alpine climbs, the Nürburgring, the Mosel
+  Cycle Path and the Paris–Roubaix finale. You can also import any GPX file or OSM relation.
 - **Smart-trainer control** over Bluetooth (FTMS): resistance follows the gradient 5 s ahead,
   plus power meters, cadence sensors and heart-rate straps that reconnect on their own.
 - **A speed model**: your watts, weight, position, the slope and the live wind decide your speed,
@@ -201,6 +201,9 @@ land cover, and committed with their landscape, buildings and skyline
 | Monte Zoncolan from Ovaro | 9.8 km | ~1195 m | 10.1 km, ~1210 m, ramps over 20 % |
 | Flemish Ardennes: Oude Kwaremont, Paterberg, Koppenberg | 9.0 km | ~180 m | Tour of Flanders cobbles |
 | Richmond Park, anticlockwise lap | 10.9 km | ~90 m | Strava lap: 10.9 km |
+| Nürburgring, Rad am Ring lap | 26.1 km | ~520 m | [GP circuit and Nordschleife](https://www.outdooractive.com/en/route/road-cycling/eifel/rad-am-ring-24h-bike-race/32031356/) |
+| Mosel Cycle Path, Bullay → Cochem | 31.5 km | ~185 m | [Mosel Cycle Path, stage 8](https://www.visitmosel.de/en/tour/mosel-cycle-path-section-8-from-bullay-to-cochem) |
+| Paris–Roubaix Finale | 16.0 km | ~40 m | [Carrefour de l’Arbre → André-Pétrieux velodrome](https://www.cyclingstage.com/paris-roubaix-2026/route-pr-2026/) |
 
 Roads and buildings © OpenStreetMap contributors (ODbL). Elevation: AWS Open Data terrain tiles.
 Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021)

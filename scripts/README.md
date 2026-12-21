@@ -22,6 +22,20 @@ python3 scripts/gen-elevation.py --source terrain-tiles      # what the committe
 OPENTOPOGRAPHY_API_KEY=... python3 scripts/gen-elevation.py  # SRTM GL1 30 m (needs rasterio)
 ```
 
+The Nürburgring, Mosel and Paris–Roubaix use the selected OSM way IDs in
+`curated-routes.json` to follow their reference courses through junctions and track
+connections. The Nürburgring's paddock return follows the event trace. Paris–Roubaix
+ends at the first pass of the finish line in the velodrome.
+Run the same preset bakes for those routes:
+
+```sh
+python3 scripts/gen-elevation.py --source terrain-tiles nurburgring mosel paris-roubaix
+python3 scripts/gen-surface.py nurburgring mosel paris-roubaix
+python3 scripts/gen-buildings.py nurburgring mosel paris-roubaix
+python3 scripts/gen-skyline.py nurburgring mosel paris-roubaix
+python3 scripts/gen-world.py --route nurburgring mosel paris-roubaix --publish
+```
+
 ## Stelvio landscape
 
 The optional landscape is separate from route geometry, gradients and the footprint database.

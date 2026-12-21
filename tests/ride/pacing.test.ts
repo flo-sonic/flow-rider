@@ -93,7 +93,7 @@ describe('pacing plan', () => {
     expect(replay(points, plan.powerW, wind.windSpeedMs, wind.windFromDeg)).toBeCloseTo(plan.totalS, 0)
   })
 
-  it('replays all ten presets in calm and four wind directions within the time tolerance', () => {
+  it('replays every preset in calm and four wind directions within the time tolerance', () => {
     for (const { id, points } of PRESETS) {
       const target = 60 * Math.round(estimateRideTimeS(points, 190, DEFAULT_PHYSICS) / 60)
       for (const [speed, direction] of [[0, 0], [6, 0], [6, 90], [6, 180], [6, 270]]) {
