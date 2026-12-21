@@ -39,10 +39,12 @@ class CoverageTests(unittest.TestCase):
                 return next(path for tile, path in paths.items() if tile in name)
             with patch.dict(bake['cover'].__globals__, fetch=fetch):
                 data = bake['cover'](np.array([43.]), np.array([-.00001, .00001]), bake['DEG'])
-                counts = np.frombuffer(data, 'u1').reshape(3, 1, 2)
+                codes = bake['STYLE']['coverCodes']
+                counts = np.frombuffer(data, 'u1').reshape(len(codes), 1, 2)
                 np.testing.assert_array_equal(counts.sum(axis=0), [[9, 9]])
-                self.assertGreater(counts[0, 0, 0], counts[0, 0, 1])
-                self.assertGreater(counts[1, 0, 1], counts[1, 0, 0])
+                forest, built = counts[codes.index(10), 0], counts[codes.index(50), 0]
+                self.assertGreater(forest[0], forest[1])
+                self.assertGreater(built[1], built[0])
 
 class ParcelTests(unittest.TestCase):
     def test_field_tint_matches_the_runtime_fixture(self):

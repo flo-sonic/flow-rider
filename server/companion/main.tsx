@@ -16,7 +16,7 @@ import './styles.css'
 import './history.css'
 
 type Route = PhoneRoute & {
-  photo?: { src: string; srcSet: string }
+  photo?: { src: string; srcSet: string; credit?: { author: string; source: string; license: string; licenseUrl: string } }
   hairpins?: number
   map?: RouteMapDrawing
 }
@@ -287,6 +287,11 @@ function RouteDetail({ route, units, imported, pending }: { route?: Route; units
             </section>}
           </div>
           {!imported && <a className="button" href={`${DEMO}#/?route=${encodeURIComponent(route.id)}`}>Try this route in the 3D demo ↗</a>}
+          {route.photo?.credit && <small className="photo-credit">
+            Photo by <a href={route.photo.credit.source}>{route.photo.credit.author}</a>
+            {' · '}<a href={route.photo.credit.licenseUrl}>{route.photo.credit.license}</a>
+            {' · Cropped and resized'}
+          </small>}
         </>
       )}
     </article>

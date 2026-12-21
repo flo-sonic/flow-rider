@@ -14,6 +14,9 @@ const ROUTES: [name: string, checkpoint: string, assets: { fir: boolean; rock: b
   ['Chiantigiana', 'Preview vineyards and olives', { fir: false, rock: true, broadleaf: true }],
   ['Sa Calobra', 'Preview lower hairpins', { fir: false, rock: true, broadleaf: true }],
   ['Oosterscheldekering', 'Preview storm barrier', { fir: false, rock: false, broadleaf: true }],
+  ['Nürburgring', 'Preview karussell', { fir: false, rock: false, broadleaf: true }],
+  ['Mosel Cycle Path', 'Preview cochem old town', { fir: false, rock: false, broadleaf: true }],
+  ['Paris–Roubaix Finale', 'Preview roubaix velodrome', { fir: false, rock: false, broadleaf: true }],
 ]
 
 for (const [name, checkpoint, expected] of ROUTES) {

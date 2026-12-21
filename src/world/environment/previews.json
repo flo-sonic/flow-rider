@@ -173,6 +173,26 @@
       "label": "Coll dels Reis approach"
     }
   ],
+  "nurburgring": [
+    { "m": 180, "label": "Grand Prix circuit" },
+    { "m": 9120, "label": "Fuchsröhre" },
+    { "m": 16860, "label": "Karussell" },
+    { "m": 17040, "label": "Hohe Acht" },
+    { "m": 19760, "label": "Pflanzgarten" }
+  ],
+  "mosel": [
+    { "m": 180, "label": "Bullay" },
+    { "m": 8200, "label": "Calmont vineyards" },
+    { "m": 23000, "label": "Mosel riverbend" },
+    { "m": 31100, "label": "Cochem old town" }
+  ],
+  "paris-roubaix": [
+    { "m": 180, "label": "Carrefour de l’Arbre" },
+    { "m": 2000, "label": "Gruson cobbles" },
+    { "m": 8900, "label": "Hem cobbles" },
+    { "m": 15300, "label": "Espace Charles Crupelandt" },
+    { "m": 15900, "label": "Roubaix velodrome" }
+  ],
   "oosterschelde": [
     {
       "m": 180,

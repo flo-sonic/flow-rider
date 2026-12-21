@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PRESETS } from '../../src/route/presets'
 import { ROAD_HALF_WIDTH } from '../../src/world/RoadMesh'
+import { roadHalfWidth, routeEnvironment } from '../../src/world/environment/Environment'
 import { roundRoadBends } from '../../src/world/roadBends'
 import { RoutePath, smoothRoutePoints } from '../../src/world/RoutePath'
 
@@ -49,7 +50,7 @@ describe('road bends', () => {
   it.each(PRESETS.map((p) => p.id))('draws %s without a folded bend or one road over another', (id) => {
     const line = roundRoadBends(smooth(id))
     const bend = tightest(line)
-    expect(bend.r, `bend at ${bend.at.toFixed(0)} m`).toBeGreaterThan(ROAD_HALF_WIDTH + 1)
+    expect(bend.r, `bend at ${bend.at.toFixed(0)} m`).toBeGreaterThan(roadHalfWidth(routeEnvironment(id), bend.at) + 1)
     const legs = closestLegs(line)
     expect(legs.gap, `legs at ${legs.at}`).toBeGreaterThan(2 * ROAD_HALF_WIDTH + 2)
   })

@@ -14,6 +14,7 @@ Usage:  python3 scripts/gen-surface.py [preset_id ...]
 """
 import glob
 import hashlib
+import importlib
 import json
 import math
 import os
@@ -157,6 +158,7 @@ def haversine(a, b):
 
 
 def main(ids):
+    elevation_generator = importlib.import_module('gen-elevation')
     files = sorted(glob.glob(os.path.join(PRESETS_DIR, '*.json')))
     for path in files:
         with open(path) as f:
@@ -164,7 +166,16 @@ def main(ids):
         if ids and preset['id'] not in ids:
             continue
         pts = preset['points']
-        surfaces = runs(match_surfaces(pts, fetch_ways(pts)), pts)
+        course = elevation_generator.CURATED_ROUTES.get(preset['id'])
+        if course:
+            overrides = course.get('surface_overrides', {})
+            ways = elevation_generator.fetch_curated_ways(course['way_ids'])
+            for way in ways:
+                if str(way['id']) in overrides:
+                    way['tags']['surface'] = overrides[str(way['id'])]
+        else:
+            ways = fetch_ways(pts)
+        surfaces = runs(match_surfaces(pts, ways), pts)
         preset.pop('surfaces', None)
         if surfaces:
             preset['surfaces'] = surfaces

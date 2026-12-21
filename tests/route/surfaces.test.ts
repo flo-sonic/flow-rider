@@ -5,10 +5,10 @@ import { surfaceAt } from '../../src/world/RoadMesh'
 
 const flanders = PRESETS.find((p) => p.id === 'flanders')!
 
-/** Surface of the Flemish Ardennes route where it passes closest to (lat, lon). */
-const surfaceNear = (lat: number, lon: number) => {
-  const p = flanders.points.reduce((a, b) => (haversineM(b, { lat, lon }) < haversineM(a, { lat, lon }) ? b : a))
-  return surfaceAt(flanders.surfaces, p.distanceFromStartM)
+/** Surface of a preset where it passes closest to (lat, lon). */
+const surfaceNear = (lat: number, lon: number, route = flanders) => {
+  const p = route.points.reduce((a, b) => (haversineM(b, { lat, lon }) < haversineM(a, { lat, lon }) ? b : a))
+  return surfaceAt(route.surfaces, p.distanceFromStartM)
 }
 
 const cobbledM = (id: string) =>
@@ -28,18 +28,28 @@ describe('preset road surfaces (OpenStreetMap)', () => {
     expect(flanders.surfaces.some((r) => r.surface === 'concrete')).toBe(true)
   })
 
-  it('keeps the other presets on asphalt', () => {
-    for (const p of PRESETS.filter((q) => q.id !== 'flanders')) expect(p.surfaces, p.id).toEqual([])
+  it('maps the Roubaix pavé, the Karussell concrete and the Mosel village paving', () => {
+    const roubaix = PRESETS.find((p) => p.id === 'paris-roubaix')!
+    const ring = PRESETS.find((p) => p.id === 'nurburgring')!
+    const mosel = PRESETS.find((p) => p.id === 'mosel')!
+    expect(surfaceAt(roubaix.surfaces, 200)).toBe('cobbles') // Carrefour de l’Arbre
+    expect(surfaceAt(roubaix.surfaces, 2200)).toBe('cobbles') // Gruson
+    expect(surfaceAt(roubaix.surfaces, 8900)).toBe('cobbles') // Hem
+    expect(surfaceAt(ring.surfaces, 16860)).toBe('concrete') // Karussell
+    expect(surfaceAt(mosel.surfaces, 31000)).toBe('cobbles')
+    expect(surfaceAt(mosel.surfaces, 6000)).toBe('asphalt')
   })
 
   it('runs are ordered and inside the route', () => {
-    let last = 0
-    for (const r of flanders.surfaces) {
-      expect(r.fromM).toBeGreaterThanOrEqual(last)
-      expect(r.toM).toBeGreaterThan(r.fromM)
-      last = r.toM
+    for (const route of PRESETS) {
+      let last = 0
+      for (const r of route.surfaces) {
+        expect(r.fromM).toBeGreaterThanOrEqual(last)
+        expect(r.toM).toBeGreaterThan(r.fromM)
+        last = r.toM
+      }
+      expect(last).toBeLessThanOrEqual(route.distanceM)
     }
-    expect(last).toBeLessThanOrEqual(flanders.distanceM)
   })
 })
 
