@@ -11,5 +11,7 @@ export const PRESET_SEGMENTS: Record<string, number[]> = {
   zoncolan: [1635485], // Monte Zoncolan, Ovaro to top (10.1 km)
   flanders: [2545123, 640400, 19452499], // Oude Kwaremont (1.2 km), Paterberg (0.35 km), Koppenberg (0.56 km)
   'richmond-park': [2998395, 4993935], // anticlockwise lap from Sheen Cross (10.9 km), Sawyers Hill (1.5 km)
-  // Chiantigiana, Oosterscheldekering: no segment found that follows the route
+  nurburgring: [5539685, 15568817], // Nordschleife (20.7 km), Hohe Acht Challenge (5.1 km)
+  'paris-roubaix': [7010241, 7010304], // Gruson (1.1 km), Willems to Hem (1.4 km)
+  // Chiantigiana, Oosterscheldekering and Mosel: no verified built-in match.
 }
