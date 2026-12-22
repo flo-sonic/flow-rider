@@ -1,3 +1,5 @@
+import { bakeGeology } from './geology'
+import { sceneryFor, type Scenery } from './environment/Scenery'
 import twigUrl from './assets/fir-twig.png?url'
 import firModelUrl from './assets/fir-near.glb?url'
 import type { FirModel } from './firModel'
@@ -57,10 +59,12 @@ export async function loadLandscape(id: string | undefined, route: RoutePoint[],
     const file = await load()
     if (file.version !== undefined && file.version !== 2) throw Error('Unsupported landscape version')
     if (file.routeId && file.routeId !== id) return
-    if (file.routeHash && file.routeHash !== await routeFingerprint(route)) return
+    const hash = file.routeHash ? await routeFingerprint(route) : ''
+    if (file.routeHash && file.routeHash !== hash) return
     const mid = route[Math.floor(route.length / 2)]
     if (mid.lat !== file.lat || mid.lon !== file.lon) return
     const landscape = await Landscape.decode(file, id)
+    landscape.scenery = sceneryFor(id ?? '', hash, route[route.length - 1].distanceFromStartM)
     if (typeof Image !== 'undefined') await loadLandscapeAssets(landscape)
     const photo = relief[`../route/presets/landscape/${id}.jpg`]
     if (photo) await loadRelief(landscape, await photo())
@@ -183,6 +187,7 @@ const landscapeAssetLoaders = {
 
 /** World space metres, positive z south. Encoded by scripts/gen-landscape.py. */
 export class Landscape {
+  scenery?: Scenery
   readonly environment
   readonly style
   readonly assets
@@ -196,6 +201,23 @@ export class Landscape {
   surfaceMap?: THREE.Texture
   surfaceColour?: THREE.Texture
   relief?: HTMLImageElement
+  private geology?: THREE.DataTexture
+  get geologyMap() {
+    if (!this.geology) {
+      const { cols, rows, step } = this.grid
+      const tex = new THREE.DataTexture(bakeGeology(this.heights, cols, rows, step), cols, rows, THREE.RedFormat)
+      tex.magFilter = THREE.LinearFilter
+      tex.minFilter = THREE.LinearMipmapLinearFilter
+      tex.generateMipmaps = true
+      tex.needsUpdate = true
+      this.geology = tex
+    }
+    return this.geology
+  }
+  get geologyBounds() {
+    const { x, z, cols, rows, step } = this.grid
+    return new THREE.Vector4(x - step / 2, z - step / 2, 1 / (cols * step), 1 / (rows * step))
+  }
   private detail?: THREE.DataTexture
   get faceMap() { return this.detail ??= faceRelief() }
   private colourMap?: THREE.Texture
@@ -218,6 +240,8 @@ export class Landscape {
     this.rock?.dispose()
     this.surfaceColour?.dispose()
     this.surfaceMap?.dispose()
+    this.geology?.dispose()
+    this.geology = undefined
     this.detail?.dispose()
     this.detail = undefined
     this.colourMap?.dispose()

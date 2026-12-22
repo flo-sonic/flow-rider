@@ -4,7 +4,8 @@ import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
 import { fadeGroundDetail, ROCK_RANGE_M } from './alpineMaterials'
 import { schist } from './alpineGeometry'
 import { meadow } from './surfaceTextures'
-import { rng } from './noise'
+import { grainScree, SCREE_EDGE_M, screePatch } from './geology'
+import { rng, valueNoise } from './noise'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
 import { forestDensity } from './ScenerySpawner'
 import { edgeScale, slotCentres, slotsNear } from './slotWindow'
@@ -110,11 +111,30 @@ function meadowFlowers() {
   return geometry
 }
 
+// Small fans between the existing grass cards. Only the nearest 20 m need individual blades.
+function bladeFan() {
+  const pos: number[] = [], colors: number[] = []
+  const random = rng(841)
+  for (let i = 0; i < 32; i++) {
+    const a = i * 2.4, u = Math.cos(a), v = Math.sin(a)
+    const r = random() * 0.39, x = u * r, z = v * r, half = 0.009 + random() * 0.014
+    pos.push(x - half*v, 0, z + half*u, x + half*v, 0, z - half*u,
+      x + 0.16*u, 0.16 + random()*0.32, z + 0.16*v)
+    colors.push(0.06,0.07,0.02, 0.06,0.07,0.02, 0.51,0.55,0.19)
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geo.computeVertexNormals()
+  return geo
+}
+
 interface Placement { kind: number; matrix: THREE.Matrix4; color: THREE.Color }
 
 export class GroundDetail {
   readonly group = new THREE.Group()
   private meshes: THREE.InstancedMesh[]
+  private blades?: THREE.InstancedMesh
   private lastSlot = Number.NaN
   private blocked: ((x: number, z: number, margin: number) => boolean) | null = null
   private cache = new Map<number, Placement[]>()
@@ -126,9 +146,11 @@ export class GroundDetail {
 
   constructor(private readonly points: RoutePoint[], private readonly field: TerrainField, wind?: Wind) {
     this.centres = slotCentres(points, SLOT_M)
+    const geology = field.landscape?.scenery?.features.geology
     this.meshes = KINDS.map((kind) => {
-      const rock = kind === 'boulder' ? field.landscape?.rock : undefined
-      const geometry = rock?.geometry.clone() ?? kindGeometry(kind, !!field.landscape)
+      const rock = kind === 'boulder' && !geology ? field.landscape?.rock : undefined
+      const geometry = geology && kind === 'boulder'
+        ? schist() : rock?.geometry.clone() ?? kindGeometry(kind, !!field.landscape)
       const mesh = new THREE.InstancedMesh(
         geometry,
         rock ? rock.createMaterial() : kind === 'tuft' && field.landscape
@@ -149,14 +171,46 @@ export class GroundDetail {
           `)
         }
       }
-      mesh.castShadow = kind === 'boulder' // thousands of blades casting shadows would cost too much
+      mesh.name = kind
+      mesh.castShadow = kind === 'boulder' && !geology // thousands of blades casting shadows would cost too much
       mesh.receiveShadow = true
       geometry.computeBoundingBox()
       if (wind && SWAY_M[kind] > 0) wind.sway(mesh, geometry.boundingBox!.max.y, SWAY_M[kind])
-      if (field.landscape) fadeGroundDetail(mesh.material as THREE.Material, kind === 'boulder' ? ROCK_RANGE_M : PLANT_RANGE_M)
+      if (field.landscape) fadeGroundDetail(mesh.material as THREE.Material, kind === 'boulder' && !geology ? ROCK_RANGE_M : PLANT_RANGE_M)
+      if (geology && kind === 'boulder') grainScree(mesh.material, field.landscape!.faceMap)
       return mesh
     })
+    if (field.landscape?.scenery?.features.verge) {
+      const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
+      const blades = new THREE.InstancedMesh(bladeFan(), mat, 768)
+      blades.count = 0
+      blades.setColorAt(0, new THREE.Color())
+      blades.receiveShadow = true
+      wind?.sway(blades, 0.5, 0.11)
+      fadeGroundDetail(mat, 20)
+      this.blades = blades
+      this.meshes.push(blades)
+    }
     this.group.add(...this.meshes)
+  }
+
+  /** The summit may load with none of the plants that first appear in the valley. */
+  warm(draw: () => void) {
+    const empty = this.meshes.filter(mesh => mesh.count === 0)
+    for (const mesh of empty) {
+      mesh.count = 1
+      mesh.frustumCulled = false
+      const material = mesh.material as THREE.Material
+      material.colorWrite = material.depthWrite = false
+    }
+    try { draw() } finally {
+      for (const mesh of empty) {
+        mesh.count = 0
+        mesh.frustumCulled = true
+        const material = mesh.material as THREE.Material
+        material.colorWrite = material.depthWrite = true
+      }
+    }
   }
 
   /** Keeps clear of the buildings (true where one stands): placements are made again. */
@@ -172,7 +226,7 @@ export class GroundDetail {
     this.lastSlot = slot
     const at = sampleRoute(this.points, distanceM)
     const mapped = !!this.field.landscape
-    const radius = mapped ? (this.field.landscape?.style.scatterRocks ? ROCK_RANGE_M : PLANT_RANGE_M) + SLOT_MARGIN_M : RADIUS_M
+    const radius = mapped ? (this.field.landscape?.style.scatterRocks && !this.field.landscape.scenery?.features.geology ? ROCK_RANGE_M : PLANT_RANGE_M) + SLOT_MARGIN_M : RADIUS_M
     const near = slotsNear(this.centres, at.x, -at.z, radius)
     const keep = new Set(near.map((n) => n.slot))
     for (const s of this.cache.keys()) if (!keep.has(s)) this.cache.delete(s)
@@ -188,6 +242,13 @@ export class GroundDetail {
         this.meshes[p.kind].setMatrixAt(i, k < 1 ? this.matrix.multiplyMatrices(p.matrix, this.grow) : p.matrix)
         this.meshes[p.kind].setColorAt(i, p.color)
         counts[p.kind]++
+        const blades = this.blades
+        const bladeIndex = KINDS.length
+        if (blades && KINDS[p.kind] === 'tuft' && dist < 20 + SLOT_MARGIN_M &&
+            counts[bladeIndex] < blades.instanceMatrix.count) {
+          blades.setMatrixAt(counts[bladeIndex], p.matrix)
+          blades.setColorAt(counts[bladeIndex]++, p.color)
+        }
       }
     }
     this.meshes.forEach((mesh, k) => {
@@ -246,19 +307,29 @@ export class GroundDetail {
           if (map && (keep < map.built(x, z) * 0.9 || map.water(x, z) > 0.3)) continue
           // Crops grow in the fields; wild plants keep to the strip along the road.
           if (map && off > near + 2.5 && keep < map.cropland(x, z) * 0.92) continue
-          if (keep > 0.75 - 0.35 * forest) continue // the forest floor is darker and barer
+          const features = map?.scenery?.features
+          const verge = features?.verge && off < near + 6
+          const patch = verge ? valueNoise(x / 4, z / 4, 773) : 0
+          if (keep > (verge ? 0.78 + patch * 0.58 : 0.75) - 0.35 * forest) continue // the forest floor is darker and barer
           if (this.field.distanceToRoad(x, z, 30) < near) continue // not on any road (hairpins)
           if (this.blocked?.(x, z, 0.3)) continue // nor in a house
           const y = this.field.surfaceAt(x, z)
           const kind = map && map.bare(x, z) > hue
             ? (r < 0.46 ? 'boulder' : null)
             : this.pick(y, forest, r)
-          if (!kind || (map && kind === 'boulder' && (!map.style.scatterRocks || k >= CANDIDATES))) continue
+          if (!kind || (map && kind === 'boulder' && (!map.style.scatterRocks || k >= (features?.geology && y > TREELINE_M ? 28 : CANDIDATES)))) continue
 
+          if (features?.verge && kind !== 'boulder' && (y > 2520 || map!.bare(x,z) > 0.6 ||
+              this.field.distanceToEdge(x,z,12) < 1.3)) continue
+          const scree = features?.geology && kind === 'boulder'
+          if (scree && (off > SCREE_EDGE_M - 0.4 || screePatch(x,z) < (y > TREELINE_M ? -0.19 : -0.02) || this.field.distanceToEdge(x,z,16) < 2.2)) continue
           let color: THREE.Color
           let size: THREE.Vector3
           if (kind === 'boulder') {
-            const big = (0.25 + scale * scale * 0.7) * (map ? 0.68 : 1)
+            const big = scree
+              ? Math.min((this.field.distanceToEdge(x, z, 16) - 0.5) * 0.85,
+                0.24 + scale ** 2 * (y > TREELINE_M ? 0.8 : 0.32))
+              : (0.25 + scale * scale * 0.7) * (map ? 0.68 : 1)
             size = new THREE.Vector3(big * 1.3, big * 0.75, big)
             color = new THREE.Color(shade, shade * 0.98, shade * 0.94)
           } else if (kind === 'flower') {
@@ -271,11 +342,31 @@ export class GroundDetail {
             color = new THREE.Color(shade * (1 + dry * 0.35), shade, shade * (1 - dry * 0.4))
           }
           if (map && kind !== 'boulder') {
-            size.multiplyScalar(0.65 + hue * 0.26)
+            size.multiplyScalar(verge ? 1.04 + 0.49 * patch : 0.65 + hue * 0.26)
             if (kind === 'flower') size.multiplyScalar(0.69)
+            if (verge && kind === 'tuft') {
+              size.y *= 1.18
+              color.multiplyScalar(0.91 + 0.22 * patch)
+            }
           }
           this.e.set(kind === 'boulder' ? tilt : tilt * 0.3, spin, kind === 'boulder' ? tilt * 0.6 : 0)
           this.q.setFromEuler(this.e)
+          if (scree) {
+            const dx = this.field.surfaceAt(x+1,z) - this.field.surfaceAt(x-1,z)
+            const dz = this.field.surfaceAt(x,z+1) - this.field.surfaceAt(x,z-1)
+            this.q.premultiply(new THREE.Quaternion().setFromUnitVectors(
+              new THREE.Vector3(0,1,0), new THREE.Vector3(-dx,2,-dz).normalize()))
+            color.setRGB(shade * 0.57, shade * 0.56, shade * 0.59)
+            // Chips trail downhill. Reject the entire chip footprint on neighboring roads and paths.
+            for (let i = 1; i <= 3; i++) {
+              const u = x - dx * 0.3 * i + Math.cos(spin + i) * (0.38 + size.x * 0.47)
+              const v = z - dz * 0.3 * i + Math.sin(spin + i) * (0.38 + size.z * 0.47)
+              if (this.field.distanceToRoad(u,v,16) > SCREE_EDGE_M || this.field.distanceToEdge(u,v,16) < 1.8 || this.blocked?.(u,v,0.65) || map!.water(u,v) > 0.2) continue
+              out.push({kind: KINDS.indexOf(kind), color, matrix: new THREE.Matrix4().compose(
+                new THREE.Vector3(u, this.field.surfaceAt(u,v) - size.y * 0.055, v),
+                this.q, size.clone().multiplyScalar(0.58 / i))})
+            }
+          }
           const sink = kind === 'boulder' ? size.y * (map ? 0.16 : 0.25) : 0.03
           out.push({
             kind: KINDS.indexOf(kind),

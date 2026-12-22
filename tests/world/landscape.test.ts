@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { buildRoute } from '../../src/route/RouteBuilder'
+import { buildRoute, routeProjection } from '../../src/route/RouteBuilder'
 import file from '../../src/route/presets/stelvio.json'
 import buildings from '../../src/route/presets/buildings/stelvio.json'
 import { buildBuildings, disposeBuildings } from '../../src/world/BuildingMesh'
@@ -13,6 +13,7 @@ import { RoutePath, smoothRoutePoints } from '../../src/world/RoutePath'
 import { TerrainField, TerrainMesh } from '../../src/world/TerrainMesh'
 import { GroundDetail } from '../../src/world/GroundDetail'
 import { Forest } from '../../src/world/Forest'
+import { RouteFurniture } from '../../src/world/RouteFurniture'
 import { Wind } from '../../src/world/sway'
 
 // Exercise the real geometry in Node without requiring a browser canvas.
@@ -187,7 +188,7 @@ describe('Stelvio corridor', () => {
     const ground = new GroundDetail(points, field)
     const forest = new Forest(points, field, map, new Wind())
     const camera = new THREE.PerspectiveCamera()
-    const meshes = [ground.group.children.find(o => (o as THREE.Mesh).castShadow),
+    const meshes = [ground.group.getObjectByName('boulder'),
       forest.group.getObjectByName('stone')] as THREE.InstancedMesh[]
     function snapshot(distance: number) {
       ground.update(distance)
@@ -316,6 +317,17 @@ describe('Stelvio corridor', () => {
     }
     for (const pattern of [1, 2, 3, 6, 8]) expect(patterns).toContain(pattern)
     expect(patterns.has(4) || patterns.has(5)).toBe(true)
+    disposeBuildings(built.group)
+  }, 20000)
+
+  it('paves and reserves the mapped summit approaches', () => {
+    const project = routeProjection(raw)
+    const walks = map.scenery!.accessWalks!.map(walk => ({ width: walk.width,
+      points: walk.points.map(([lat, lon]) => { const p = project(lat, lon); return { x: p.x, z: -p.z } }) }))
+    const mid = raw[Math.floor(raw.length / 2)]
+    const built = buildBuildings(decodeBuildings(buildings, raw), field, regionAt(mid.lat, mid.lon), undefined, walks)
+    const [a, b] = walks[0].points
+    expect(built.walks!.blocked((a.x + b.x) / 2, (a.z + b.z) / 2)).toBe(true)
     disposeBuildings(built.group)
   }, 20000)
 
@@ -489,4 +501,130 @@ describe('Stelvio corridor', () => {
     expect(counts[1]).toEqual(counts[0])
     forest.dispose()
   }, 60000)
+})
+
+describe('flagship rendering on the rounded route', () => {
+  it('uses physical offsets at four widths and identical paint and UVs on both sides of a chunk join', () => {
+    const points = path.densify(ROAD_STEP_M).slice(0, 255)
+    const widths = [3, 4.5, 7, 9]
+    const width = vi.spyOn(map, 'roadHalfWidth').mockImplementation(d =>
+      widths[Math.min(3, Math.floor(d / 100))] / 2)
+    const scenery = map.scenery!
+    try {
+      map.scenery = { ...scenery, roads: [{ ...scenery.roads[0], kind: 'circuit', paint: 'edge' }] }
+      const road = buildRoadMesh(points, [], 1, field)
+      const [a, b] = road.children.map(group => (group.children[0] as THREE.Mesh).geometry.attributes)
+      for (const i of [0, 45, 85, 130, 200]) {
+        const d = points[i].distanceFromStartM
+        const half = map.roadHalfWidth(d)
+        const k = i * 3
+        expect(a.marking.getX(k)).toBe(-half)
+        expect(a.marking.getX(k + 1)).toBe(0)
+        expect(a.marking.getX(k + 2)).toBe(half)
+        expect(a.marking.getY(k)).toBe(half)
+        expect(a.marking.getZ(k)).toBe(1)
+        expect(a.marking.getW(k)).toBe(0)
+        expect(a.uv.getY(k) * 8).toBeCloseTo(d)
+        expect((a.uv.getX(k + 2) - a.uv.getX(k)) * 7).toBeCloseTo(half * 2)
+      }
+      for (const key of ['uv', 'position', 'marking']) {
+        const count = 3 * a[key].itemSize
+        expect(a[key].array.slice(-count)).toEqual(b[key].array.slice(0, count))
+      }
+      map.scenery = undefined
+      const ordinary = buildRoadMesh(points, [], 1, field)
+      expect((ordinary.children[0].children[0] as THREE.Mesh).geometry.attributes.marking).toBeUndefined()
+    } finally { map.scenery = scenery; width.mockRestore() }
+  })
+
+  it('streams identical placements after a seek, with clearance on every leg and no duplicate planting', () => {
+    const furniture = new RouteFurniture(path, field, raw, [], [])
+    const rider = new THREE.Vector3()
+    const snapshot = (d: number) => {
+      path.sample(d, rider, new THREE.Vector3())
+      furniture.update(rider.x, rider.z, Infinity)
+      const locations: string[] = []
+      const matrix = new THREE.Matrix4()
+      for (const mesh of furniture.group.children as THREE.InstancedMesh[]) {
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, matrix)
+          const [x, , z] = matrix.elements.slice(12)
+          expect(field.distanceToEdge(x, z, 14)).toBeGreaterThan(1.19)
+          locations.push(matrix.elements.join(','))
+        }
+      }
+      return locations.sort()
+    }
+    furniture.build(() => false)
+    const first = snapshot(8100)
+    const hedges = furniture.hedge.length
+    expect(first.length).toBeGreaterThan(50)
+    expect(hedges).toBeGreaterThan(0)
+    expect(snapshot(22140).length).toBeGreaterThan(0)
+    expect(snapshot(8100)).toEqual(first)
+    furniture.build(() => false)
+    expect(furniture.hedge).toHaveLength(hedges)
+    expect(snapshot(8100)).toEqual(first)
+    furniture.build(() => true)
+    expect(snapshot(8100)).toEqual([])
+    furniture.dispose()
+    expect(furniture.group.children).toHaveLength(0)
+  })
+})
+
+describe('Stelvio second pass', () => {
+  it('reuses grid vertices while distinguishing distant and negative cells in the same cache slot', () => {
+    const fresh = new TerrainField(path.densify(5, 100), map)
+    const calls = vi.spyOn(fresh, 'heightAt')
+    const sample = (x: number, z: number) => {
+      const expected = field.heightAt(x, z)
+      expect(fresh.surfaceAt(x, z)).toBeCloseTo(expected, 9)
+    }
+    sample(-5, -5)
+    sample(-5, -5)
+    expect(calls).toHaveBeenCalledTimes(3)
+    sample(1275, 1275)
+    sample(-5, -5)
+    expect(calls).toHaveBeenCalledTimes(9)
+  })
+
+  it('shares distant crown materials, excludes them from shadows and releases the atlas once', () => {
+    const previous = map.firViews
+    map.firViews = {} as HTMLImageElement
+    try {
+      const forest = new Forest(points, field, map, new Wind())
+      const near = forest.group.getObjectByName('spruce') as THREE.InstancedMesh
+      const far = forest.group.getObjectByName('spruce-distant') as THREE.InstancedMesh
+      expect(near.material).toBe(far.material)
+      expect(far.castShadow).toBe(false)
+      const mat = near.material as THREE.MeshBasicMaterial
+      mat.map = new THREE.Texture()
+      const dispose = vi.spyOn(mat, 'dispose'), disposeMap = vi.spyOn(mat.map, 'dispose')
+      forest.dispose()
+      expect(dispose).toHaveBeenCalledTimes(1)
+      expect(disposeMap).toHaveBeenCalledTimes(1)
+    } finally { map.firViews = previous }
+  })
+
+  it('keeps the shelf vertices out of the carriageway on the high pass', () => {
+    const forest = new Forest(points, field, map, new Wind())
+    const shelf = forest.group.getObjectByName('outcrop') as THREE.InstancedMesh
+    const position = shelf.geometry.attributes.position
+    let min = Infinity, peak = 0
+    const m = new THREE.Matrix4(), p = new THREE.Vector3()
+    for (const d of [19700, 22140, 23000]) {
+      forest.update(d, new THREE.PerspectiveCamera(), 0)
+      peak = Math.max(peak, shelf.count)
+      for (let i = 0; i < shelf.count; i++) {
+        shelf.getMatrixAt(i, m)
+        for (let j = 0; j < position.count; j++) {
+          p.fromBufferAttribute(position, j).applyMatrix4(m)
+          min = Math.min(min, field.distanceToEdge(p.x, p.z, 20))
+        }
+      }
+    }
+    forest.dispose()
+    expect(peak).toBeGreaterThan(0)
+    expect(min).toBeGreaterThan(5)
+  })
 })
