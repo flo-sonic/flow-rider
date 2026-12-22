@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "id": "stelvio",
+  "routeHash": "ecff6516f1517b1242d813bf87d96edaf72407c8bfe033833ee09e6bd5416312",
+  "source": {
+    "id": "Switchback preset stelvio @ 63b6300",
+    "retrieved": "2026-12-21",
+    "attribution": "\u00a9 OpenStreetMap contributors, ESA WorldCover 2021",
+    "confidence": "illustrative",
+    "assetVersion": 1
+  },
+  "features": {
+    "streaming": true,
+    "resolution": true,
+    "road": true,
+    "village": true,
+    "verge": true,
+    "geology": true,
+    "furniture": true
+  },
+  "roads": [
+    {
+      "from": 0,
+      "to": "end",
+      "kind": "pass",
+      "paint": "dashed",
+      "shoulder": "gravel"
+    }
+  ],
+  "lines": [
+    {
+      "from": 7900,
+      "to": 8330,
+      "side": -1,
+      "offset": 3.3,
+      "spacing": 3.6,
+      "asset": "timber"
+    },
+    {
+      "from": 7950,
+      "to": 8260,
+      "side": 1,
+      "offset": 3.1,
+      "spacing": 3.6,
+      "asset": "timber"
+    },
+    {
+      "from": 1450,
+      "to": 18100,
+      "side": 1,
+      "offset": 1.55,
+      "spacing": 35,
+      "asset": "reflector"
+    },
+    {
+      "from": 1450,
+      "to": 18100,
+      "side": -1,
+      "offset": 1.55,
+      "spacing": 35,
+      "asset": "reflector"
+    },
+    {
+      "from": 18100,
+      "to": "end",
+      "side": 1,
+      "offset": 1.65,
+      "spacing": 32,
+      "asset": "snowPole"
+    },
+    {
+      "from": 18100,
+      "to": "end",
+      "side": -1,
+      "offset": 1.65,
+      "spacing": 32,
+      "asset": "snowPole"
+    },
+    {
+      "from": 7190,
+      "to": 7255,
+      "side": 1,
+      "offset": 4.8,
+      "spacing": 1.2,
+      "asset": "hedge"
+    },
+    {
+      "from": 7990,
+      "to": 8070,
+      "side": -1,
+      "offset": 4.8,
+      "spacing": 1.2,
+      "asset": "hedge"
+    },
+    {
+      "from": 8132,
+      "to": 8192,
+      "side": 1,
+      "offset": 4.8,
+      "spacing": 1.2,
+      "asset": "hedge"
+    },
+    {
+      "from": 8560,
+      "to": 8590,
+      "side": 1,
+      "offset": 4.8,
+      "spacing": 1.2,
+      "asset": "hedge"
+    }
+  ],
+  "landmarks": [],
+  "accessWalks": [
+    { "osmWay": 310699127, "width": 2.4, "points": [[46.5287954, 10.4533901], [46.5287958, 10.45341], [46.5287956, 10.4534264], [46.5287926, 10.4534477], [46.5287849, 10.4534754]] },
+    { "osmWay": 1240630531, "width": 2.1, "points": [[46.5287956, 10.4534264], [46.5287722, 10.4534177]] },
+    { "osmWay": 1240630912, "width": 2.1, "points": [[46.5287722, 10.4534177], [46.5287465, 10.453432]] },
+    { "osmWay": 1240630530, "width": 2.1, "points": [[46.5287465, 10.453432], [46.5287499, 10.4534457], [46.5287782, 10.4535029]] },
+    { "osmWay": 1240630533, "width": 2.4, "points": [[46.528789, 10.4529996], [46.5287663, 10.453061], [46.5287496, 10.4531168], [46.5287376, 10.4531652], [46.5287306, 10.4532207], [46.5287261, 10.453264], [46.5287273, 10.4533154], [46.5287335, 10.4533713], [46.5287465, 10.453432]] },
+    { "osmWay": 1429801495, "width": 2.2, "points": [[46.5284575, 10.4530897], [46.528445, 10.4529693], [46.5284362, 10.4529154], [46.5284279, 10.452875], [46.528426, 10.45284], [46.5284288, 10.4528151], [46.5284501, 10.4527288]] },
+    { "osmWay": 1429801496, "width": 1.8, "points": [[46.5283834, 10.4529155], [46.5283959, 10.4528966], [46.5284089, 10.4528845], [46.5284279, 10.452875]] },
+    { "osmWay": 26186665, "width": 3.8, "points": [[46.5286294, 10.4530987], [46.528542, 10.4530918], [46.5284575, 10.4530897], [46.5283396, 10.4530868], [46.5282778, 10.4530749]] }
+  ]
+}

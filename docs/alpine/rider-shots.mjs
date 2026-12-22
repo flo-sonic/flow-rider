@@ -3,7 +3,7 @@ import { routeId, routeName, worldMode, plan, selected, positional, worldTransfo
 // Fixed-camera captures for visual iteration, no timing.
 // node docs/alpine/shots.mjs <new-output-directory> [metres...]
 // Each station is rendered offline after a 16 m lead-in, like measure.mjs.
-// STANDARD=1 uses standard mode; VERBOSE=1 prints page logs and forest batch counts;
+// VERBOSE=1 prints page logs and forest batch counts;
 // MARK_SKYLINE=1 tints the far mountain mesh red to show where local tiles end.
 import { build } from 'vite'
 import { _electron } from '@playwright/test'
@@ -32,7 +32,6 @@ try {
         if (process.env.AVATAR_BASE && id.endsWith('/world/RiderAvatar.ts')) return execFileSync('git', ['show', `${process.env.AVATAR_REVISION ?? '528a812'}:src/world/RiderAvatar.ts`], { encoding: 'utf8' }).replace('  /** Mounts an object', '  setEnvironment() {}\n  setEnvironmentIntensity() {}\n  /** Mounts an object')
         if (id.endsWith('/settings/SettingsStore.ts')) {
           return code.replace('liveWorld: true', 'liveWorld: false')
-            .replace('landscapePerformance: false', 'landscapePerformance: ' + !process.env.STANDARD)
         }
         if (id.endsWith('/world/WorldScene.ts')) {
           return code.replace('this.renderer.autoClear = false', '$&; window.auditWorld = this')
@@ -49,7 +48,7 @@ try {
   await p.getByRole('button', { name: 'Skip setup' }).click({ timeout: 15000 })
   await p.locator('section[aria-labelledby="free-ride-title"] .route-card', { hasText: routeName }).click()
   await p.evaluate(() => { let seed = 7021; Math.random = () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 4294967296 } })
-  await p.getByRole('button', { name: 'Start demo ride' }).click()
+  await p.getByRole('button', { name: 'Scripted intervals' }).click()
   await p.waitForFunction(() => window.auditWorld?.skyline && window.auditWorld.buildings && window.auditRoute.getState().currentDistanceM > 0)
   const setup = await p.evaluate(() => {
     const w = window.auditWorld, r = w.renderer, gl = r.getContext(), debug = gl.getExtension('WEBGL_debug_renderer_info')

@@ -37,19 +37,41 @@ function chips(g: CanvasRenderingContext2D, rand: () => number, count: number, s
   }
 }
 
-export function passAsphalt() {
+export function passAsphalt(unmarked = false) {
   return surface(512, 2048, (g, rand) => {
     const gradient = g.createLinearGradient(0, 0, 512, 0)
     // Toned aggregate with scuffed wheel paths and accumulated grit near the edges.
     for (let i = 0; i <= 2; i++) {
       const o = 0.5 * i
-      gradient.addColorStop(o, i === 1 ? '#837e76' : '#a0968a')
+      gradient.addColorStop(o, i === 1 || unmarked ? '#837e76' : '#a0968a')
       if (i === 2) break
       for (const [k, color] of [[0.065, '#817b74'], [0.14, '#756f6b'], [0.25, '#827d78'],
         [0.36, '#76726f'], [0.44, '#807b75']] as const) gradient.addColorStop(o + k, color)
     }
     g.fillStyle = gradient
     g.fillRect(0, 0, 512, 2048)
+    if (unmarked) {
+      // The paint shader owns the lines. The tile contains aggregate and repair seams only.
+      g.fillStyle = '#14233659'
+      g.fillRect(0, 0, 512, 2048)
+      for (let i = 0; i < 140; i++) {
+        const x = rand() * 512, y = rand() * 2048, w = 3 + rand() ** 2 * 80, h = 12 + rand() * 160
+        g.fillStyle = rand() < 0.6 ? '#22262d12' : '#cbb89c0d'
+        for (const u of [x, x - 512]) for (const v of [y, y - 2048]) g.fillRect(u, v, w, h)
+      }
+      for (let i = 0; i < 28; i++) {
+        let x = 25 + rand() * 462, y = rand() * 1800
+        g.beginPath()
+        g.moveTo(x, y)
+        for (let k = 0; k < 15; k++) { x += (rand() - 0.5) * 16; y += rand() * 14; g.lineTo(x, y) }
+        g.lineWidth = 0.6 + rand() * 1.6
+        g.strokeStyle = '#1c202845'
+        g.stroke()
+      }
+      chips(g, rand, 44000, 3)
+      grain(g, rand, 31)
+      return
+    }
     for (const x of [18, 256, 494]) {
       for (let y = 0; y < 2048; y++) {
         if (x === 256 && y % 512 >= 256) continue
@@ -104,10 +126,11 @@ export function groundGrain() {
   })
 }
 
-export function masonry() {
-  return surface(512, 256, (g, rand) => {
+export function masonry(varied = false) {
+  const w = varied ? 1024 : 512
+  return surface(w, 256, (g, rand) => {
     g.fillStyle = '#615c56'
-    g.fillRect(0, 0, 512, 256)
+    g.fillRect(0, 0, w, 256)
     for (let j = 0; j < 8; j++) {
       const n = 6 + Math.floor(rand() * 4)
       let x = -rand() * 60
@@ -132,6 +155,29 @@ export function masonry() {
     }
     chips(g, rand, 8200, 5)
     grain(g, rand, 48)
+    if (varied) {
+      for (let y = 0; y < 256; y += 32) {
+        const widths = Array.from({ length: 10 + Math.floor(rand() * 5) }, () => 37 + rand() * 85)
+        const sum = widths.reduce((a, b) => a + b, 0)
+        const offset = rand() * w
+        let x = offset
+        for (const width of widths) {
+          const dx = width * w / sum
+          const l = 119 + Math.floor(rand() * 61)
+          for (const start of [x, x - w]) {
+            g.fillStyle = '#655e56'
+            g.fillRect(start, y, dx, 32)
+            g.fillStyle = `rgb(${l + 6},${l + 2},${l - 6})`
+            g.beginPath()
+            g.roundRect(start, y + 1, dx - 2, 29, 1 + rand() * 3)
+            g.fill()
+          }
+          x += dx
+        }
+      }
+      chips(g, rand, 14000, 5)
+      grain(g, rand, 59)
+    }
   })
 }
 
@@ -443,7 +489,7 @@ export function nearAtlas(species: 'spruce' | 'larch' | 'broadleaf', canopy?: HT
  * GPU repeats and mipmaps them. Grey layers hold a brightness factor (×1.6 in
  * the shader); the flower and vegetable-bed layers hold colour. Layer order and sizes match
  * Pattern and TILE_M in BuildingMesh. */
-export function buildingSurfaces() {
+export function buildingSurfaces(weathered = false) {
   const T = 240, LAYER = 256
   const layer = document.createElement('canvas')
   layer.width = layer.height = LAYER
@@ -457,13 +503,13 @@ export function buildingSurfaces() {
         const x = rand() * T, y = rand() * T, r = 12 + rand() * 46, v = rand() < 0.5 ? 120 : 172
         wrap((dx, dy) => {
           const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r)
-          gr.addColorStop(0, grey(v, 0.16)); gr.addColorStop(1, grey(v, 0))
+          gr.addColorStop(0, grey(v, weathered ? 0.30 : 0.16)); gr.addColorStop(1, grey(v, 0))
           g.fillStyle = gr; g.fillRect(x + dx - r, y + dy - r, 2 * r, 2 * r)
         })
       }
       for (let i = 0; i < 14; i++) {
         const x = rand() * T, y = rand() * T, h = 30 + rand() * 90
-        wrap((dx, dy) => { g.fillStyle = grey(118, 0.12); g.fillRect(x + dx, y + dy, 1.5 + rand() * 2, h) })
+        wrap((dx, dy) => { g.fillStyle = grey(118, weathered ? 0.22 : 0.12); g.fillRect(x + dx, y + dy, 1.5 + rand() * 2, h) })
       }
     },
     // 1 boards, 1.6 m: eight 20 cm boards with grain and dark seams.

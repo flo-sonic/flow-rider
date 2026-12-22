@@ -8,3 +8,5 @@ test-results/
 playwright-report/
 spinroad.db*
 .vercel
+reports/
+__pycache__/

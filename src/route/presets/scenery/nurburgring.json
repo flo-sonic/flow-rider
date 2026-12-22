@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "id": "nurburgring",
+  "routeHash": "be836df06d6fc5a61b778df10b2b87f9f9bb257a61297956653e930e7f7d28a8",
+  "source": {
+    "id": "Switchback preset nurburgring @ 63b6300",
+    "retrieved": "2026-12-21",
+    "attribution": "© OpenStreetMap contributors, ESA WorldCover 2021",
+    "confidence": "illustrative",
+    "assetVersion": 1
+  },
+  "features": {
+    "streaming": true,
+    "resolution": true,
+    "road": true,
+    "village": false,
+    "verge": false,
+    "geology": false,
+    "furniture": false
+  },
+  "roads": [
+    {
+      "from": 0,
+      "to": "end",
+      "kind": "circuit",
+      "paint": "edge",
+      "shoulder": "grass"
+    }
+  ],
+  "lines": [],
+  "landmarks": []
+}
