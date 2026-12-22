@@ -741,6 +741,63 @@ export interface Buildings {
 }
 
 /** Builds the buildings in `footprints` that don't stand on the road. */
+// Identify the long GP buildings by their first baked OSM vertex AND tag.
+// The garage looks southeast across pit lane and the stands face northwest.
+// Reuse the mapped exclusion and chunk, stepping foundations with the grade.
+function gpFacility(fp: Footprint) {
+  if (fp.tag === 'garage' && fp.lat === 50.333728 && fp.lon === 6.944550) return 'pit'
+  if (fp.tag === 'grandstand' &&
+      ((fp.lat === 50.332373 && fp.lon === 6.943704) || (fp.lat === 50.332170 && fp.lon === 6.942891))) return 'stand'
+}
+
+function addFacility(b: Builder, field: TerrainField, shape: ReturnType<typeof footprintShape>, pit: boolean) {
+  const { centre, axis, halfShort, halfLong } = shape
+  const sign = (axis.z < 0) === pit ? 1 : -1
+  const point = (x: number, z: number) => ({
+    x: centre.x + axis.x * x - sign * axis.z * z,
+    z: centre.z + axis.z * x + sign * axis.x * z,
+  })
+  const bays = Math.ceil(halfLong * 2 / 12)
+  const width = 2 * halfLong / bays
+  const depth = halfShort * 0.92
+  for (let i = 0; i < bays; i++) {
+    const start = i * width - halfLong
+    const corners = (a: number, c: number, back: number, front: number) =>
+      [point(start+a,back), point(start+c,back), point(start+c,front), point(start+a,front)]
+    const ground = corners(0,width,-depth,depth).map(p => field.surfaceAt(p.x,p.z))
+    const y = Math.max(...ground) + 0.15
+    const foot = Math.min(...ground) - y - 0.5
+    const block = (back: number, front: number, bottom: number, top: number, color: number, a = 0, c = width) =>
+      b.box(corners(a,c,back,front),y + bottom,y + top,color,1)
+    if (pit) {
+      block(-depth, depth - 0.25, foot, 5, 0xb9bdbb)
+      for (const x of [0, width / 2]) {
+        block(depth - 0.28, depth, 0, 4, 0x38414a, x + 0.3, x + width / 2 - 0.3)
+      }
+      block(-depth,depth,4.35,4.82,0xbd3029)
+      block(-depth,depth,5,5.4,0xe2e1da)
+      block(-depth,depth - 0.2,5.4,8.5,0x354956)
+      for (let x = 0; x < width; x += 3) block(depth - 0.25,depth,5.4,8.5,0xa7b0b3,x,x+0.12)
+      block(-depth,depth,8.5,9.1,0xe8e8df)
+      if (i > bays * 0.44 && i < bays * 0.58) {
+        block(-depth * 0.7,depth * 0.8,9.1,13,0x293d49)
+        block(-depth * 0.8,depth,13,13.6,0xcacdd0)
+      }
+    } else {
+      for (let j = 0; j < 10; j++) {
+        const front = depth * (1 - 0.2 * j)
+        const top = 1.8 + j * 0.88
+        block(front - depth * 0.2,front,foot,top,0x777e81)
+        block(front - depth * 0.19,front - 0.08,top,top + 0.46,i % 5 < 3 ? 0x96332f : 0xb8bfc2,0.42,width - 0.42)
+      }
+      block(-depth,-depth + 0.52,foot,14.4,0x444e59,0,0.48)
+      block(-depth,depth * 0.8,13.65,14.35,0x414951,0,0.32)
+      block(-depth,depth * 0.88,14.35,14.85,0xd4d8d6)
+      block(depth * 0.88,depth * 0.9,14.25,14.88,0xb73329)
+    }
+  }
+}
+
 export function buildBuildings(footprints: Footprint[], field: TerrainField, region: Region, reserved?: BuildingIndex, mappedWalks: SiteWalk[] = []): Buildings {
   const village = !!field.landscape?.scenery?.features.village
   const paths: XZ[][] | undefined = village || reserved ? [] : undefined
@@ -748,22 +805,35 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
   const chunks = new Map<string, { builder: Builder; fine: Builder; x: number; y: number; z: number; n: number }>()
   const rings: XZ[][] = []
   const homes: { walls: XZ[]; seed: number; kind: string; fine: Builder }[] = []
+  const facilities = { pit: 0, stand: 0 }
   for (const fp of footprints) {
+    const facility = field.landscape?.scenery?.features.facilities ? gpFacility(fp) : undefined
     const shape = footprintShape(fp.ring)
+    // The full bounding rectangle clips the curved pit entry. Inset the
+    // modular block within the footprint before testing every wall.
+    if (facility === 'pit') {
+      shape.halfShort -= 5
+      shape.halfLong -= 16
+      if (shape.halfShort < 4 || shape.halfLong < 10) continue
+    }
     if (field.distanceToEdge(shape.centre.x, shape.centre.z, 20) < ROAD_GAP_M) continue
     const plan = planBuilding(fp, shape, field.landscape ? region : styleAt(region, field.heightAt(shape.centre.x, shape.centre.z)), village)
     // Pitched roofs sit on the footprint's box: build the walls on it too, so they meet.
-    const walls = plan.roof === 'flat' ? fp.ring : boxRing(shape)
+    const walls = !facility && plan.roof === 'flat' ? fp.ring : boxRing(shape)
     // Never across the road: check the corners and the middle of each wall.
     const probes = walls.flatMap((p, i) => {
       const q = walls[(i + 1) % walls.length]
+      if (facility) {
+        const n = Math.ceil(Math.hypot(p.x-q.x,p.z-q.z) / 3)
+        return Array.from({ length: n }, (_, j) => ({ x: p.x + (q.x-p.x)*j/n, z: p.z + (q.z-p.z)*j/n }))
+      }
       return [p, { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }]
     })
     if (reserved && [shape.centre, ...probes].some(p => reserved.blocked(p.x, p.z, 0.35))) continue
     if (probes.some((p) => field.distanceToEdge(p.x, p.z, 20) < ROAD_GAP_M)) continue
     const heights = walls.map((p) => field.surfaceAt(p.x, p.z))
     let ground = { min: Math.min(...heights), mean: heights.reduce((a, h) => a + h, 0) / heights.length }
-    if (Math.max(...heights) - ground.min > MAX_SPREAD_M) continue
+    if (!facility && Math.max(...heights) - ground.min > MAX_SPREAD_M) continue
     const wet = [shape.centre, ...probes].some((p) => (field.landscape?.water(p.x, p.z) ?? 0) >= MAX_WATER)
     const key = `${Math.floor(shape.centre.x / CHUNK_M)},${Math.floor(shape.centre.z / CHUNK_M)}`
     let chunk = chunks.get(key)
@@ -778,13 +848,16 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
       ground = { min: deck, mean: deck }
       if (dress) dress.deck = deck
     }
-    addBuilding(chunk.builder, walls, shape, plan, ground, 0.92 + ((fp.seed % 1000) / 1000) * 0.14, dress, chunk.fine)
+    if (facility && !wet) {
+      addFacility(chunk.builder, field, shape, facility === 'pit')
+      facilities[facility]++
+    } else addBuilding(chunk.builder, walls, shape, plan, ground, 0.92 + ((fp.seed % 1000) / 1000) * 0.14, dress, chunk.fine)
     chunk.x += shape.centre.x
     chunk.y += ground.min
     chunk.z += shape.centre.z
     chunk.n++
     rings.push(walls)
-    if (detailed && !wet && (plan.kind === 'house' || plan.kind === 'large')) homes.push({ walls, seed: fp.seed, kind: plan.kind, fine: chunk.fine })
+    if (detailed && !wet && !facility && (plan.kind === 'house' || plan.kind === 'large')) homes.push({ walls, seed: fp.seed, kind: plan.kind, fine: chunk.fine })
   }
 
   // Gardens behind most houses of a mapped village, once every house is known.
@@ -877,6 +950,7 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
     mesh.receiveShadow = true
     group.add(mesh)
   }
+  group.userData.facilities = facilities
   return { group, index, walks, count: rings.length, gardens, yards }
 }
 

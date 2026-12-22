@@ -2,7 +2,7 @@ const files = import.meta.glob<unknown>('../../route/presets/scenery/*.json', { 
 
 interface Interval { from: number; to: number | 'end' }
 export interface RoadSection extends Interval {
-  kind: 'pass' | 'circuit'
+  kind: 'pass' | 'circuit' | 'access'
   paint: 'dashed' | 'edge' | 'none'
   shoulder: 'gravel' | 'grass'
 }
@@ -31,7 +31,8 @@ export interface Scenery {
   id: string
   routeHash: string
   source: { id: string; retrieved: string; attribution: string; confidence: 'verified' | 'illustrative'; assetVersion: 1 }
-  features: Record<typeof groups[number], boolean>
+  features: Record<typeof groups[number], boolean> & { lighting?: boolean; circuit?: boolean; facilities?: boolean }
+  marshalPosts?: { m: number; side: -1 | 1 }[]
   roads: RoadSection[]
   lines: LinearFeature[]
   landmarks: Landmark[]
@@ -67,8 +68,14 @@ export function sceneryFor(id: string, hash: string, length: number,
         !['illustrative', 'verified'].includes(s.source.confidence) ||
         !groups.every(g => typeof s.features[g] === 'boolean')) throw Error('missing or stale manifest')
     if (!intervalsValid(s.roads, length) || s.roads.some(r =>
-      !['pass','circuit'].includes(r.kind) || !['none','dashed','edge'].includes(r.paint) ||
+      !['pass','circuit','access'].includes(r.kind) || !['none','dashed','edge'].includes(r.paint) ||
       !['grass','gravel'].includes(r.shoulder))) throw Error('invalid road section')
+    const { lighting, circuit, facilities } = s.features
+    if ([lighting, circuit, facilities].some(v => v !== undefined && typeof v !== 'boolean') ||
+        (id !== 'nurburgring' && (circuit || facilities || s.marshalPosts))) throw Error('invalid scenery switch')
+    if (s.marshalPosts && (!Array.isArray(s.marshalPosts) || s.marshalPosts.some((post, i) =>
+      !Number.isFinite(post.m) || post.m < 0 || post.m >= length || ![-1, 1].includes(post.side) ||
+      (i > 0 && post.m - s.marshalPosts![i - 1].m < 6)))) throw Error('invalid marshal posts')
     for (const line of s.lines) {
       if (![1,-1].includes(line.side) || !['timber','reflector','snowPole','hedge'].includes(line.asset) ||
           !Number.isFinite(line.spacing) || line.spacing < 1 || !Number.isFinite(line.offset) ||

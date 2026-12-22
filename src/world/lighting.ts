@@ -7,6 +7,7 @@ export interface Lighting {
   skyTop: THREE.Color
   skyHorizon: THREE.Color
   skyBottom: THREE.Color
+  cloudCover: number // fractional sky cover, interpolated with the light
   sunGlow: number // 0..1: how visible the sun disc and halo are
   skyDir: THREE.Vector3 // true sun direction (may be below the horizon)
   lightDir: THREE.Vector3 // direction to the shadow-casting light: the sun by day, the moon by night
@@ -70,7 +71,7 @@ export function computeLighting(sunElevationDeg: number, sunAzimuthDeg: number, 
   const b = KEYS[i + 1]
   const t = (el - a.el) / (b.el - a.el)
 
-  const cloud = weather?.cloudCover ?? 0
+  const cloud = THREE.MathUtils.clamp(weather?.cloudCover ?? 0, 0, 1)
   const wet = weather && weather.precipitation !== 'none' ? Math.min(1, 0.5 + weather.precipitationMmH / 4) : 0
   const grey = Math.min(1, cloud + 0.3 * wet)
 
@@ -89,6 +90,7 @@ export function computeLighting(sunElevationDeg: number, sunAzimuthDeg: number, 
     skyTop: overcast(lerpHex(a.top, b.top, t), grey),
     skyHorizon: overcast(lerpHex(a.horizon, b.horizon, t), grey),
     skyBottom: overcast(lerpHex(a.bottom, b.bottom, t), grey),
+    cloudCover: cloud,
     sunGlow: smoothstep(-4, 2, sunElevationDeg) * (1 - 0.9 * grey),
     skyDir: skyVector(sunElevationDeg, sunAzimuthDeg),
     lightDir,

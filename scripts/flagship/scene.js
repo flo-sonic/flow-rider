@@ -29,7 +29,11 @@ window.prepare = async ({ id, expected, off, start, width, height }) => {
   if (off === 'treeShadows') w.scenery.group.traverse(o => { o.castShadow = false })
   const gl = w.renderer.getContext()
   const debug = gl.getExtension('WEBGL_debug_renderer_info')
-  return { loadMs: performance.now() - t, length: w.path.length, seed: 30125,
+  const circuit = {}
+  w.roadside.traverse(o => {
+    if (o.name.startsWith('circuit-')) circuit[o.name] = (circuit[o.name] ?? 0) + o.count
+  })
+  return { circuit, facilities: w.buildings.userData.facilities, loadMs: performance.now() - t, length: w.path.length, seed: 30125,
     width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, features: map.scenery?.features,
     renderer: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
     aa: gl.getParameter(gl.SAMPLES), visibility: document.visibilityState, shadowSize: w.sun.shadow.mapSize.x }
@@ -137,4 +141,43 @@ window.checkLifecycle = async id => {
   if (minimum < 7.99) throw Error('Drone clearance fell to ' + minimum)
   return { before, after, expected, exportSize, shadowBefore, shadowAfter, minimum, cleared: true,
     manualRebuilds:seeks,restartCovered:true,snowHidden:true }
+}
+
+// Exercise the real transition on a stationary camera. Advance the easing
+// clock between draws to keep this untimed review separate from HUD timings.
+window.weatherViews = async m => {
+  const { computeLighting } = await import('./src/world/lighting')
+  window.captureReview(m)
+  const w = world
+  w.camReady = false
+  const sky = w.sky.material
+  const original = sky.uniforms.clouds.value
+  const version = sky.version
+  const results = []
+  for (const [label, elevation, azimuth, cloudCover] of [
+    ['morning', 22, 105, 0.22], ['overcast', 60, 180, 1], ['sunset', 4, 260, 0.28],
+    ['rain', 26, 170, 0.87], ['fog', 26, 170, 0.85], ['snow', 26, 170, 0.94], ['night', -18, 290, 0.23],
+  ]) {
+    const precipitation = ['rain','snow'].includes(label) ? label : 'none'
+    const weather = { cloudCover, precipitation, precipitationMmH: precipitation === 'none' ? 0 : 2,
+      windSpeedMs: 4, windFromDeg: 210, fog: label === 'fog' }
+    w.setLighting(computeLighting(elevation, azimuth, weather))
+    w.setPrecipitation(precipitation, weather.precipitationMmH)
+    w.setWind(weather)
+    let last = sky.uniforms.cover.value
+    for (let i = 0; i < 180; i++) {
+      if (i % 15 === 0 || i === 179) w.tick(100, {distanceM:m,speedMs:0,cadence:0})
+      else w.easeLighting(0.1)
+      const cover = sky.uniforms.cover.value
+      if (Math.abs(cover - last) > 0.04 || sky.version !== version || sky.uniforms.clouds.value !== original) {
+        throw Error('Discontinuous sky or shader change at ' + label)
+      }
+      last = cover
+    }
+    if (Math.abs(last - cloudCover) > 0.001 || (label === 'night') !== (w.lights.level > 0) ||
+        w.precipitation.kind !== precipitation) throw Error('Weather mismatch at ' + label)
+    results.push({ label, elevation, azimuth, weather, cover:last, lamps:w.lights.level,
+      programs:w.renderer.info.programs.length, jpg:canvas.toDataURL('image/jpeg',0.93).split(',')[1] })
+  }
+  return results
 }

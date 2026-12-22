@@ -135,3 +135,26 @@ ROUTE=stelvio SMOKE_SECONDS=71 REPLAY_M=20250 node scripts/flagship/run.mjs "$ou
 ROUTE=stelvio SMOKE_SECONDS=42 REPLAY_M=24400 node scripts/flagship/run.mjs "$out/replay-24400" endurance
 node scripts/flagship/review.mjs "$out"
 ```
+
+## Circuit and lighting review (steps 06–08)
+
+Collect the daylight pairs with the same dependencies, then capture the seven lighting states at each station. Use separate directories for a new revision. The baseline below is the merged 5C commit. All images and logs stay outside the app.
+
+```sh
+out=reports/circuit-light
+BASELINE=edb8d82 BUILD=base node scripts/flagship/run.mjs "$out/base" shots
+node scripts/flagship/run.mjs "$out/review/after" shots
+ROUTE=nurburgring WEATHER=1 VIEWS=180,9120,16860,17040,19760 node scripts/flagship/run.mjs "$out/review/weather" shots
+ROUTE=stelvio WEATHER=1 VIEWS=180,8100,16140,22140 node scripts/flagship/run.mjs "$out/review/weather" shots
+ROUTE=nurburgring VIEWS=0,180,2600,2840,2860,3100,3800,4040,4530,4770,4790,5030,9120,16860,17040,19510,19760,19860,20010,20260,20400,20650,25850,26099 node scripts/flagship/run.mjs "$out/review/views" shots
+for speed in 3 8 20; do
+  duration=12
+  if [ "$speed" = 20 ]; then duration=25; fi
+  ROUTE=nurburgring STATIONS=19760 SPEED="$speed" SECONDS_TEST="$duration" node scripts/flagship/run.mjs "$out/review/motion-$speed" motion
+done
+node scripts/flagship/run.mjs "$out/review/sweep" sweep
+```
+
+The weather fixture holds the rider at each station, advances the actual lighting interpolation in 100 ms increments and draws selected frames. It records cover, light inputs, precipitation, lamp level and program counts. It checks the cloud texture identity and sky material version at every increment. Check the image files for road readability, ridge separation and visibility of the rider and signs. Stationary comparisons and encoded clips cannot qualify frame pacing.
+
+For the continuous film, the same `traverse` command now accepts `ROUTE=nurburgring`. Use a separate output directory per route. The endpoint and restart checks run for both. The `endurance` fixture and `review.mjs` remain specific to Stelvio.

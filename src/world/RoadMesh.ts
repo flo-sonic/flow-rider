@@ -151,6 +151,20 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
     color: custom ? 0xb9ac94 : field ? 0xffffff : 0x8b8a6a, map: field ? shoulder() : null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   })
   if (field?.landscape?.scenery?.features.verge) alpineShoulder(vergeMat)
+  if (field?.landscape?.scenery?.features.circuit) {
+    vergeMat.customProgramCacheKey = () => 'circuit-turf'
+    vergeMat.onBeforeCompile = shader => {
+      shader.vertexShader = 'attribute float turf; varying float vTurf;\n' +
+        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTurf = turf;')
+      shader.fragmentShader = 'varying float vTurf;\n' +
+        shader.fragmentShader.replace('#include <color_fragment>', `
+          #include <color_fragment>
+          float cut = 0.97 + 0.055 * sin(vMapUv.y * 3.14159);
+          cut *= 1.0 - 0.29 * smoothstep(.73, .93, vMapUv.x);
+          vec3 grass = vec3(.125, .195, .048) * (0.66 + 2.3 * diffuseColor.g) * cut;
+          diffuseColor.rgb = mix(diffuseColor.rgb, grass, vTurf * smoothstep(0., .1, vMapUv.x));`)
+    }
+  }
   // Earth and rock where the ground falls away beside the shoulder, tiled in metres.
   const map = field?.landscape
   const bankMat = field && new THREE.MeshLambertMaterial({
@@ -180,6 +194,7 @@ function buildChunk(
   const paint = style?.features.road && new Float32Array(n * columns * 4)
   const roadUv = new Float32Array(n * columns * 2)
   const verge = new Float32Array(n * 4 * 3)
+  const turf = style?.features.circuit && new Float32Array(n * 4)
   const vergeMix = style?.features.verge && new Float32Array(n * 4 * 2)
   const tint = field && new Float32Array(n * columns * 3)
   const gravel = field && new Float32Array(n * 8)
@@ -228,11 +243,17 @@ function buildChunk(
       }
     }
 
+    const runoff = turf && section?.kind === 'circuit'
+    if (turf && runoff) turf.fill(1, i * 4, i * 4 + 4)
     const outer = half + Math.min(section?.shoulder === 'grass' ? 0.58 : VERGE_WIDTH, 0.3 * half) // a thinner shoulder on narrow lanes
     // Extend into the rendered triangles. Sample the identical path and field on
     // both sides of each chunk boundary to avoid cracks in the gravel ribbon.
     const edge = (side: number) => {
-      const offset = side * (outer + (field ? 0.16 + 0.11 * valueNoise(p.distanceFromStartM / 7, side) : 0))
+      let offset = side * (outer + (field ? 0.16 + 0.11 * valueNoise(p.distanceFromStartM / 7, side) : 0))
+      if (runoff) {
+        const wide = side * (half + 3.55)
+        if (field!.distanceToEdge(px + nx * wide, pz + nz * wide, 12) > 3.2) offset = wide
+      }
       const ground = field ? field.surfaceAt(px + nx * offset, pz + nz * offset) - 0.07 : y - 0.12
       if (vergeMix) {
         const u = px + nx * side * 8, w = pz + nz * side * 8
@@ -311,6 +332,7 @@ function buildChunk(
 
   const vergeGeo = new THREE.BufferGeometry()
   vergeGeo.setAttribute('position', new THREE.BufferAttribute(verge, 3))
+  if (turf) vergeGeo.setAttribute('turf', new THREE.BufferAttribute(turf, 1))
   if (vergeMix) vergeGeo.setAttribute('vergeMix', new THREE.BufferAttribute(vergeMix, 2))
   if (gravel) vergeGeo.setAttribute('uv', new THREE.BufferAttribute(gravel, 2))
   vergeGeo.setIndex(vergeIdx)

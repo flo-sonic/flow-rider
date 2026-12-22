@@ -2,9 +2,35 @@
 
 **Decision · Flagships first.** Improve Stelvio and the Nürburgring from start to finish. **Expansion is blocked until both routes pass all six criteria on the same candidate build.** One passing route, a promising prototype or an elapsed schedule cannot unlock the other eleven presets.
 
-**Next task · [5C · Final Stelvio refinement](#5c--final-stelvio-refinement) · Implemented, one exit check open.** Steps 01–05, 5A, 5B and the 5C changes are implemented on candidate `1acb6a041dc9`, and every other 5C box is checked. Repeat the two-lap timed HUD ride on that candidate on AC power. Hold step 06 until it passes.
+**Steps 06–08 · Implemented on the two flagships.** Complete the remaining motion and timing review below before signing off. Step 5C merged in PR #94 and the owner confirmed completion. The previous report still lacks the final AC two-lap record for `1acb6a041dc9`. Preserve the historical result below.
 
-**Expansion blocked · 0 of 12 checks passed.** Keep the [joint acceptance table](#4-joint-acceptance-gate) open for the final candidate after items 06–08.
+**Expansion blocked · 0 of 12 checks passed.** The [joint acceptance table](#4-joint-acceptance-gate) awaits full qualification on a single build.
+
+### Circuit and lighting · 22 December 2026
+
+[Local comparison gallery](../reports/circuit-light/index.html) · [Rider and drone views](../reports/circuit-light/review/views) · [Weather matrix](../reports/circuit-light/review/weather) · [Reproduction steps](../scripts/flagship/README.md#circuit-and-lighting-review-steps-0608)
+
+Baseline `edb8d82` (merged 5C), candidate source digest `d21e9cd94965`. The two builds matched on station, camera, seed 30125, 1440 × 847, 4× MSAA and shadow resolution for all nine daylight pairs. Captured on the Intel Iris Plus 645 Mac on battery. Other workloads ran during capture. These are engineering checks. They do not qualify sustained performance.
+
+**06 · Route evidence.** Compared the preset samples with the cached geometry and tags of the [curated OSM ways](../scripts/curated-routes.json) and the [event course description](https://helfer.radamring.de/en/service-en/lap-records/). The 24-hour lap uses the GP circuit and Nordschleife. No ordinary public-road leg was identified. The boundaries below use conservative render limits, rounded inward to the existing width exception. They leave short lengths of track undecorated at both connections.
+
+| Preset metres | Evidence and treatment |
+|---|---|
+| 0–2850 | GP sprint circuit, including ways 1149161210, 27852990 and 820679450. Edge lines, mown verge, rails and inside kerbs. |
+| 2850–4780 | Pit and service access including 30815119, 33006965, 22723643, 965873997, 1079469328, 1079586655, 34433650 and 769107218. The short paddock return uses the event trace. No race kerbs, track fencing or centre dashes. Retain the 6 m width and original tapers. |
+| 4780–26099.76 | GP connection 26543901, Nordschleife and return via 27852583. Preserve the concrete run on 414785755. Way 799394519 and the [Pflanzgarten bend description](https://www.nordschleife-erfahren.de/streckenbeschreibung/pflanzgarten/) inform the consecutive bends. |
+
+Track classification comes from those references. Rail heights, spacing, safety strips, marshal booths and kerb extents are illustrative. Side selection uses local curvature of the rounded road. The circuit uses the shared sign and building exclusion index. Turn off `features.circuit` to restore generated barriers, `features.facilities` to restore ordinary buildings or `features.lighting` per flagship to restore the previous sky and light.
+
+**07 · Lap.** The GP package recognises two grandstands and one pit garage by tag and first vertex in the baked OSM building file. The garage uses a smaller rectangle to clear the pit entry. The 0.18 km view shows tiered seating, the 9.12 km forest has an open verge behind the rails, the 16.86 km concrete retains its slab joints and the 17.04 km asphalt resumes with an inside kerb. At 19.76 km the fencing recedes behind the rails. The access return still has generic buildings and the rail transitions at 2.85 and 4.78 km are abrupt. No banking, route, ghost, pacing or surface edits.
+
+**08 · Light.** All nine stations completed morning, overcast noon, sunset, rain, fog, snow and night checks. Each seven-state sequence retained the same cloud texture, sky shader version and renderer program count. One additional program appeared between Prato and the forest. Road markings remained visible at night and the lamps switched on. The fog and rain views look quite similar in the forest. Review the moving transitions in the full app.
+
+**Coverage and motion.** The [4 m sweeps](../reports/circuit-light/review/sweep) covered Stelvio in 6,182 samples and Nürburgring in 6,527 samples, including both endpoints and the return to zero. No sampled rider tile was missing. The Pflanzgarten [3 m/s](../reports/circuit-light/review/motion-3/candidate-nurburgring-19760-1-1.webm), [8 m/s](../reports/circuit-light/review/motion-8/candidate-nurburgring-19760-1-1.webm) and [20 m/s](../reports/circuit-light/review/motion-20/candidate-nurburgring-19760-1-1.webm) recordings also retained terrain. The fast clip covers 19.51–20.01 km. Sampled frames show alternating inside kerbs through successive bends. The clips had 28, 26 and 39 frame gaps over 100 ms respectively while recording alongside a sweep. Do not use these recordings to sign off motion smoothness.
+
+**Isolated replay.** Without encoding or a simultaneous sweep, the [same 500 m at 20 m/s](../reports/circuit-light/review/replay/candidate-nurburgring-19760-1-1.json) averaged 58.8 fps with 21.7 ms p95, 24.8 ms p99 and a 29.4 ms maximum. This was a fixed 25 s world replay without the HUD. The first captures exceeded the 10% load-time review threshold under concurrent tests. A [fresh pair at 180 m](../reports/circuit-light/review/load) measured 5.30 → 5.74 s on Nürburgring and 8.38 → 6.96 s on Stelvio. CPU limits varied. Repeat in isolation on AC before drawing a performance conclusion.
+
+**Regression checks.** TypeScript and 578 unit tests passed with two Vitest workers. The Python suite and both route dry runs passed in the route bake environment. The first parallel Electron run passed 19 of 20. The Stelvio canvas timed out after 20 seconds and the isolated repeat passed unchanged. The new Karussell check confirms the requested distance, active kerbs, panels and marshal posts, one pit and two grandstands.
 
 ### Step 5C · 22 December 2026
 

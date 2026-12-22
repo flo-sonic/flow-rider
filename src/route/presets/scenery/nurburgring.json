@@ -3,29 +3,38 @@
   "id": "nurburgring",
   "routeHash": "be836df06d6fc5a61b778df10b2b87f9f9bb257a61297956653e930e7f7d28a8",
   "source": {
-    "id": "Switchback preset nurburgring @ 63b6300",
-    "retrieved": "2026-12-21",
+    "id": "OSM curated-routes.json · Nürburgring and Rad am Ring paddock trace @ edb8d82",
+    "retrieved": "2026-12-22",
     "attribution": "© OpenStreetMap contributors, ESA WorldCover 2021",
     "confidence": "illustrative",
     "assetVersion": 1
   },
   "features": {
+    "lighting": true,
     "streaming": true,
     "resolution": true,
     "road": true,
     "village": false,
     "verge": false,
     "geology": false,
-    "furniture": false
+    "furniture": false,
+    "circuit": true,
+    "facilities": true
   },
   "roads": [
-    {
-      "from": 0,
-      "to": "end",
-      "kind": "circuit",
-      "paint": "edge",
-      "shoulder": "grass"
-    }
+    { "from": 0, "to": 2850, "kind": "circuit", "paint": "edge", "shoulder": "grass" },
+    { "from": 2850, "to": 4780, "kind": "access", "paint": "none", "shoulder": "gravel" },
+    { "from": 4780, "to": "end", "kind": "circuit", "paint": "edge", "shoulder": "grass" }
+  ],
+  "marshalPosts": [
+    { "m": 570, "side": 1 },
+    { "m": 1570, "side": -1 },
+    { "m": 9120, "side": 1 },
+    { "m": 16735, "side": 1 },
+    { "m": 17425, "side": -1 },
+    { "m": 19825, "side": -1 },
+    { "m": 20465, "side": 1 },
+    { "m": 22250, "side": -1 }
   ],
   "lines": [],
   "landmarks": []
