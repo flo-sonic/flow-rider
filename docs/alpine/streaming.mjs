@@ -1,7 +1,7 @@
 // What streams in late: the start of a Stelvio demo ride, then a timed replay.
 // node docs/alpine/streaming.mjs <new-output-directory>
 // FROM (m, default 7600), SPEED (m/s, default 12), DURATION (s, default 40), SHOT (s between captures, default 4).
-// Writes start.json (the first 20 s after "Start demo ride", every 250 ms), ride.json
+// Writes start.json (the first 20 s after "Scripted intervals", every 250 ms), ride.json
 // (per frame: distance, frame ms, terrain holes in view, tile builds) and JPEG captures.
 // A "hole" is a terrain tile within 600 m, within 60° of the view direction, not yet built.
 import { build } from 'vite'
@@ -24,7 +24,7 @@ try {
       name: 'observe-demo', enforce: 'pre',
       transform(code, id) {
         if (id.endsWith('/settings/SettingsStore.ts')) {
-          return code.replace('liveWorld: true', 'liveWorld: false').replace('landscapePerformance: false', 'landscapePerformance: true')
+          return code.replace('liveWorld: true', 'liveWorld: false')
         }
         if (id.endsWith('/world/WorldScene.ts')) return code.replace('this.renderer.autoClear = false', '$&; window.auditWorld = this')
         if (id.endsWith('/route/RouteStore.ts')) return code + '\nwindow.auditRoute = RouteStore'
@@ -60,7 +60,7 @@ try {
     }
   })
   const t0 = Date.now()
-  await p.getByRole('button', { name: 'Start demo ride' }).click()
+  await p.getByRole('button', { name: 'Scripted intervals' }).click()
   const start = []
   while (Date.now() - t0 < 20000) {
     start.push(await p.evaluate(t => {
