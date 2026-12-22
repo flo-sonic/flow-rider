@@ -6,63 +6,11 @@ import { bridge } from '../bridge'
 import { hashString, queryOverpass } from '../route/OSMFetcher'
 import { bakeBuildings, buildingQueries, type OverpassBuilding } from './osmBuildings'
 import { rng } from './noise'
-import type { TerrainField } from './TerrainMesh'
 
 /** [tag, levels, height (dm), roof shape, lat0, lon0, dlat1, dlon1, ...] in micro-degrees. */
 export interface BuildingFile { source: string; buildings: (string | number)[][] }
 
 export interface XZ { x: number; z: number }
-
-export const LANDING_DEPTH_M = 1.65
-export const LANDING_HALF_M = 0.78
-const ACCESS_STEP_M = 0.5
-const ACCESS_GRADE = 0.16
-
-type AccessPoint = XZ & { y: number }
-type AccessRow = [AccessPoint, AccessPoint, AccessPoint]
-
-/** Fit a supported landing and a continuous walk to the verge. All three
- * tracks across the walk must clear the lane and meet the grade limit. */
-export function planEntrance(
-  door: XZ & { nx: number; nz: number; floor: number },
-  field: Pick<TerrainField, 'surfaceAt' | 'distanceToEdge'>,
-  blocked: (x: number, z: number) => boolean,
-  distanceToWalk?: (x: number, z: number) => number,
-) {
-  const { x, z, nx, nz, floor } = door
-  const rowAt = (d: number): AccessRow => {
-    const point = (side: number) => {
-      const u = x + d * nx - side * nz
-      const w = z + d * nz + side * nx
-      return { x: u, z: w, y: field.surfaceAt(u, w) + 0.04 }
-    }
-    return [point(-LANDING_HALF_M), point(0), point(LANDING_HALF_M)]
-  }
-  const clear = (row: AccessRow) => row.every(p => field.distanceToEdge(p.x, p.z, 24) >= 0.35 && !blocked(p.x, p.z))
-  const distanceToAccess = (p: XZ) => Math.min(field.distanceToEdge(p.x, p.z, 24), distanceToWalk?.(p.x, p.z) ?? Infinity)
-  // A door close to the street opens onto the pavement: shorten its landing to the verge.
-  const depth = Math.min(LANDING_DEPTH_M, field.distanceToEdge(x, z, 24) - 0.45)
-  if (depth < 0.6) return
-  const front = rowAt(0.1), middle = rowAt(Math.min(0.8, depth / 2)), end = rowAt(depth)
-  if (![front, middle, end].every(clear)) return
-  const heights = [...front, ...middle, ...end].map(p => p.y)
-  const level = Math.max(...heights)
-  const foot = Math.min(...heights) - 0.1
-  if (level - foot > 0.38 || floor - level > 0.48 || level - floor > 0.3) return
-  const landing = [front[0], front[2], end[2], end[0]]
-  const rows: AccessRow[] = [end.map(p => ({ ...p, y: level })) as AccessRow]
-  for (let d = depth; d <= 21; d += ACCESS_STEP_M) {
-    const last = rows[rows.length - 1]
-    if (field.distanceToEdge(last[1].x, last[1].z, 24) <= 1.35 ||
-      (distanceToWalk?.(last[1].x, last[1].z) ?? Infinity) <= 0.12) return { landing, level, foot, rows }
-    const next = rowAt(d + ACCESS_STEP_M)
-    if (!clear(next) || Math.abs(next[0].y - next[1].y) > 0.1 || Math.abs(next[1].y - next[2].y) > 0.1 ||
-        next.some((p, i) => Math.abs(p.y - last[i].y) > ACCESS_GRADE * ACCESS_STEP_M)) return
-    // At crossings or when the door faces away, stop if the walk no longer approaches the road.
-    if (distanceToAccess(next[1]) >= distanceToAccess(last[1])) return
-    rows.push(next)
-  }
-}
 
 /** A footprint in three.js coordinates (x = east, z = -north). */
 export interface Footprint {
@@ -206,7 +154,7 @@ export interface Plan {
 }
 
 /** What a footprint is and how it is built: from its tags, else from its size and shape. */
-export function planBuilding(fp: Footprint, shape: Shape, style: Region, village = false): Plan {
+export function planBuilding(fp: Footprint, shape: Shape, style: Region): Plan {
   const r = rng(fp.seed)
   const pick = <T>(xs: T[]) => xs[Math.floor(r() * xs.length) % xs.length]
   const pal = PALETTES[style]
@@ -247,17 +195,6 @@ export function planBuilding(fp: Footprint, shape: Shape, style: Region, village
   // A mapped height is to the ridge: the walls stop where the roof begins.
   if (fp.heightM > 0) wallM = Math.max(2.3, fp.heightM - (roof === 'flat' ? 0 : shape.halfShort * Math.tan(pitch)))
 
-  if (village && (kind === 'house' || kind === 'large')) {
-    // Mineral plaster below a boarded storey. Keep surveyed dimensions and roof geometry intact.
-    const timber = levels > 1 && r() < (kind === 'large' ? 0.3 : 0.62)
-    return {
-      kind, levels, wallM, roof, pitch, windows: true,
-      wall: pick([0xe5d6ae, 0xede6d7, 0xf0cd9d, 0xe7d9c7, 0xd7b59d, 0xd2c7af, 0xe2e1cd]),
-      upper: timber ? pick([0x826049, 0x674534, 0x986c49, 0x705345]) : null,
-      plinth: pick([0x998e7c, 0x8c8173, 0xa39b8d, 0x796f63]),
-      roofColor: roof === 'flat' ? FLAT_ROOF : pick([0x604e47, 0x6a6060, 0x855140, 0x4a4749]),
-    }
-  }
   const wall = kind === 'church' ? STONE : kind === 'barn' ? pick(BARN_WOOD) : pick(pal.walls)
   return {
     kind, levels, wallM, roof, pitch, wall,
@@ -273,24 +210,19 @@ export class BuildingIndex {
   private cells = new Map<string, number[]>()
   private static CELL = 25
 
-  private rings: XZ[][] = []
-
-  constructor(rings: XZ[][]) {
-    for (const ring of rings) this.add(ring)
-  }
-
-  add(ring: XZ[]) {
+  constructor(private readonly rings: XZ[][]) {
     const C = BuildingIndex.CELL
-    const i = this.rings.push(ring) - 1
-    const xs = ring.map((p) => p.x)
-    const zs = ring.map((p) => p.z)
-    for (let cx = Math.floor(Math.min(...xs) / C); cx <= Math.floor(Math.max(...xs) / C); cx++)
-      for (let cz = Math.floor(Math.min(...zs) / C); cz <= Math.floor(Math.max(...zs) / C); cz++) {
-        const key = `${cx},${cz}`
-        const list = this.cells.get(key)
-        if (list) list.push(i)
-        else this.cells.set(key, [i])
-      }
+    rings.forEach((ring, i) => {
+      const xs = ring.map((p) => p.x)
+      const zs = ring.map((p) => p.z)
+      for (let cx = Math.floor(Math.min(...xs) / C); cx <= Math.floor(Math.max(...xs) / C); cx++)
+        for (let cz = Math.floor(Math.min(...zs) / C); cz <= Math.floor(Math.max(...zs) / C); cz++) {
+          const key = `${cx},${cz}`
+          const list = this.cells.get(key)
+          if (list) list.push(i)
+          else this.cells.set(key, [i])
+        }
+    })
   }
 
   /** True inside a building or within `margin` metres of one. */

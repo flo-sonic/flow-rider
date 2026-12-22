@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-test('Stelvio starts at a bounded world resolution with old scenery preferences', async () => {
+test('Stelvio loads its local landscape at full quality with old scenery preferences', async () => {
   const profile = await mkdtemp(path.join(tmpdir(), 'switchback-stelvio-'))
   await writeFile(path.join(profile, 'settings.json'), JSON.stringify({
     legacyWorlds: ['stelvio'], landscapePerformance: true, liveWorld: false,
@@ -28,7 +28,7 @@ test('Stelvio starts at a bounded world resolution with old scenery preferences'
     const canvas = page.locator('canvas.world-canvas')
     await expect(canvas).toBeVisible({ timeout: 20000 })
     await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => {
-      const ratio = 1
+      const ratio = Math.min(devicePixelRatio, 2)
       return el.width === Math.floor(el.clientWidth * ratio) &&
         el.height === Math.floor(el.clientHeight * ratio) &&
         el.getContext('webgl2')?.getContextAttributes()?.antialias === true
@@ -37,18 +37,6 @@ test('Stelvio starts at a bounded world resolution with old scenery preferences'
     await expect(page.getByText('32 % of the distance done')).toBeVisible()
     await page.keyboard.press('d')
     await expect(page.locator('.debug-overlay')).toContainText(/80\d\d\.\d m \/ \d+/)
-    // A compact viewport fits the full native buffer in the same pixel budget.
-    // Change only the container so this also exercises the live ResizeObserver.
-    await canvas.evaluate(el => {
-      const parent = el.parentElement!
-      parent.style.setProperty('width', '600px', 'important')
-      parent.style.setProperty('height', '400px', 'important')
-    })
-    await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => {
-      const native = Math.min(devicePixelRatio, 2)
-      return el.width === Math.floor(600 * native) && el.height === Math.floor(400 * native) &&
-        el.clientWidth === 600 && el.clientHeight === 400
-    })).toBe(true)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('heading', { name: 'End ride?' })).toBeVisible()
     await page.keyboard.press('Enter')

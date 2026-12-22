@@ -1,4 +1,3 @@
-import { applyGeology } from './geology'
 import * as THREE from 'three'
 import type { RoutePoint } from '../route/RouteBuilder'
 import type { Landscape } from './Landscape'
@@ -169,7 +168,6 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
         gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, clamp(hazeAmount, 0.0, 1.0));`)
   }
   if (landscape) {
-    if (landscape.scenery?.features.geology && mat.map) applyGeology(mat, landscape.geologyMap, landscape.geologyBounds)
     // Shared vertex buffers and normals. Separate indices and bounds let Three
     // skip entire ridges behind the camera without duplicating edge samples.
     const group = new THREE.Group()

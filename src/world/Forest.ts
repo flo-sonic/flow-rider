@@ -1,6 +1,5 @@
 import { fadeGroundDetail, ROCK_RANGE_M } from './alpineMaterials'
-import { fracturedShelf, grainScree, SCREE_EDGE_M, screePatch } from './geology'
-import { FOREST_CASTERS_M, RIDE_CASTERS_M } from './forestLighting'
+import { FOREST_CASTERS_M } from './forestLighting'
 import { canopyVolume } from './canopyVolume'
 import firDimensions from './assets/fir-views.json'
 import broadleafDimensions from './assets/broadleaf-views.json'
@@ -107,9 +106,6 @@ export class Forest {
   private planted = new Map<number, Planted[]>()
   private last = NaN
   private meshes = new Map<Kind, THREE.InstancedMesh>()
-  private distant = new Map<Kind, THREE.InstancedMesh>()
-  private readonly streaming: boolean
-  private readonly casterRange: number
   private frames = new Map<Kind, THREE.InstancedMesh>()
   private near = new Map<Kind, THREE.InstancedMesh>()
   /** Outer distance (m) of the legacy near-tree transition. */
@@ -120,16 +116,13 @@ export class Forest {
   private strength = new THREE.Color()
 
   constructor(private points: RoutePoint[], private field: TerrainField, private map: Landscape, wind: Wind, private frameRange = 72) {
-    this.streaming = !!map.scenery?.features.streaming
-    this.casterRange = this.streaming ? RIDE_CASTERS_M : FOREST_CASTERS_M
     this.nearRange = { value: frameRange }
     for (const kind of kinds) {
       const natural = !!this.canopy(kind)
       const model = kind === 'spruce' && map.firViews ? map.firModel : undefined
       this.nearRanges.set(kind, model ? { value: map.assets.closeConiferM } : this.nearRange)
       const rock = kind === 'stone' ? map.rock : undefined
-      const geo = kind === 'outcrop' && map.scenery?.features.geology ? fracturedShelf()
-        : rock ? rock.geometry.clone().scale(2, 2, 2) : natural ? canopyVolume(kind === 'spruce' ? firDimensions : broadleafDimensions) : shape(kind)
+      const geo = rock ? rock.geometry.clone().scale(2, 2, 2) : natural ? canopyVolume(kind === 'spruce' ? firDimensions : broadleafDimensions) : shape(kind)
       const tree = kind === 'broadleaf' || kind === 'spruce' || kind === 'larch'
       const mat = rock ? rock.createMaterial() : tree || kind === 'scrub'
         ? new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, alphaTest: 0.32 })
@@ -164,14 +157,6 @@ export class Forest {
       mesh.onAfterRender = () => { mesh.frustumCulled = true }
       if (tree || kind === 'scrub') wind.sway(mesh, kind === 'scrub' ? 1.7 : 10, kind === 'scrub' ? 0.09 : 0.32)
       if (tree) {
-        if (this.streaming && natural) {
-          const distant = new THREE.InstancedMesh(canopyVolume(kind === 'spruce' ? firDimensions : broadleafDimensions, true), mat, 24000)
-          distant.name = kind + '-distant'
-          distant.count = 0
-          distant.setColorAt(0, new THREE.Color())
-          distant.renderOrder = 4
-          this.distant.set(kind, distant)
-        }
         const nearRange = this.nearRanges.get(kind)!
         const nearFade = { value: model ? map.assets.closeConiferFadeM : 20 }
         // Blend only the added bark and branches over the opaque tree.
@@ -254,12 +239,11 @@ export class Forest {
             if (vWorldShare < 1.0 && vWorldShare <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
           `)
         }
-      } else fadeGroundDetail(mat, kind === 'stone' && map.scenery?.features.geology ? 115 : ROCK_RANGE_M)
-      if (kind === 'stone' && map.scenery?.features.geology) grainScree(mat, map.faceMap)
+      } else fadeGroundDetail(mat)
       this.meshes.set(kind, mesh)
       this.group.add(mesh)
     }
-    this.group.add(...this.frames.values(), ...this.near.values(), ...this.distant.values())
+    this.group.add(...this.frames.values(), ...this.near.values())
     this.contact.name = 'contact'
     this.contact.count = 0
     this.contact.setColorAt(0, new THREE.Color())
@@ -325,7 +309,6 @@ export class Forest {
 
   private cell(i: number, j: number) {
     const entries: Entry[] = []
-    const geology = this.map.scenery?.features.geology
     const up = new THREE.Vector3(0, 1, 0)
     for (let a = 0; a < GRID; a++) for (let b = 0; b < GRID; b++) {
       const random = rng(Math.floor(hash2(i * GRID + a, j * GRID + b, 41) * 4294967296))
@@ -338,48 +321,21 @@ export class Forest {
       const patch = valueNoise(x / 33, z / 33, 54)
       // Exposed cuts and scree, aligned to the actual gradient. Keep the
       // complete footprint outside every switchback, including the return leg.
-      if (h > this.map.style.outcropStart && forest < 0.42 && patch > (geology ? -0.3 : -0.06) && this.map.built(x, z) < 0.1) {
+      if (h > this.map.style.outcropStart && forest < 0.42 && patch > -0.06 && this.map.built(x, z) < 0.1) {
         const gap = this.field.distanceToRoad(x, z, 45)
-        if (gap > (geology ? SCREE_EDGE_M + 3 : 13) && gap < 42 && !this.blocked?.(x, z, 8)) {
+        if (gap > 13 && gap < 42 && !this.blocked?.(x, z, 8)) {
           const dx = this.field.heightAt(x + 3, z) - this.field.heightAt(x - 3, z)
           const dz = this.field.heightAt(x, z + 3) - this.field.heightAt(x, z - 3)
           const slope = Math.hypot(dx, dz) / 6
-          if (slope > (geology ? 0.42 : 0.64) - 0.26 * bare - 0.15 * patch) {
-            const span = geology ? Math.min((gap - SCREE_EDGE_M) * 0.67, 2.8 + random() * 4.3) : 2.1 + 4.1 * random()
-            const yaw = Math.atan2(-dx, -dz) + (random() - 0.5) * 0.42
-            const rise = geology ? Math.min(5.2, span * (0.32 + Math.min(1, slope) * random() * 0.52))
-              : span * (0.19 + Math.min(1, slope) * random() * 0.42)
+          if (slope > 0.64 - 0.26 * bare - 0.15 * patch) {
+            const span = 2.1 + 4.1 * random()
             const matrix = new THREE.Matrix4().compose(
-              new THREE.Vector3(x, this.field.surfaceAt(x, z) - (geology ? 0.15 * span : 0.32), z),
-              new THREE.Quaternion().setFromAxisAngle(up, yaw),
-              new THREE.Vector3(span, rise, span * (0.29 + random() * 0.32)),
+              new THREE.Vector3(x, this.field.surfaceAt(x, z) - 0.32, z),
+              new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(-dx, -dz) + (random() - 0.5) * 0.42),
+              new THREE.Vector3(span, span * (0.19 + Math.min(1, slope) * random() * 0.42), span * (0.29 + random() * 0.32)),
             )
-            entries.push({ x, z, kind: 'outcrop', matrix, tint: new THREE.Color(geology ? 0xc3c2bf : 0xe4e1df).multiplyScalar(0.9 + random() * 0.38),
+            entries.push({ x, z, kind: 'outcrop', matrix, tint: new THREE.Color(0xe4e1df).multiplyScalar(0.9 + random() * 0.38),
               shade: this.shade(x, z, span * 0.95, 0.62, x * 0.7 + z * 1.3) })
-            if (geology) {
-              // Scatter some of the eroded rock down the fall line, leaving
-              // the inner 12 m to the fine scree slots. Use the existing scan.
-              const roll = rng(Math.floor(hash2(x, z, 848) * 4294967296))
-              for (let k = 0; k < 6; k++) {
-                const across = (roll() - 0.5) * 2.1, fall = 0.4 + roll() * 0.83
-                const u = x + span * (Math.cos(yaw) * across + Math.sin(yaw) * fall)
-                const w = z + span * (-Math.sin(yaw) * across + Math.cos(yaw) * fall)
-                const size = 0.22 + (1.3 - fall) * roll() * 0.89
-                if (this.field.distanceToRoad(u, w, 16) < SCREE_EDGE_M + 2 || this.map.water(u, w) > 0.15 ||
-                  this.map.built(u, w) > 0.2 || this.blocked?.(u, w, size * 1.4)) continue
-                const east = this.field.surfaceAt(u + 1, w) - this.field.surfaceAt(u - 1, w)
-                const south = this.field.surfaceAt(u, w + 1) - this.field.surfaceAt(u, w - 1)
-                if (Math.hypot(east, south) > 1.55) continue
-                const slopeNormal = new THREE.Vector3(-east, 2, -south).normalize()
-                const rubble = new THREE.Matrix4().compose(
-                  new THREE.Vector3(u, this.field.surfaceAt(u, w) - size * 0.32, w),
-                  new THREE.Quaternion().setFromUnitVectors(up, slopeNormal)
-                    .multiply(new THREE.Quaternion().setFromAxisAngle(up, yaw + roll() - 0.5)),
-                  new THREE.Vector3(size * 1.25, size * 0.78, size))
-                entries.push({ x: u, z: w, kind: 'stone', matrix: rubble, tint: new THREE.Color(1.05, 1.32, 1.61),
-                  shade: this.shade(u, w, size * 1.3, 0.61, yaw) })
-              }
-            }
             continue
           }
         }
@@ -399,8 +355,7 @@ export class Forest {
       // Leave irregular sunlit gaps along the road, retain closed forest behind.
       const clearance = this.field.distanceToRoad(x, z, 34)
       const edge = clearance < 19 + patch * 14 && random() < 0.94
-      if (geology && kind === 'stone' && (clearance < SCREE_EDGE_M + 3 || screePatch(x, z) < -0.07)) continue
-      if (edge && !(geology && kind === 'stone')) {
+      if (edge) {
         if (forest < 0.24 || patch < -0.08 || random() > 0.62) continue
         if (random() < 0.68) kind = 'scrub'
       }
@@ -410,22 +365,15 @@ export class Forest {
       const tree = !stone && kind !== 'scrub'
       const size = stone ? 0.5 + 1.9 * random() ** 2
         : (0.55 + 0.88 * random()) * (edge ? 0.61 : 1) * (tree ? 1 - 0.38 * young + 0.24 * mature : 1)
-      // Smaller wind-exposed crowns through the last stands below the pass.
-      const shelter = tree && this.map.scenery?.features.verge
-        ? 1 - 0.32 * THREE.MathUtils.smoothstep(y + patch * 100, 1770, 2260) : 1
-      const aspect = (0.77 + random() * 0.48) * shelter
+      const aspect = 0.77 + random() * 0.48
       // Broadleaf crowns spread unevenly; a hash keeps the random sequence unchanged.
       const spread = kind === 'broadleaf' ? 0.24 * hash2(x * 10, z * 10, 11) - 0.12 : 0
-      const yaw = random() * 6.28
-      const slopeYaw = geology && stone ? Math.atan2(this.map.elevation(x+6,z) - this.map.elevation(x-6,z),
-        this.map.elevation(x,z+6) - this.map.elevation(x,z-6)) + yaw * 0.09 : yaw
       const matrix = new THREE.Matrix4().compose(
-        new THREE.Vector3(x, y - (stone ? (geology ? size * 0.24 : 0.12) : 0.06), z),
-        new THREE.Quaternion().setFromAxisAngle(up, slopeYaw),
+        new THREE.Vector3(x, y - (stone ? 0.12 : 0.06), z),
+        new THREE.Quaternion().setFromAxisAngle(up, random() * 6.28),
         new THREE.Vector3(size * (1 + spread), size * (stone ? 0.63 : aspect), size * (1 - spread)),
       )
       const tint = new THREE.Color(1 + patch * 0.14, 1, 1 - patch * 0.12).multiplyScalar(0.55 + random() * 0.53)
-      if (stone && geology) tint.setRGB(1.05, 1.26, 1.48).multiplyScalar(0.82 + patch * 0.2)
       if (tree) {
         // Darker interiors and warmer, brighter trees at meadow boundaries.
         // Young stands are a lighter green, old ones darker.
@@ -486,7 +434,6 @@ export class Forest {
           shade: this.shade(u, v, 1.45 * width, 0.4, u * 0.7 + v * 1.3) })
       }
     }
-    if (this.map.scenery?.features.verge) this.woodlandEdge(entries, i, j, up)
     for (const p of this.planted.get(i * 65536 + j) ?? []) {
       // Kept trees: brighter than the forest, pruned round; hedges a dense dark green.
       const tree = p.kind === 'broadleaf'
@@ -503,36 +450,6 @@ export class Forest {
     return entries
   }
 
-  // Thickets follow the woodland fringe, with a second seed independent
-  // of the tree population. Keep sight lines and the pasture gates open.
-  private woodlandEdge(entries: Entry[], i: number, j: number, up: THREE.Vector3) {
-    const cx = (i + 0.5) * CELL, cz = (j + 0.5) * CELL
-    if (!Number.isFinite(this.field.distanceToRoad(cx, cz, HALF_DIAGONAL + 28))) return
-    const random = rng(Math.floor(hash2(i, j, 119) * 4294967296))
-    for (let k = 0; k < 64; k++) {
-      const x = (i + random()) * CELL, z = (j + random()) * CELL
-      const woods = this.map.forest(x, z)
-      if (woods < 0.08 || this.map.elevation(x, z) > 2180 || this.map.built(x, z) > 0.15) continue
-      const patch = valueNoise(x / 17, z / 17, 311)
-      if (patch < -0.22 || this.field.distanceToEdge(x, z, 27) > 20) continue
-      for (let l = 0; l < 5; l++) {
-        const u = x + random() * 6 - 3, w = z + random() * 6 - 3
-        const size = 0.38 + random() * 0.58 + 0.16 * patch
-        const edge = this.field.distanceToEdge(u, w, 28)
-        if (edge < 3.8 || edge > 22 || this.map.bare(u, w) > 0.31 || this.map.water(u, w) > 0.1 ||
-          this.map.built(u, w) > 0.2 || this.blocked?.(u, w, size * 1.65)) continue
-        const y = this.field.surfaceAt(u, w)
-        if (y > 2180 || Math.abs(y - this.field.surfaceAt(u + 1, w + 1)) > 1.05) continue
-        const matrix = new THREE.Matrix4().compose(new THREE.Vector3(u, y - 0.09, w),
-          new THREE.Quaternion().setFromAxisAngle(up, random() * 6.28),
-          new THREE.Vector3(size, size * (edge < 6 ? 0.52 : 0.82), size))
-        const tint = new THREE.Color(0.84 + patch * 0.21, 0.91, 0.58).multiplyScalar(0.45 + random() * 0.4)
-        entries.push({ x: u, z: w, kind: 'scrub', matrix, tint,
-          shade: this.shade(u, w, size * 1.42, 0.45, u + w) })
-      }
-    }
-  }
-
   private forward = new THREE.Vector3()
   private view = new THREE.Vector3()
 
@@ -543,12 +460,11 @@ export class Forest {
     const deadline = performance.now() + budgetMs
     let fresh = 0
     while (this.queue.length && performance.now() < deadline) {
-      const { i, j, view, range } = this.queue.shift()!
+      const { i, j, view } = this.queue.shift()!
       const key = i * 65536 + j
       if (this.cells.has(key)) continue
       this.cells.set(key, this.cell(i, j))
-      // Preloading beyond the draw radius must not invalidate visible buffers.
-      if (view && (!this.streaming || range < RADIUS + STEP + 1)) fresh++
+      if (view) fresh++
     }
     if (fresh) this.last = NaN
   }
@@ -556,7 +472,7 @@ export class Forest {
   /** `budgetMs` bounds the time spent generating distant cells; Infinity generates every cell in range. */
   update(distanceM: number, camera: THREE.Camera, budgetMs = SLICE_MS) {
     camera.getWorldDirection(this.view)
-    this.drain(this.streaming && budgetMs === SLICE_MS ? 0.9 : budgetMs)
+    this.drain(budgetMs)
     const step = Math.floor(distanceM / STEP)
     if (this.last === step && this.forward.dot(this.view) > 0.985) return
     this.forward.copy(this.view)
@@ -575,7 +491,7 @@ export class Forest {
       if (range > PRELOAD_RADIUS) continue
       const key = i * 65536 + j
       keep.add(key)
-      const view = !(range > this.casterRange && horizontal &&
+      const view = !(range > FOREST_CASTERS_M && horizontal &&
           x * this.view.x + z * this.view.z + HALF_DIAGONAL < 0.24 * range)
       let list = this.cells.get(key)
       if (!list && (range < SYNC || budgetMs === Infinity)) this.cells.set(key, list = this.cell(i, j))
@@ -589,20 +505,17 @@ export class Forest {
     for (const { list, range } of active) {
       for (const e of list) {
         const dx = e.x - at.x, dz = e.z + at.z
-        const d = this.streaming ? Math.sqrt(dx * dx + dz * dz) : Math.hypot(dx, dz)
+        const d = Math.hypot(dx, dz)
         // Keep the entire near shadow box. Cull rear cells only beyond it with
         // angular slack for camera damping. Drone views may face straight down.
         const low = e.kind === 'stone' || e.kind === 'scrub' || e.kind === 'outcrop' || e.kind === 'log'
-        if (d > this.casterRange && horizontal && dx * this.view.x + dz * this.view.z < 0.24 * d) continue
-        if (this.map.scenery?.features.geology && e.kind === 'stone' && d >= 115 + STEP + 4) continue
+        if (d > FOREST_CASTERS_M && horizontal && dx * this.view.x + dz * this.view.z < 0.24 * d) continue
         if (d >= (low ? ROCK_RANGE_M : RADIUS) + STEP + 4) continue
-        const far = d > 310 && this.distant.get(e.kind)
-        const batch = far || this.meshes.get(e.kind)!
+        const batch = this.meshes.get(e.kind)!
         if (batch.count >= batch.instanceMatrix.count) continue
         const m = e.matrix
         batch.setMatrixAt(batch.count, m)
         batch.setColorAt(batch.count++, e.tint)
-        if (far) continue
         if (d < (this.nearRanges.get(e.kind)?.value ?? this.frameRange) + STEP + 4) {
           for (const part of [this.frames.get(e.kind), this.near.get(e.kind)]) {
             if (!part || part.count >= part.instanceMatrix.count) continue
@@ -617,8 +530,7 @@ export class Forest {
           e.shade.elements[3] = strength
           this.contact.setColorAt(this.contact.count++, this.strength.setRGB(strength, 0, 0))
         }
-        const casterRange = this.map.scenery?.features.geology && e.kind === 'stone' ? 45 : this.casterRange
-        if (range <= casterRange) this.shadowCounts.set(e.kind, batch.count)
+        if (range <= FOREST_CASTERS_M) this.shadowCounts.set(e.kind, batch.count)
       }
     }
     for (const k of this.cells.keys()) if (!keep.has(k)) this.cells.delete(k)
@@ -633,16 +545,8 @@ export class Forest {
         attr.addUpdateRange(0, mesh.count * attr.itemSize)
         attr.needsUpdate = true
       }
-      if (this.streaming && mesh.count > 200) {
-        // Already culled by cell and range. Avoid another walk through thousands
-        // of animated matrices to find a tight sphere that encloses the rider.
-        mesh.boundingSphere ??= new THREE.Sphere()
-        mesh.boundingSphere.center.set(at.x, at.elevationM, -at.z)
-        mesh.boundingSphere.radius = RADIUS * 2
-      } else {
-        mesh.computeBoundingSphere()
-        mesh.boundingSphere!.radius += 1
-      }
+      mesh.computeBoundingSphere()
+      mesh.boundingSphere!.radius += 1
     }
   }
 
@@ -656,8 +560,7 @@ export class Forest {
     for (const child of this.group.children) {
       const mesh = child as THREE.InstancedMesh
       mesh.geometry.dispose()
-      // Distant panels share their parent material, atlas and wind uniforms.
-      if (!mesh.name.endsWith('-distant')) (mesh.material as THREE.Material).dispose()
+      ;(mesh.material as THREE.Material).dispose()
       mesh.customDepthMaterial?.dispose()
       mesh.dispose()
     }

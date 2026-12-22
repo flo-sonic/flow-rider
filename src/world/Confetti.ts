@@ -46,13 +46,6 @@ export class Confetti {
     this.group.add(this.mesh)
   }
 
-  /** Draw the collapsed instances once so the finish can reuse their buffers and program. */
-  warm(draw: () => void) {
-    const visible = this.mesh.visible
-    this.mesh.visible = true
-    try { draw() } finally { this.mesh.visible = visible }
-  }
-
   /** Fires it all. `forward`: the road's direction at the rider (horizontal, unit length). */
   burst(forward: THREE.Vector3) {
     const fx = forward.x
