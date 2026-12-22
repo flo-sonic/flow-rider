@@ -480,6 +480,7 @@ function DebugOverlay({ engine, world }: { engine: React.RefObject<RideEngine | 
   }, [])
   const dev = DeviceStore.getState()
   const route = RouteStore.getState()
+  const circuit = world.current?.circuitCounts
   const dbg = engine.current?.debug
   const src = getActiveSource()
   const power = resolveReading('power')
@@ -499,6 +500,10 @@ function DebugOverlay({ engine, world }: { engine: React.RefObject<RideEngine | 
     ['distance / index', `${route.currentDistanceM.toFixed(1)} m / ${route.currentIndex}`],
     ['samples logged', String(metricsBuffer.length)],
   ]
+  if (circuit) rows.push(
+    ['kerbs / fence panels / marshal posts', `${circuit.kerbs} / ${circuit.panels} / ${circuit.marshals}`],
+    ['pits / stands', `${circuit.pit ?? 0} / ${circuit.stand ?? 0}`],
+  )
   return (
     <div className="debug-overlay">
       {rows.map(([k, v]) => (

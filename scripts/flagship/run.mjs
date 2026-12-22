@@ -17,7 +17,8 @@ if (!out || !['shots','bench','sweep','hud','pairs','motion','lifecycle','traver
 const env = process.env
 const plans = JSON.parse(await readFile('src/world/environment/previews.json'))
 const longRide = mode === 'endurance'
-if ((longRide || mode === 'traverse') && env.ROUTE !== 'stelvio') throw Error('Set ROUTE=stelvio')
+if (mode === 'traverse' && !env.ROUTE) throw Error('Set ROUTE for traverse')
+if (longRide && env.ROUTE !== 'stelvio') throw Error('Set ROUTE=stelvio')
 const routes = env.ROUTE ? [env.ROUTE] : ['stelvio','nurburgring']
 if (routes.some(id => !['stelvio','nurburgring'].includes(id))) throw Error('Flagships only')
 const config = { mode, seconds: Number(env.SECONDS_TEST || 30), warm: Number(env.WARM || 10),
@@ -25,6 +26,7 @@ const config = { mode, seconds: Number(env.SECONDS_TEST || 30), warm: Number(env
 const reviewViews = env.VIEWS?.split(',').map(Number)
 if (reviewViews && (mode !== 'shots' || routes.length !== 1 ||
     reviewViews.some(m => !Number.isFinite(m) || m < 0))) throw Error('VIEWS requires a single route in shots mode')
+if (env.WEATHER && !reviewViews) throw Error('WEATHER requires VIEWS')
 const full = longRide || config.sweep || mode === 'traverse' || !!reviewViews
 if (env.OFF && !['road', 'grass', 'treeShadows'].includes(env.OFF)) throw Error('Unsupported layer')
 if (env.OFF && mode !== 'bench') throw Error('Only bench supports individual layer checks')
@@ -145,6 +147,15 @@ async function run(dir, name, id, point, scale, index) {
     if (reviewViews) {
       for (const m of reviewViews) {
         if (m > record.length) throw Error('Review view exceeds route length')
+        if (env.WEATHER === '1') {
+          const views = await p.evaluate(m => window.weatherViews(m), m)
+          record.weather ??= []
+          for (const { jpg, ...view } of views) {
+            await writeFile(join(out,`${name}-${id}-${m}-${view.label}.jpg`), Buffer.from(jpg, 'base64'))
+            record.weather.push({ m, ...view })
+          }
+          continue
+        }
         const { rider, drone } = await p.evaluate(m => window.captureReview(m), m)
         await writeFile(join(out,`${name}-${id}-${m}-rider.jpg`), Buffer.from(rider, 'base64'))
         await writeFile(join(out,`${name}-${id}-${m}-drone.jpg`), Buffer.from(drone, 'base64'))

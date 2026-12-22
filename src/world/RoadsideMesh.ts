@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { TerrainField } from './TerrainMesh'
+import { buildCircuit, outsideCircuit } from './CircuitMesh'
+import type { BuildingIndex } from './buildings'
 import { masonry } from './surfaceTextures'
 import { rng } from './noise'
 import { ROAD_STEP_M as STEP_M } from './roadBends'
@@ -328,7 +330,7 @@ function paintObject(path: RoutePath, paint: Paint, field?: TerrainField): THREE
  * Rails, walls, signs and road paint, grouped in ~500 m chunks along the route (each with
  * `userData.center`), so the scene can hide the ones far from the rider like the road.
  */
-export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[], paint: Paint[], field?: TerrainField): THREE.Group {
+export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[], paint: Paint[], field?: TerrainField, reserved?: BuildingIndex): THREE.Group {
   const mapped = !!field
   const root = new THREE.Group()
   const chunks = new Map<number, THREE.Group>()
@@ -348,6 +350,11 @@ export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[
   const wallMat = new THREE.MeshLambertMaterial({ map: mapped ? masonry(fitWall) : null, vertexColors: true, side: THREE.DoubleSide, flatShading: true })
   const postMat = new THREE.MeshStandardMaterial({ color: 0x8e9297, metalness: 0.5, roughness: 0.5 })
 
+  const scenery = field?.landscape?.scenery
+  if (field && reserved && scenery?.features.circuit) {
+    buildCircuit(root, path, field, reserved)
+    barriers = outsideCircuit(barriers, scenery, path.length)
+  }
   for (const bar of barriers) {
     for (let a = bar.fromM; a < bar.toM; a += PIECE_M) {
       const pieceEnd = a + PIECE_M
@@ -367,11 +374,14 @@ export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[
 
 export function disposeRoadside(root: THREE.Group) {
   const mats = new Set<THREE.Material>()
+  const geometries = new Set<THREE.BufferGeometry>()
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return
-    o.geometry.dispose()
+    if (o instanceof THREE.InstancedMesh) o.dispose()
+    geometries.add(o.geometry)
     for (const m of [o.material].flat() as THREE.Material[]) mats.add(m)
   })
+  for (const g of geometries) g.dispose()
   for (const m of mats) {
     const map = (m as THREE.MeshStandardMaterial).map
     if (map && ![...paintCache.values()].includes(map as THREE.CanvasTexture)) map.dispose()

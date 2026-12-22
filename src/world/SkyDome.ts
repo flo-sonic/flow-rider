@@ -1,15 +1,31 @@
 import * as THREE from 'three'
 import { fbm } from './noise'
 
-// Thin, high cloud streaks baked once into a single-channel sky texture.
-export function setClouds(sky: THREE.Mesh, enabled: boolean) {
+// One field per active sky. Warp large masses with smaller billows before
+// mip generation, leaving weather transitions to a single threshold uniform.
+function cloudDensity(x: number, y: number) {
+  const wx = x + 0.64 * fbm(x * 0.7, y * 0.7, 5)
+  const wy = y + 0.64 * fbm(x * 0.7, y * 0.7, 17)
+  const mass = fbm(wx, wy, 23)
+  const detail = fbm(wx * 4.7, wy * 4.7, 29)
+  return THREE.MathUtils.clamp(0.5 + 0.55 * mass + 0.14 * detail, 0, 1)
+}
+
+export function setClouds(sky: THREE.Mesh, enabled: boolean, weatherField = false) {
   const mat = sky.material as THREE.ShaderMaterial
   const uniform = mat.uniforms.clouds
-  if (enabled === !!uniform.value) return
+  if (enabled === !!uniform.value && (!enabled || weatherField === !!mat.defines.WEATHER_FIELD)) return
+  uniform.value?.dispose()
+  delete mat.defines.WEATHER_FIELD
   if (enabled) {
-    const n = 256
+    const n = weatherField ? 512 : 256
     const field = new Uint8Array(n * n)
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      if (weatherField) {
+        field[i + j * n] = Math.round(255 * cloudDensity(i / 29, j / 29))
+        continue
+      }
+      // Preserve the original preset and import sky.
       const noise = fbm(i / 44, j / 9 + Math.sin(i / 52), 13) + 0.25 * fbm(i / 8, j / 3, 9)
       field[i + j * n] = Math.min(255, Math.max(0, (noise - 0.08) * 330))
     }
@@ -20,8 +36,8 @@ export function setClouds(sky: THREE.Mesh, enabled: boolean) {
     tex.needsUpdate = true
     uniform.value = tex
     mat.defines.ALPINE_CLOUDS = 1
+    if (weatherField) mat.defines.WEATHER_FIELD = 1
   } else {
-    uniform.value.dispose()
     uniform.value = null
     delete mat.defines.ALPINE_CLOUDS
   }
@@ -38,6 +54,7 @@ export function buildSkyDome(): THREE.Mesh {
     depthWrite: false,
     uniforms: {
       clouds: { value: null },
+      cover: { value: 0.32 },
       top: { value: new THREE.Color(0x3d7cc9) },
       horizon: { value: HORIZON_COLOR.clone() },
       bottom: { value: new THREE.Color(0x9fb3c2) },
@@ -53,12 +70,25 @@ export function buildSkyDome(): THREE.Mesh {
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D clouds;
+      uniform float cover;
       uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; uniform vec3 sunDir; uniform float glow;
       varying vec3 vDir;
       void main() {
         float h = vDir.y;
         vec3 col = h > 0.0 ? mix(horizon, top, pow(min(h * 1.6, 1.0), 0.7)) : mix(horizon, bottom, min(-h * 4.0, 1.0));
-        #ifdef ALPINE_CLOUDS
+        #ifdef WEATHER_FIELD
+          // The whole hemisphere projects inside a single disc. No wrap
+          // meridian, polar singularity or clamped streaks along the horizon.
+          vec3 dir = normalize(vDir);
+          vec2 uv = 0.5 + 0.49 * dir.xz / (1.0 + 1.65 * max(0.0, dir.y));
+          float mass = texture2D(clouds, uv).r;
+          float threshold = mix(0.91, 0.05, cover);
+          float depth = smoothstep(threshold - 0.105, threshold + 0.125, mass);
+          float lit = pow(max(dot(dir, sunDir), 0.0), 5.0) * glow;
+          vec3 vapour = mix(horizon, top, 0.16 + 0.24 * cover);
+          vapour *= 1.34 - 0.42 * mass - 0.23 * cover + 0.38 * lit;
+          col = mix(col, vapour, depth * smoothstep(0.012, 0.19, dir.y));
+        #elif defined(ALPINE_CLOUDS)
           vec2 uv = 0.5 + vDir.xz / (0.32 + max(0.0, h)) * 0.23;
           float cloud = texture2D(clouds, uv).r * smoothstep(0.14, 0.33, h);
           col = mix(col, horizon * 1.24, cloud * 0.68);

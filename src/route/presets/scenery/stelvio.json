@@ -10,6 +10,7 @@
     "assetVersion": 1
   },
   "features": {
+    "lighting": true,
     "streaming": true,
     "resolution": true,
     "road": true,

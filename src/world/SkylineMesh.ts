@@ -127,7 +127,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     mat.map = landscape.reliefMap
   }
-  mat.customProgramCacheKey = () => landscape ? 'mapped-ridges' : 'skyline'
+  mat.customProgramCacheKey = () => landscape?.scenery?.features.lighting ? 'layered-ridges' : landscape ? 'mapped-ridges' : 'skyline'
   mat.onBeforeCompile = (shader) => {
     if (landscape) {
       // Linear distance in the reserved depth band, about 0.72 m per step at 24 bits.
@@ -163,7 +163,8 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
         // even the farthest ridges keep a faint silhouette.
         float hazeAmount = hazeBase + (0.78 - hazeBase) * (1.0 - exp(-max(length(vViewPosition) - 700.0, 0.0) * hazeDensity));
         float luma = dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(luma), 0.06 + hazeAmount * 0.52);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(luma), ${landscape.scenery?.features.lighting
+          ? 'smoothstep(hazeBase, 0.78, hazeAmount) * 0.48' : '0.06 + hazeAmount * 0.52'});
         gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, clamp(hazeAmount, 0.0, 1.0));` : `#include <fog_fragment>
         float hazeAmount = hazeBase + (1.0 - hazeBase) * (1.0 - exp(-length(vViewPosition) * hazeDensity));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, clamp(hazeAmount, 0.0, 1.0));`)

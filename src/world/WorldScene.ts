@@ -114,6 +114,7 @@ export class WorldScene {
   private camera = new THREE.PerspectiveCamera(60, 1, 0.1, 5000)
   private world = new THREE.Group()
   private sky = buildSkyDome()
+  private weatherField = false
   private rider = new RiderAvatar()
   private riderProbe?: THREE.WebGLRenderTarget
   private lights = new BikeLights()
@@ -219,11 +220,16 @@ export class WorldScene {
     Object.assign(camera, { left: -h, right: h, top: h, bottom: -h, near: 10, far: 400 })
     camera.updateProjectionMatrix()
     this.renderer.toneMappingExposure = 1.05 * (mapped ? DAYLIGHT_EXPOSURE : 1)
-    setClouds(this.sky, !!landscape?.environment.features.atmosphere)
+    this.weatherField = !!landscape?.scenery?.features.lighting
+    setClouds(this.sky, !!landscape?.environment.features.atmosphere, this.weatherField)
     if (!this.lighting) {
       this.hemi.intensity = landscape?.environment.features.atmosphere ? 1.52 : 1.1
       this.ambient.intensity = landscape?.environment.features.atmosphere ? 0.32 : 0.2
       this.sun.intensity = landscape?.environment.features.atmosphere ? 3.2 : 2.6
+      if (this.weatherField) {
+        this.hemi.intensity = 1.72
+        this.sun.intensity = 2.95
+      }
       this.sun.color.setHex(landscape?.environment.features.atmosphere ? 0xffebcc : 0xfff1dc)
     }
     this.routePoints = points
@@ -254,14 +260,14 @@ export class WorldScene {
     const barriers = findBarriers(points, hairpins, (x, z) => field.heightAt(x, -z))
     const signs = placeSigns(points, landscape && !info.hairpins ? hairpins.map(h => ({ ...h, number: 0 })) : hairpins,
       info.name ?? '', info.subtitle ?? '', lang, landscape?.hairpinLabel)
-    if (landscape?.scenery?.features.furniture) {
+    if (landscape?.scenery?.features.furniture || landscape?.scenery?.features.circuit) {
       this.furniture = new RouteFurniture(this.path, field, points, signs, barriers)
       this.world.add(this.furniture.group)
     }
     this.roadside = buildRoadside(
       this.path, barriers, signs,
       placePaint(points, lang, Math.round(this.path.length)),
-      landscape?.environment.features.road ? field : undefined,
+      landscape?.environment.features.road ? field : undefined, this.furniture?.reserved,
     )
     // Shown and hidden with the roadside chunks near it, and disposed with them.
     this.roadside.add(buildFinishLine(this.path, this.path.length, lang))
@@ -295,6 +301,8 @@ export class WorldScene {
       this.riderProbe = riderEnvironment(this.renderer)
       this.rider.setEnvironment(this.riderProbe.texture)
     }
+    if (this.lighting) this.applyLighting()
+    else this.applyFog()
     this.placeAnimals(null)
     // Build the tiles around the start up front so the first frame is complete.
     const start = this.lanePoint(this.pacing!.at(startM))
@@ -587,7 +595,8 @@ export class WorldScene {
       ...g.hedge.map((h) => ({ ...h, kind: 'scrub' as const })),
     ])
     if (this.furniture) planting.push(...this.furniture.hedge)
-    this.scenery?.setBuildings(blocked, planting)
+    const circuit = field.landscape?.scenery?.features.circuit
+    this.scenery?.setBuildings(blocked, circuit ? planting.filter(p => !this.furniture?.reserved.blocked(p.x,p.z,2)) : planting)
     this.ground?.setBuildings(blocked)
     // Herds stay out of the gardens too.
     this.placeAnimals((x, z, margin) => blocked(x, z, margin) || built.yards.blocked(x, z, margin))
@@ -654,11 +663,12 @@ export class WorldScene {
     this.fog.density = density
     this.fog.color.copy(this.lighting?.skyHorizon ?? HORIZON_COLOR)
     if (mapped) this.fog.color.lerp(this.lighting?.skyTop ?? (this.sky.material as THREE.ShaderMaterial).uniforms.top.value, 0.35).multiplyScalar(0.78)
+    if (this.weatherField) this.fog.color.multiplyScalar(0.92)
     // Mapped ranges continue the near fog from the edge of the local tiles,
     // so each ridge behind the next is a step paler.
     this.haze.hazeBase.value = mapped ? 1 - Math.exp(-((density * MAPPED_TILE_EDGE_M) ** 2)) : 0.1
     const ridges = this.terrain?.field.landscape?.scenery?.features.geology
-    this.haze.hazeDensity.value = density * (ridges ? 0.44 : mapped ? MAPPED_HAZE_PER_FOG : HAZE_PER_FOG)
+    this.haze.hazeDensity.value = density * (this.weatherField ? (ridges ? 0.39 : 0.33) : ridges ? 0.44 : mapped ? MAPPED_HAZE_PER_FOG : HAZE_PER_FOG)
     this.haze.hazeColor.value.copy(this.fog.color)
     // The ridge shader blends after the renderer's output transfer function.
     if (mapped) this.haze.hazeColor.value.convertLinearToSRGB()
@@ -748,7 +758,7 @@ export class WorldScene {
     const k = 1 - Math.exp(-dt / LIGHTING_TAU_S)
     for (const key of ['skyTop', 'skyHorizon', 'skyBottom', 'lightColor', 'hemiSky', 'hemiGround'] as const) cur[key].lerp(to[key], k)
     for (const key of ['skyDir', 'lightDir'] as const) cur[key].lerp(to[key], k).normalize()
-    for (const key of ['sunGlow', 'lightIntensity', 'hemiIntensity', 'ambient', 'fogDensity', 'exposure'] as const) cur[key] += (to[key] - cur[key]) * k
+    for (const key of ['cloudCover', 'sunGlow', 'lightIntensity', 'hemiIntensity', 'ambient', 'fogDensity', 'exposure'] as const) cur[key] += (to[key] - cur[key]) * k
     this.applyLighting()
   }
 
@@ -759,23 +769,33 @@ export class WorldScene {
     ;(u.horizon.value as THREE.Color).copy(l.skyHorizon)
     ;(u.bottom.value as THREE.Color).copy(l.skyBottom)
     ;(u.sunDir.value as THREE.Vector3).copy(l.skyDir)
+    u.cover.value = l.cloudCover
     u.glow.value = l.sunGlow
     this.background.copy(l.skyHorizon)
     this.applyFog()
     this.sun.position.copy(l.lightDir).multiplyScalar(SUN_DISTANCE).add(this.sun.target.position)
     this.sun.color.copy(l.lightColor)
-    this.sun.intensity = l.lightIntensity
+    // Transfer some direct light to sky fill in shadow. Leave moonlight
+    // and the lamps alone and soften the contrast as cloud thickens.
+    const fill = this.weatherField ? THREE.MathUtils.smoothstep(l.skyDir.y, -0.07, 0.24) : 0
+    this.sun.intensity = l.lightIntensity * (1 - 0.08 * fill)
     if (this.scenery instanceof Forest) this.scenery.setLight(Math.min(1.15, 0.25 * l.lightIntensity + 0.3 * l.hemiIntensity + 0.4 * l.ambient))
     this.hemi.color.copy(l.hemiSky)
     this.hemi.groundColor.copy(l.hemiGround)
-    this.hemi.intensity = l.hemiIntensity
-    this.ambient.intensity = l.ambient
+    this.hemi.intensity = l.hemiIntensity + fill * (0.18 + 0.22 * l.cloudCover)
+    this.ambient.intensity = l.ambient + 0.045 * fill
     this.rider.setEnvironmentIntensity(Math.min(0.7, l.lightIntensity * 0.08 + l.hemiIntensity * 0.2 + l.ambient * 0.2))
     // Keep moonlight and dusk legible as the live sun sets.
     const daylight = this.scenery instanceof Forest ? THREE.MathUtils.smoothstep(l.skyDir.y, 0, 0.35) : 0
     this.renderer.toneMappingExposure = l.exposure * THREE.MathUtils.lerp(1, DAYLIGHT_EXPOSURE, daylight)
     this.lights.setLevel(bikeLightLevel(THREE.MathUtils.radToDeg(Math.asin(l.skyDir.y))))
     this.birds.setDaylight(l.skyDir.y > BIRDS_SUN_ELEVATION)
+  }
+
+  get circuitCounts() {
+    if (!this.terrain?.field.landscape?.scenery?.features.circuit) return
+    const counts = this.roadside?.userData.circuit
+    return counts && { ...counts, ...this.buildings?.userData.facilities }
   }
 
   get fps(): number {

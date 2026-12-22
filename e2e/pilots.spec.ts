@@ -49,6 +49,15 @@ for (const [name, checkpoint, expected] of ROUTES) {
       await page.waitForTimeout(3000)
       await page.keyboard.press('d')
       await expect(page.locator('.debug-overlay')).toContainText(/m \/ \d+/)
+      if (name === 'Nürburgring') {
+        const overlay = page.locator('.debug-overlay')
+        await expect(overlay.getByText('kerbs / fence panels / marshal posts').locator('..').locator('b'))
+          .toHaveText(/^[1-9]\d+ \/ [1-9]\d+ \/ [1-9]\d*$/)
+        await expect(overlay.getByText('pits / stands').locator('..').locator('b')).toHaveText('1 / 2')
+        const location = await overlay.getByText('distance / index').locator('..').locator('b').innerText()
+        expect(parseFloat(location)).toBeGreaterThanOrEqual(16860)
+        expect(parseFloat(location)).toBeLessThan(17040)
+      }
       expect(issues).toEqual([])
       expect(canopies.has('broadleaf')).toBe(expected.broadleaf)
       for (const asset of ['terrain-detail', 'terrain-chroma']) expect(assets.has(asset), asset).toBe(true)
