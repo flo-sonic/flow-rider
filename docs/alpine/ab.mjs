@@ -1,7 +1,7 @@
 import { routeId, routeName, worldMode, plan, selected, positional, worldTransform } from './tool-options.mjs'
 // Paired A/B timing in one session: replays the same 100 m from FROM (default 8000) at
 // 10 m/s (DURATION s, default 10) for each named config in turn, ROUNDS times. Each config is JS run with w = WorldScene, f = Forest.
-// CONFIGS='{"full":"","noNear":"f.nearRange.value = 0"}' node docs/alpine/ab.mjs --diagnostic
+// CONFIGS='{"full":"","noNear":"f.nearRange.value = 0"}' node docs/alpine/ab.mjs --diagnostic [--performance]
 // Instrument only a disposable production build. Leave the app, dist and rider profile alone.
 import { build } from 'vite'
 import { _electron } from '@playwright/test'
@@ -26,7 +26,9 @@ try {
         if (changed !== undefined) return changed
         if (diagnostic && id.endsWith('/settings/SettingsStore.ts')) {
           const fixed = code.replace('liveWorld: true', 'liveWorld: false')
-          return fixed
+          return process.argv.includes('--performance')
+            ? fixed.replace('landscapePerformance: false', 'landscapePerformance: true')
+            : fixed
         }
         // window.useBuildings(variant) swaps in the buildings built as `variant` ('dressed',
         // 'plain', or one dressing feature left out: noQuoins, noApron, noSurround, noSill,
@@ -133,7 +135,7 @@ window.useAcceptance = (name) => {
   p.on('console', m => { if (m.type() === 'error') console.error(m.text().slice(-800)) })
   await p.getByRole('button', { name: 'Skip setup' }).click({ timeout: 15000 })
   await p.locator('section[aria-labelledby="free-ride-title"] .route-card', { hasText: routeName }).click()
-  await p.getByRole('button', { name: 'Scripted intervals' }).click()
+  await p.getByRole('button', { name: 'Start demo ride' }).click()
   await p.waitForFunction(() => window.auditWorld?.skyline && window.auditWorld.buildings && window.auditRoute.getState().currentDistanceM > 0)
 
   const configs = JSON.parse(process.env.CONFIGS)

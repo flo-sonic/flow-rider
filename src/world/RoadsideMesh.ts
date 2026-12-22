@@ -83,8 +83,7 @@ function railGeometry(path: RoutePath, a: number, b: number, side: Side, field?:
 }
 
 /** Low dry-stone wall along a drop: inner face, top and a tall outer face down the slope. */
-function wallGeometry(path: RoutePath, a: number, b: number, side: Side, mapped: boolean, field?: TerrainField,
-  ends?: { fromM: number; toM: number }): THREE.BufferGeometry {
+function wallGeometry(path: RoutePath, a: number, b: number, side: Side, mapped: boolean, field?: TerrainField): THREE.BufferGeometry {
   const ds = steps(a, b)
   const feet: number[] = []
   const pos: number[] = []
@@ -98,34 +97,26 @@ function wallGeometry(path: RoutePath, a: number, b: number, side: Side, mapped:
     const inner = f.pos.clone().addScaledVector(f.right, side * wallAt)
     // On mapped routes the coping covers the shoulder edge and the outer face is a
     // battered retaining wall all the way down to the ground.
-    const taper = ends ? THREE.MathUtils.smoothstep(Math.min(d - ends.fromM, ends.toM - d), 0, 5) : 1
-    const thick = field ? MAPPED_WALL_THICK * (0.72 + 0.28 * taper) : WALL_THICK
+    const thick = field ? MAPPED_WALL_THICK : WALL_THICK
     const outer = f.pos.clone().addScaledVector(f.right, side * (wallAt + thick))
     const y = f.pos.y
     let foot = outer
     let footY = y - 3
     if (field) {
       const drop = Math.max(3, y - field.surfaceAt(outer.x, outer.z))
-      const batter = Math.min(ends ? 1.1 : Infinity, 0.1 * drop)
-      const toe = f.pos.clone().addScaledVector(f.right, side * (wallAt + thick + batter))
-      foot = ends && field.distanceToEdge(toe.x, toe.z, 7) < 0.9 ? outer : toe
+      foot = f.pos.clone().addScaledVector(f.right, side * (wallAt + thick + 0.1 * drop))
       footY = field.surfaceAt(foot.x, foot.z) - 0.3
     }
     feet.push(footY)
     // Four vertices across: inner foot, inner top, outer top, outer foot (well down the drop).
-    const geology = field?.landscape?.scenery?.features.geology
-    const cap = y + 0.65 + (geology ? 0.035 * hash(Math.floor(d / 5)) : 0) - 0.97 * (1 - taper)
-    const base = geology ? Math.min(y - 0.3, cap - 0.04, field!.surfaceAt(inner.x, inner.z) - 0.12) : y - 0.3
-    pos.push(inner.x, base, inner.z, inner.x, cap, inner.z, outer.x, cap, outer.z, foot.x, footY, foot.z)
+    pos.push(inner.x, y - 0.3, inner.z, inner.x, y + 0.65, inner.z, outer.x, y + 0.65, outer.z, foot.x, footY, foot.z)
     const shade = 0.82 + hash(d) * 0.3
     c.setRGB(0.55 * shade, 0.53 * shade, 0.49 * shade)
     if (mapped) {
-      const u = ends ? d / 9 + 0.18 * Math.sin(d / 11) : d / 4
+      const u = d / 4
       // Courses at the same scale on every face: half a unit per metre.
-      uv.push(u, geology ? 0.475 - (cap - base) * 0.5 : 0, u, 0.475, u, 0.7, u, 0.7 + (cap - footY) * 0.5)
-      const chalk = geology ? 0.78 + 0.16 * hash(Math.floor(d / 11)) : 1
-      const damp = geology && hash(Math.floor(d / 3)) < 0.19 ? chalk * 0.46 : chalk
-      col.push(0.52 * damp, 0.5 * damp, 0.47 * damp, chalk, chalk, chalk, 1, 1, 1, 0.4, 0.39, 0.38)
+      uv.push(u, 0, u, 0.475, u, 0.7, u, 0.7 + (y + 0.65 - footY) * 0.5)
+      col.push(0.52, 0.5, 0.47, 1, 1, 1, 1, 1, 1, 0.4, 0.39, 0.38)
     } else for (let k = 0; k < 4; k++) col.push(c.r, c.g, c.b)
     if (i > 0) {
       const p0 = (i - 1) * 4
@@ -135,10 +126,7 @@ function wallGeometry(path: RoutePath, a: number, b: number, side: Side, mapped:
   })
   if (mapped) {
     // Close the visible cut ends with separate UVs so the courses wrap.
-    const cuts = []
-    if (!ends || a === ends.fromM) cuts.push(0)
-    if (!ends || b === ends.toM) cuts.push((ds.length - 1) * 4)
-    for (const offset of cuts) {
+    for (const offset of [0, (ds.length - 1) * 4]) {
       const start = pos.length / 3
       pos.push(...pos.slice(3 * offset, 3 * offset + 12))
       col.push(...col.slice(3 * offset, 3 * offset + 12))
@@ -344,18 +332,16 @@ export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[
     return g
   }
   const railMat = new THREE.MeshStandardMaterial({ color: 0xb9bdc2, metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide })
-  const fitWall = !!field?.landscape?.scenery?.features.geology
-  const wallMat = new THREE.MeshLambertMaterial({ map: mapped ? masonry(fitWall) : null, vertexColors: true, side: THREE.DoubleSide, flatShading: true })
+  const wallMat = new THREE.MeshLambertMaterial({ map: mapped ? masonry() : null, vertexColors: true, side: THREE.DoubleSide, flatShading: true })
   const postMat = new THREE.MeshStandardMaterial({ color: 0x8e9297, metalness: 0.5, roughness: 0.5 })
 
   for (const bar of barriers) {
     for (let a = bar.fromM; a < bar.toM; a += PIECE_M) {
-      const pieceEnd = a + PIECE_M
-      const b = fitWall && bar.kind === 'wall' && bar.toM - pieceEnd < STEP_M ? bar.toM : Math.min(bar.toM, pieceEnd)
+      const b = Math.min(bar.toM, a + PIECE_M)
       if (b - a < STEP_M) continue
       const mesh = bar.kind === 'rail'
         ? new THREE.Mesh(railGeometry(path, a, b, bar.side, field), railMat)
-        : new THREE.Mesh(wallGeometry(path, a, b, bar.side, mapped, field, fitWall ? bar : undefined), wallMat)
+        : new THREE.Mesh(wallGeometry(path, a, b, bar.side, mapped, field), wallMat)
       mesh.castShadow = mesh.receiveShadow = true
       chunk((a + b) / 2).add(mesh)
     }

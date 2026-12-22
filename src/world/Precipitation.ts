@@ -17,8 +17,8 @@ export class Precipitation {
   private count = 0
   private pos = new Float32Array(MAX_DROPS * 3) // drop positions
   private phase = new Float32Array(MAX_DROPS) // snow sway
-  private rain: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>
-  private snow: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>
+  private rain: THREE.LineSegments
+  private snow: THREE.Points
   private time = 0
 
   constructor() {
@@ -38,25 +38,6 @@ export class Precipitation {
       o.frustumCulled = false
       o.visible = false
       this.group.add(o)
-    }
-  }
-
-  /** Submit the weather shaders and buffers with the normal framebuffer and fog. */
-  warm(draw: () => void) {
-    const hidden = [this.rain, this.snow].filter(particles => !particles.visible)
-    for (const particles of hidden) {
-      particles.visible = true
-      particles.material.colorWrite = false
-      particles.geometry.setDrawRange(0, particles === this.rain ? 2 : 1)
-    }
-    try {
-      draw()
-    } finally {
-      for (const particles of hidden) {
-        particles.visible = false
-        particles.material.colorWrite = true
-        particles.geometry.setDrawRange(0, this.count * (particles === this.rain ? 2 : 1))
-      }
     }
   }
 

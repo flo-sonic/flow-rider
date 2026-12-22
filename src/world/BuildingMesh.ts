@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { BuildingIndex, type Footprint, type Plan, type Region, type XZ, footprintShape, planBuilding, planEntrance, ringArea, styleAt } from './buildings'
+import { BuildingIndex, type Footprint, type Plan, type Region, type XZ, footprintShape, planBuilding, ringArea, styleAt } from './buildings'
 import { buildingSurfaces, openings } from './surfaceTextures'
 import { filterShadows } from './alpineMaterials'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
@@ -48,7 +48,6 @@ const TILE_M: [number, number][] = [[1, 1], [3, 3], [1.6, 1.6], [2.4, 1.92], [1.
 
 class Builder {
   readonly doors: (XZ & { nx: number; nz: number })[] = []
-  readonly entrances: (XZ & { nx: number; nz: number; floor: number; draw: (level: number) => void })[] = []
   private uv: number[] = []
   private surf: number[] = []
   constructor(readonly mapped: boolean) {}
@@ -155,64 +154,24 @@ function apron(b: Builder, field: TerrainField, p: XZ, nx: number, nz: number, e
   for (let k = 0; k < steps; k++) {
     // Extend past both ends by the apron width so neighbouring walls' strips overlap at corners.
     const t0 = k === 0 ? -APRON_M : (len * k) / steps, t1 = k === steps - 1 ? len + APRON_M : (len * (k + 1)) / steps
-    const corners = [point(t0, 0.02), point(t1, 0.02), point(t1, width(t1)), point(t0, width(t0))] as const
-    if (field.landscape?.scenery?.features.village && corners.some((p, i) => {
-      const q = corners[(i + 1) % corners.length]
-      return Math.abs(p.y - q.y) > 0.28 * Math.hypot(p.x - q.x, p.z - q.z) ||
-        field.distanceToEdge(p.x, p.z, 10) < 0.35
-    })) continue
-    b.quad(...corners, 0x9b9282, 1, UP, gravel, [0.38, 0.38, 1, 1])
+    b.quad(point(t0, 0.02), point(t1, 0.02), point(t1, width(t1)), point(t0, width(t0)), 0x9b9282, 1, UP, gravel, [0.38, 0.38, 1, 1])
   }
-}
-
-/** Low boundary walls stop on either side of the entrance. Follow the
- * ground in short courses and reserve their footprints for later planting. */
-function gate(b: Builder, field: TerrainField, centre: XZ, nx: number, nz: number, width: number,
-  blocked: (x: number, z: number) => boolean, walks: BuildingIndex) {
-  const walls: XZ[][] = []
-  const post = (t: number, offset: number) => {
-    const x = centre.x - nz * t + nx * offset, z = centre.z + nx * t + nz * offset
-    return v(x, field.surfaceAt(x, z), z)
-  }
-  const along = v(-nz, 0, nx), out = v(nx, 0, nz)
-  const stone = { id: Pattern.Stone, o: post(0, 0), u: along, v: UP }
-  for (const sign of [-1, 1]) {
-    const at = (u: number, d: number) => post(sign * (width + u), d)
-    for (let i = 0; i < 6; i++) {
-      const t = i ? 0.4 + (i - 1) * 0.72 : 0
-      const end = i ? t + 0.72 : 0.4
-      const depth = i ? 0.13 : 0.2
-      const base = [at(t, depth), at(end, depth), at(end, -depth), at(t, -depth)]
-      if (base.some(p => blocked(p.x, p.z) || field.distanceToEdge(p.x, p.z, 10) < 1.15 ||
-        field.landscape!.water(p.x, p.z) > 0.2)) break
-      const low = Math.min(...base.map(p => p.y)), high = Math.max(...base.map(p => p.y))
-      if (high - low > 0.24) break
-      walls.push(base)
-      const top = high + (i ? 0.54 : 0.91)
-      b.box(base, low - 0.12, top, 0xb9ac94, 0.95, face => ({ ...stone, u: Math.abs(face.dot(out)) > 0.5 ? along : out }))
-      const cap = [at(t, depth + 0.03), at(end, depth + 0.03), at(end, -depth - 0.03), at(t, -depth - 0.03)]
-      b.box(cap, top, top + 0.075, 0x918b7f, 1)
-    }
-  }
-  for (const wall of walls) walks.add(wall)
 }
 
 /** Short pedestrian approaches only where a clear, gentle route reaches the verge. */
-function approaches(b: Builder, field: TerrainField, houses: BuildingIndex, yards: BuildingIndex,
-  paths?: XZ[][], reserved?: BuildingIndex) {
+function approaches(b: Builder, field: TerrainField, houses: BuildingIndex, yards: BuildingIndex) {
   for (const { x, z, nx, nz } of b.doors) {
     const start = field.distanceToRoad(x, z, 21)
     if (start < 6 || start > 20) continue
-    const width = 0.65
     const gravel = { id: Pattern.Gravel, o: v(x, 0, z), u: v(-nz, 0, nx), v: v(nx, 0, nz) }
     const rows: THREE.Vector3[][] = []
     let previous = start
     for (let d = 0.7; d <= 21; d += 0.65) {
       const px = x + d * nx, pz = z + d * nz
       const gap = field.distanceToRoad(px, pz, 22)
-      if (reserved?.blocked(px, pz, width + 0.05) || gap >= previous || houses.blocked(px, pz, 0.66) || yards.blocked(px, pz, width + 0.01)) break
+      if (gap >= previous || houses.blocked(px, pz, 0.66) || yards.blocked(px, pz, 0.66)) break
       if ((field.landscape?.water(px, pz) ?? 0) >= MAX_WATER) break // no path across the water
-      const row = [-width, width].map(s => {
+      const row = [-0.65, 0.65].map(s => {
         const u = px - nz * s, w = pz + nx * s
         return v(u, field.surfaceAt(u, w) + 0.065, w)
       })
@@ -222,65 +181,12 @@ function approaches(b: Builder, field: TerrainField, houses: BuildingIndex, yard
       previous = gap
       if (gap < ROAD_HALF_WIDTH + 1.45) {
         for (let i = 1; i < rows.length; i++) {
-          paths?.push([rows[i - 1][0], rows[i - 1][1], rows[i][1], rows[i][0]])
           b.quad(rows[i - 1][0], rows[i - 1][1], rows[i][1], rows[i][0], 0xb9a892, 1, UP, gravel)
         }
         break
       }
     }
   }
-}
-
-export interface SiteWalk { width: number; points: XZ[] }
-
-/** Short paved strips from the route's mapped pedestrian and service approaches. */
-function siteWalks(b: Builder, field: TerrainField, walks: SiteWalk[], blocked: (x: number, z: number) => boolean) {
-  const rings: XZ[][] = []
-  const tracks: { a: XZ; b: XZ; width: number }[] = []
-  for (const { points, width } of walks) {
-    const rows = points.map((p, i) => {
-      const a = points[Math.max(0, i - 1)], b = points[Math.min(i + 1, points.length - 1)]
-      const side = v(a.z - b.z, 0, b.x - a.x).normalize().multiplyScalar(width / 2)
-      return [v(p.x - side.x, 0, p.z - side.z), v(p.x + side.x, 0, p.z + side.z)]
-    })
-    for (let i = 1; i < rows.length; i++) {
-      const a = points[i - 1], end = points[i]
-      const n = Math.ceil(Math.hypot(end.x - a.x, end.z - a.z))
-      const row = (t: number) => rows[i - 1].map((p, side) => {
-        const q = p.clone().lerp(rows[i][side], t)
-        const y = field.surfaceAt(q.x, q.z)
-        return q.setY(y + 0.035)
-      })
-      const surface = { id: Pattern.Gravel, o: v(a.x, 0, a.z), u: v(1, 0, 0), v: v(0, 0, 1) }
-      let prev = row(0)
-      for (let k = 1; k <= n; k++) {
-        const next = row(k / n)
-        const ring = [prev[0], prev[1], next[1], next[0]]
-        const centre = prev[0].clone().lerp(next[1], 0.5)
-        if ([...ring, centre].every(p => !blocked(p.x, p.z) && field.distanceToEdge(p.x, p.z, 12) >= 0.42) &&
-          ring.every((p, j) => {
-            const q = ring[(j + 1) % ring.length]
-            return Math.abs(p.y - q.y) <= 0.28 * Math.hypot(p.x - q.x, p.z - q.z)
-          })) {
-          b.quad(ring[0], ring[1], ring[2], ring[3], 0xaaa095, 1, UP, surface)
-          rings.push(ring)
-          const from = prev[0].clone().lerp(prev[1], 0.5), to = next[0].clone().lerp(next[1], 0.5)
-          if (from.x !== to.x || from.z !== to.z) tracks.push({ a: from, b: to, width })
-        }
-        prev = next
-      }
-    }
-  }
-  const distance = (x: number, z: number) => {
-    let best = Infinity
-    for (const { a, b, width } of tracks) {
-      const dx = b.x - a.x, dz = b.z - a.z
-      const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1)
-      best = Math.min(best, Math.hypot(a.x + dx * t - x, a.z + dz * t - z) - width / 2)
-    }
-    return best
-  }
-  return { distance, rings }
 }
 
 /** A garden fence on the ground from `run.a` to `run.b`: posts about every 2 m, two rails,
@@ -401,9 +307,9 @@ const DOOR_TINTS = [0xffffff, 0xe2ead8, 0xf3dccd, 0xd9d3c6]
  * `at(dx, y, depth)` is a point `dx` along the wall from the door's centre line, `depth` out.
  */
 function doorway(b: Builder, fine: Builder, at: (dx: number, y: number, depth?: number) => THREE.Vector3, out: THREE.Vector3, along: THREE.Vector3,
-  floor: number, plan: Plan, shade: number, dress?: Dress, landing?: number) {
+  floor: number, plan: Plan, shade: number, dress?: Dress) {
   const step = at(0, 0, 0.6)
-  const ground = landing ?? (dress ? dress.deck ?? dress.field.surfaceAt(step.x, step.z) : floor)
+  const ground = dress ? dress.deck ?? dress.field.surfaceAt(step.x, step.z) : floor
   const bottom = Math.max(floor + 0.03, ground + 0.02)
   const top = bottom + DOOR_M
   const front = 0.045 // `at` is already 4 cm off the wall
@@ -426,11 +332,6 @@ function doorway(b: Builder, fine: Builder, at: (dx: number, y: number, depth?: 
     const m = dress.surround != null ? 0.15 : 0.08
     fine.quad(at(-DOOR_HALF_M - m, bottom, front - 0.015), at(DOOR_HALF_M + m, bottom, front - 0.015),
       at(DOOR_HALF_M + m, top + m, front - 0.015), at(-DOOR_HALF_M - m, top + m, front - 0.015), dress.surround ?? 0x4a3828, shade, out)
-    if (dress.field.landscape?.scenery?.features.village) {
-      const lintel = top + m
-      fine.quad(at(-0.8, lintel, 0.09), at(0.8, lintel, 0.09), at(0.8, lintel + 0.13, 0.09),
-        at(-0.8, lintel + 0.13, 0.09), plan.upper ?? 0x705542, shade, out)
-    }
     if (plan.kind === 'house' && dress.rand() < 0.6) {
       // A small shingled roof over the door on two timber brackets.
       const w = DOOR_HALF_M + 0.4, y = top + m + 0.35
@@ -449,7 +350,7 @@ function doorway(b: Builder, fine: Builder, at: (dx: number, y: number, depth?: 
 }
 
 /** Per-building details on mapped routes. */
-interface Dress { shutter: number; rand: () => number; field: TerrainField; deck?: number; siteAccess?: boolean; surround: number | null; balconies: Set<number>; flowers: boolean; brick: boolean; shutters: boolean }
+interface Dress { shutter: number; rand: () => number; field: TerrainField; deck?: number; surround: number | null; balconies: Set<number>; flowers: boolean; brick: boolean; shutters: boolean }
 
 const wallSurface = (p: XZ, ex: number, ez: number, floor: number, id: Pattern): Surface =>
   ({ id, o: v(p.x, floor, p.z), u: v(ex, 0, ez), v: UP })
@@ -509,16 +410,6 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
         }
       }
     }
-    const village = dress?.field.landscape?.scenery?.features.village && dress.deck === undefined &&
-      (plan.kind === 'house' || plan.kind === 'large')
-    const mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2
-    const frontage = village && len > 4 && dress.field.distanceToEdge(mx + 2 * nx, mz + 2 * nz, 24) <
-      dress.field.distanceToEdge(mx, mz, 24) - 0.9
-    if (frontage && plan.levels > 1 && len < 25 && !dress.balconies.has(i) &&
-      (plan.upper || Math.sin(mx * 43 + mz) > 0) && [0, 0.5, 1].every(t =>
-        dress.field.distanceToEdge(p.x + ex * len * t + nx * 1.3, p.z + ez * len * t + nz * 1.3, 10) > 0.95)) {
-      dress.balconies.add(i)
-    }
     if (dress?.balconies.has(i)) balconies(b, p, ex, ez, out, len, floor, levelM, plan, shade, dress)
     if (b.mapped && plan.roof !== 'flat') {
       const at = (point: XZ, y: number) => v(point.x + nx * 0.025, y, point.z + nz * 0.025)
@@ -551,12 +442,9 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
         const cz = p.z + ez * t + nz * WINDOW_OUT
         const hw = (tall ? 0.6 : WINDOW_W) / 2
         if (b.mapped && !tall) {
-          const door = k === 0 && w === Math.floor(n / 2) && (i % 2 === 0 || frontage || dress?.siteAccess)
+          const door = k === 0 && w === Math.floor(n / 2) && i % 2 === 0
           const at = (dx: number, y: number, depth = 0) => v(cx + dx * ex + nx * depth, y, cz + dx * ez + nz * depth)
-          if (door && village) {
-            if (frontage || dress?.siteAccess) fine.entrances.push({ x: cx, z: cz, nx, nz, floor,
-              draw: level => doorway(fine, fine, at, out, v(ex, 0, ez), floor, plan, shade, dress, level) })
-          } else if (door) {
+          if (door) {
             doorway(b, fine, at, out, v(ex, 0, ez), floor, plan, shade, dress)
             if (dress && (plan.kind === 'house' || plan.kind === 'large')) fine.doors.push({ x: cx, z: cz, nx, nz })
             continue
@@ -574,8 +462,7 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
             fine.quad(at(-width - 0.08, bottom, -0.04), at(width + 0.08, bottom, -0.04), at(width + 0.08, bottom - 0.06, 0.12), at(-width - 0.08, bottom - 0.06, 0.12),
               0xbbb4a4, shade * 0.95, v(out.x, 1, out.z))
           }
-          if (dress && bottom > ground.min + 0.6 && ((dress.flowers && k === 0 && plan.kind === 'house' && (i + w) % 3 === 0) ||
-            (frontage && !dress.balconies.has(i) && (k + w) % 2 === 0))) {
+          if (dress?.flowers && k === 0 && plan.kind === 'house' && (i + w) % 3 === 0 && bottom > ground.min + 0.6) {
             // Small timber planter on the sill, using the existing geranium layer.
             const lip = bottom + 0.04
             fine.quad(at(-hw, lip - 0.17, 0.20), at(hw, lip - 0.17, 0.20), at(hw, lip, 0.24), at(-hw, lip, 0.24),
@@ -589,7 +476,7 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
             }
           }
           b.opening([at(-width, bottom), at(width, bottom), at(width, y1), at(-width, y1)], out, (i + k + w) % 3)
-          if (dress?.shutters !== false && (plan.kind === 'house' || frontage) && n >= 2 && len / n > 2.3) {
+          if (dress?.shutters !== false && plan.kind === 'house' && n >= 2 && len / n > 2.3) {
             for (const side of [-1, 1]) {
               const u = side * (hw + 0.04), t = side * (hw + 0.36)
               b.quad(at(u, bottom, 0.025), at(t, bottom, 0.06), at(t, y1, 0.06), at(u, y1, 0.025),
@@ -647,8 +534,7 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
     // A narrow weathered metal drip edge along the projecting fascia.
     const edge = (i: number, y: number) => at(L * i, (W + 0.025) * j, low + y)
     fine.quad(edge(1, -0.08), edge(-1, -0.08), edge(-1, 0.025), edge(1, 0.025),
-      dress.field.landscape?.scenery?.features.village ? (plan.upper ? 0x5e4937 : 0x69716f) : 0x766c60,
-      shade, v(w.x * j, 0, w.z * j), undefined, [0.56, 0.56, 1.3, 1.3])
+      0x766c60, shade, v(w.x * j, 0, w.z * j), undefined, [0.56, 0.56, 1.3, 1.3])
     // The roof has thickness: a fascia along the eave and a boarded soffit under the overhang.
     const drop = (p: THREE.Vector3) => p.clone().setY(p.y - THICK)
     b.quad(drop(at(L, W * j, low)), drop(at(-L, W * j, low)), at(-L, W * j, low), at(L, W * j, low), 0x5b4130, shade, v(w.x * j, 0, w.z * j))
@@ -736,14 +622,11 @@ export interface Buildings {
   index: BuildingIndex
   count: number
   gardens: Garden[] // mapped routes only; their trees and hedges are planted by Forest
-  walks?: BuildingIndex
   yards: BuildingIndex // the garden plots
 }
 
 /** Builds the buildings in `footprints` that don't stand on the road. */
-export function buildBuildings(footprints: Footprint[], field: TerrainField, region: Region, reserved?: BuildingIndex, mappedWalks: SiteWalk[] = []): Buildings {
-  const village = !!field.landscape?.scenery?.features.village
-  const paths: XZ[][] | undefined = village || reserved ? [] : undefined
+export function buildBuildings(footprints: Footprint[], field: TerrainField, region: Region): Buildings {
   const detailed = !!field.landscape?.environment.features.buildings
   const chunks = new Map<string, { builder: Builder; fine: Builder; x: number; y: number; z: number; n: number }>()
   const rings: XZ[][] = []
@@ -751,7 +634,7 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
   for (const fp of footprints) {
     const shape = footprintShape(fp.ring)
     if (field.distanceToEdge(shape.centre.x, shape.centre.z, 20) < ROAD_GAP_M) continue
-    const plan = planBuilding(fp, shape, field.landscape ? region : styleAt(region, field.heightAt(shape.centre.x, shape.centre.z)), village)
+    const plan = planBuilding(fp, shape, field.landscape ? region : styleAt(region, field.heightAt(shape.centre.x, shape.centre.z)))
     // Pitched roofs sit on the footprint's box: build the walls on it too, so they meet.
     const walls = plan.roof === 'flat' ? fp.ring : boxRing(shape)
     // Never across the road: check the corners and the middle of each wall.
@@ -759,7 +642,6 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
       const q = walls[(i + 1) % walls.length]
       return [p, { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }]
     })
-    if (reserved && [shape.centre, ...probes].some(p => reserved.blocked(p.x, p.z, 0.35))) continue
     if (probes.some((p) => field.distanceToEdge(p.x, p.z, 20) < ROAD_GAP_M)) continue
     const heights = walls.map((p) => field.surfaceAt(p.x, p.z))
     let ground = { min: Math.min(...heights), mean: heights.reduce((a, h) => a + h, 0) / heights.length }
@@ -769,9 +651,6 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
     let chunk = chunks.get(key)
     if (!chunk) chunks.set(key, (chunk = { builder: new Builder(detailed), fine: new Builder(detailed), x: 0, y: 0, z: 0, n: 0 }))
     const dress = detailed ? dressing(fp.seed, plan, walls, field) : undefined
-    if (dress && mappedWalks.some(walk => walk.points.some(p => Math.hypot(p.x - shape.centre.x, p.z - shape.centre.z) < 22))) {
-      dress.siteAccess = true
-    }
     if (wet) {
       const deck = Math.max(...heights) + PIER_ABOVE_M
       pier(chunk.builder, shape, ground.min, deck)
@@ -790,42 +669,7 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
   // Gardens behind most houses of a mapped village, once every house is known.
   const index = new BuildingIndex(rings)
   const gardens: Garden[] = []
-  const walks = paths && new BuildingIndex(paths)
-  const gates: ((walks: BuildingIndex) => void)[] = []
-  const mappedMesh = new Builder(detailed)
-  const site = mappedWalks.length && walks ? siteWalks(mappedMesh, field, mappedWalks,
-    (x, z) => index.blocked(x, z, 0.1) || !!reserved?.blocked(x, z, 0.12) || field.landscape!.water(x, z) > 0.2) : undefined
-  // Fit and reserve landings and all accepted walks before making garden boundaries.
-  if (village) for (const { fine } of chunks.values()) {
-    for (const door of fine.entrances) {
-      const blocked = (x: number, z: number) => index.blocked(x, z, 0.07) ||
-        !!reserved?.blocked(x, z, 0.15) || walks!.blocked(x, z, 0.12) || field.landscape!.water(x, z) > 0.2
-      const access = planEntrance(door, field, blocked, site?.distance)
-      if (!access) continue
-      const { x, z, nx, nz } = door
-      const gravel = { id: Pattern.Gravel, o: v(x, 0, z), u: v(-nz, 0, nx), v: v(nx, 0, nz) }
-      const vertex = (p: { x: number; y: number; z: number }) => v(p.x, p.y, p.z)
-      fine.box(access.landing.map(vertex), access.foot, access.level, 0xaaa090, 1, () => gravel)
-      walks!.add(access.landing)
-      for (let i = 1; i < access.rows.length; i++) {
-        const a = access.rows[i - 1], b = access.rows[i]
-        for (const j of [0, 1]) {
-          fine.quad(vertex(a[j]), vertex(a[j + 1]), vertex(b[j + 1]), vertex(b[j]), 0xb9a892, 1, UP, gravel)
-        }
-        walks!.add([a[0], a[2], b[2], b[0]])
-      }
-      if (access.rows.length >= 7 && (site?.distance(x, z) ?? Infinity) > 25) {
-        const mid = access.rows[access.rows.length - 3][1]
-        gates.push(walks => gate(fine, field, mid, nx, nz, 1.04, (u, w) =>
-          index.blocked(u, w, 0.4) || walks.blocked(u, w, 0.15) ||
-          !!reserved?.blocked(u, w, 0.5), walks))
-      }
-      door.draw(access.level)
-    }
-  }
-  if (site) for (const ring of site.rings) walks!.add(ring)
-  const blocked = (x: number, z: number, margin: number) => index.blocked(x, z, margin) ||
-    !!reserved?.blocked(x, z, margin) || !!walks?.blocked(x, z, margin)
+  const blocked = (x: number, z: number, margin: number) => index.blocked(x, z, margin)
   for (const home of homes) {
     if ((home.seed % 997) / 997 > (home.kind === 'house' ? 0.8 : 0.35)) continue
     const garden = planGarden(home.walls, home.seed, field, blocked, gardens)
@@ -836,16 +680,13 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
   }
 
   const yards = new BuildingIndex(gardens.map(g => g.ring))
-  // Reserve every approach first so a boundary never closes a neighbour's path.
-  if (detailed && !village) for (const chunk of chunks.values()) approaches(chunk.fine, field, index, yards, paths, reserved)
-  if (!village && walks) for (const ring of paths!) walks.add(ring)
-  if (walks) for (const buildGate of gates) buildGate(walks)
+  if (detailed) for (const chunk of chunks.values()) approaches(chunk.fine, field, index, yards)
   const group = new THREE.Group()
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })
-  if (detailed && (chunks.size || mappedMesh.pos.length)) {
+  if (detailed && chunks.size) {
     material.map = openings()
     material.customProgramCacheKey = () => 'alpine-buildings'
-    const atlas = buildingSurfaces(village)
+    const atlas = buildingSurfaces()
     material.addEventListener('dispose', () => atlas.dispose())
     material.onBeforeCompile = (shader) => {
       shader.uniforms.surfaceAtlas = { value: atlas }
@@ -869,15 +710,7 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
     fine.userData.radius = DETAIL_M // WorldScene hides chunks beyond their radius
     group.add(fine)
   }
-  if (mappedMesh.pos.length) {
-    const mesh = new THREE.Mesh(mappedMesh.geometry(), material)
-    const anchor = mappedWalks[0].points[0]
-    mesh.userData.center = v(anchor.x, field.surfaceAt(anchor.x, anchor.z), anchor.z)
-    mesh.userData.radius = DETAIL_M
-    mesh.receiveShadow = true
-    group.add(mesh)
-  }
-  return { group, index, walks, count: rings.length, gardens, yards }
+  return { group, index, count: rings.length, gardens, yards }
 }
 
 export function disposeBuildings(group: THREE.Group) {

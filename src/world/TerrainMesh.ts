@@ -1,10 +1,9 @@
 import * as THREE from 'three'
 import type { RoutePoint } from '../route/RouteBuilder'
-import { applyGeology } from './geology'
 import { groundGrain } from './surfaceTextures'
 import { filterShadows } from './alpineMaterials'
 import type { Landscape } from './Landscape'
-import { fbm, valueNoise } from './noise'
+import { fbm } from './noise'
 import { fieldTint } from './fields'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
 import { forestDensity } from './ScenerySpawner'
@@ -30,14 +29,8 @@ export class TerrainField {
   private stamp: Uint32Array
   private along: Float64Array // route distance at each segment's start
   private visit = 0
-  // Direct-mapped grid cache for repeated plant, stone and garden probes.
-  // Tag both coordinates so distant tiles and negative indices never alias.
-  private grid?: { x: Int32Array; z: Int32Array; y: Float64Array }
 
   constructor(points: RoutePoint[], readonly landscape?: Landscape) {
-    if (landscape?.scenery?.features.streaming) {
-      this.grid = { x: new Int32Array(65536), z: new Int32Array(65536), y: new Float64Array(65536).fill(NaN) }
-    }
     const nSeg = points.length - 1
     this.seg = new Float64Array(nSeg * 7)
     this.stamp = new Uint32Array(nSeg)
@@ -118,26 +111,16 @@ export class TerrainField {
     return best
   }
 
-  private gridHeight(x: number, z: number) {
-    const grid = this.grid
-    if (!grid) return this.heightAt(x, z)
-    const k = ((x / RES & 255) << 8) | (z / RES & 255)
-    if (grid.x[k] === x && grid.z[k] === z && Number.isFinite(grid.y[k])) return grid.y[k]
-    grid.x[k] = x
-    grid.z[k] = z
-    return grid.y[k] = this.heightAt(x, z)
-  }
-
   /** Match the two triangles of each rendered cell, including negative tile coordinates. */
   surfaceAt(x: number, z: number): number {
     if (!this.landscape) return this.heightAt(x, z)
     const i = Math.floor(x / RES) * RES
     const j = Math.floor(z / RES) * RES
     const u = (x - i) / RES, v = (z - j) / RES
-    const b = this.gridHeight(i + RES, j), c = this.gridHeight(i, j + RES)
+    const b = this.heightAt(i + RES, j), c = this.heightAt(i, j + RES)
     return u + v <= 1
-      ? this.gridHeight(i, j) * (1 - u - v) + b * u + c * v
-      : this.gridHeight(i + RES, j + RES) * (u + v - 1) + b * (1 - v) + c * (1 - u)
+      ? this.heightAt(i, j) * (1 - u - v) + b * u + c * v
+      : this.heightAt(i + RES, j + RES) * (u + v - 1) + b * (1 - v) + c * (1 - u)
   }
 
   heightAt(x: number, z: number, sample?: { clearance: number }): number {
@@ -192,13 +175,7 @@ export class TerrainField {
       const bed = hSum / wSum - 0.42
       const weight = smoothstep(8, 44, nearDist)
       const cut = Math.min(cap - 0.12, bed + (dem - bed) * weight)
-      const height = cut + (dem - cut) * smoothstep(32, 45, nearDist)
-      if (this.landscape.scenery?.features.verge && nearDist < 11 && nearElev < 2100 && water < 0.1) {
-        // A broad drainage hollow in the first ground row, shared with every planting query.
-        const ditch = smoothstep(4.5, 6, nearDist) * (1 - smoothstep(6, 11, nearDist))
-        return height - 0.17 * ditch * (1 - this.landscape.built(x, z))
-      }
-      return height
+      return cut + (dem - cut) * smoothstep(32, 45, nearDist)
     }
     // Far field: smooth inverse-distance blend over coarse route points, faded in between
     // 60 and 150 m from the road (a nearest-point lookup would make terraced cliffs).
@@ -239,15 +216,6 @@ const RES = 5 // m between vertices
 // Fully build tiles before even their nearest corner enters the visible transition.
 const LOAD_RADIUS = 1150
 const UNLOAD_RADIUS = 1400
-// Cover the 900 m visual fade, including corners of the 200 m tiles and the lap overshoot.
-const RESTART_RADIUS = 1080
-
-type TileRows = { i: number; j: number; row: number; pos: Float32Array; col: Float32Array; edge: Float32Array }
-
-function newTile(i: number, j: number): TileRows {
-  const n = TILE / RES + 1
-  return { i, j, row: 0, pos: new Float32Array(n * n * 3), col: new Float32Array(n * n * 3), edge: new Float32Array(n * n) }
-}
 
 const PASTURE = new THREE.Color(0xb9a870)
 const TIMBER = new THREE.Color(0x858448)
@@ -273,10 +241,7 @@ export class TerrainMesh {
   readonly group = new THREE.Group()
   private tiles = new Map<string, THREE.Mesh>()
   private material = new THREE.MeshLambertMaterial({ vertexColors: true })
-  private checkedX = Infinity
-  private checkedZ = Infinity
-  private pending: TileRows | null = null
-  private restart?: { tiles: Map<string, THREE.Mesh>; queue: [number, number][]; pending: TileRows | null }
+  private pending: { i: number; j: number; row: number; pos: Float32Array; col: Float32Array; edge: Float32Array } | null = null
 
   constructor(readonly field: TerrainField) {
     if (field.landscape) {
@@ -365,9 +330,6 @@ export class TerrainMesh {
             `)
         }
       }
-      if (field.landscape.scenery?.features.geology && field.landscape.reliefMap) {
-        applyGeology(this.material, field.landscape.geologyMap, field.landscape.geologyBounds)
-      }
       filterShadows(this.material)
       // Reveal local relief gradually over the permanent skyline. The world is
       // translated by -riderPos, so this follows the rider on every draw.
@@ -391,11 +353,7 @@ export class TerrainMesh {
 
   /** Stream tiles around the rider (three.js coordinates), spending at most `budgetMs`. */
   update(x: number, z: number, budgetMs = this.field.landscape ? 1.5 : 4) {
-    const stream = this.field.landscape?.scenery?.features.streaming
-    // Recheck the outer preload ring after 4 m. Explicit preparation, seeks
-    // and flyovers always drain the complete requested radius.
-    if (stream && !this.pending && budgetMs <= 1.5 && Math.hypot(x - this.checkedX, z - this.checkedZ) < 4) return
-    const deadline = performance.now() + (stream && budgetMs === 1.5 ? 0.9 : budgetMs)
+    const deadline = performance.now() + budgetMs
     for (const [key, mesh] of this.tiles) {
       const [i, j] = key.split(',').map(Number)
       if (Math.hypot((i + 0.5) * TILE - x, (j + 0.5) * TILE - z) > UNLOAD_RADIUS) {
@@ -407,89 +365,16 @@ export class TerrainMesh {
     while (performance.now() < deadline) {
       if (!this.pending) {
         const next = this.nearestMissing(x, z)
-        if (!next) {
-          this.checkedX = x
-          this.checkedZ = z
-          return
-        }
-        this.pending = newTile(...next)
+        if (!next) return
+        const n = TILE / RES + 1
+        this.pending = { i: next[0], j: next[1], row: 0, pos: new Float32Array(n * n * 3), col: new Float32Array(n * n * 3), edge: new Float32Array(n * n) }
       }
       this.buildRow(this.pending)
       if (this.pending.row === TILE / RES + 1) {
-        const mesh = this.finish(this.pending)
-        this.tiles.set(this.pending.i + ',' + this.pending.j, mesh)
-        this.group.add(mesh)
+        this.finish(this.pending)
         this.pending = null
       }
     }
-  }
-
-  /** Build a second, bounded view without moving the live streaming window. */
-  preloadRestart(x: number, z: number, budgetMs = 0.9) {
-    const deadline = performance.now() + budgetMs
-    if (!this.restart) {
-      const r = Math.ceil(RESTART_RADIUS / TILE)
-      const cx = Math.floor(x / TILE), cz = Math.floor(z / TILE)
-      const tiles: { i: number; j: number; distance: number }[] = []
-      for (let i = cx - r; i <= cx + r; i++)
-        for (let j = cz - r; j <= cz + r; j++) {
-          const distance = Math.hypot((i + 0.5) * TILE - x, (j + 0.5) * TILE - z)
-          if (distance < RESTART_RADIUS) tiles.push({ i, j, distance })
-        }
-      const queue = tiles.sort((a, b) => b.distance - a.distance).map(({ i, j }): [number, number] => [i, j])
-      this.restart = { tiles: new Map(), queue, pending: null }
-    }
-    const restart = this.restart
-    while ((restart.pending || restart.queue.length) && performance.now() < deadline) {
-      const tile = restart.pending ??= newTile(...restart.queue.pop()!)
-      this.buildRow(tile)
-      if (tile.row === TILE / RES + 1) {
-        const mesh = this.finish(tile)
-        // Submit the buffers once out of view, where the terrain coverage shader
-        // discards them. Uploading the whole start view on the crossing can stall.
-        mesh.frustumCulled = false
-        mesh.onAfterRender = () => {
-          mesh.removeFromParent()
-          this.restoreTileDraw(mesh)
-        }
-        this.group.add(mesh)
-        restart.tiles.set(tile.i + ',' + tile.j, mesh)
-        restart.pending = null
-      }
-    }
-  }
-
-  /** Discard unfinished rows from the other end of the route before a jump. */
-  restartAtStart(): boolean {
-    const restart = this.restart
-    if (!restart) return false
-    this.restart = undefined
-    this.pending = null
-    for (const [key, mesh] of restart.tiles) {
-      this.restoreTileDraw(mesh)
-      if (this.tiles.has(key)) {
-        mesh.removeFromParent()
-        mesh.geometry.dispose()
-      } else {
-        this.tiles.set(key, mesh)
-        this.group.add(mesh)
-      }
-    }
-    return !restart.queue.length && !restart.pending
-  }
-
-  cancelRestart() {
-    if (!this.restart) return
-    for (const mesh of this.restart.tiles.values()) {
-      mesh.removeFromParent()
-      mesh.geometry.dispose()
-    }
-    this.restart = undefined
-  }
-
-  private restoreTileDraw(mesh: THREE.Mesh) {
-    mesh.frustumCulled = true
-    mesh.onAfterRender = THREE.Object3D.prototype.onAfterRender
   }
 
   /** Tiles within the load radius of (x, z) that are not built yet. */
@@ -519,7 +404,7 @@ export class TerrainMesh {
     return best
   }
 
-  private buildRow(p: TileRows) {
+  private buildRow(p: NonNullable<TerrainMesh['pending']>) {
     const n = TILE / RES + 1
     const c = new THREE.Color()
     const a = p.row++
@@ -543,10 +428,6 @@ export class TerrainMesh {
         const clearance = sample.clearance
         c.copy(map.meadowColour).lerp(PASTURE, dry).lerp(TIMBER, woods)
         c.lerp(FOREST_FLOOR, woods * smoothstep(8, 36, clearance) * 0.96)
-        if (map.scenery?.features.verge && clearance < 18) {
-          const patch = valueNoise(x / 4, z / 4, 773)
-          c.multiplyScalar(1 - (0.08 + 0.19 * patch) * (1 - smoothstep(7, 18, clearance)))
-        }
         c.lerp(map.rockColour, Math.max(map.bare(x, z), smoothstep(map.style.bareStart, map.style.bareFull, y + v * 80)))
         // Villages: lawns and gardens between the houses in the valleys, with gravel yards;
         // yards and car parks up at the pass.
@@ -630,15 +511,13 @@ export class TerrainMesh {
     const mesh = new THREE.Mesh(geo, this.material)
     if (this.field.landscape) mesh.renderOrder = 2
     mesh.receiveShadow = true
-    return mesh
+    this.tiles.set(p.i + ',' + p.j, mesh)
+    this.group.add(mesh)
   }
 
   dispose() {
-    this.cancelRestart()
-    this.pending = null
     for (const mesh of this.tiles.values()) mesh.geometry.dispose()
     this.tiles.clear()
-    this.group.clear()
     const shared = this.field.landscape?.surfaceMap
     this.field.landscape?.disposeRelief()
     if (this.material.map !== shared) this.material.map?.dispose()

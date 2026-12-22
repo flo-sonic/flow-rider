@@ -28,4 +28,7 @@ export function worldTransform(code, id) {
     }
     return JSON.stringify(data)
   }
+  // Match AA and shadow configuration for performance-mode comparisons with legacy.
+  if (id.endsWith('/ui/RideScreen.tsx') && process.argv.includes('--performance'))
+    return code.replace('!!landscape && SettingsStore.getState().landscapePerformance', 'SettingsStore.getState().landscapePerformance')
 }

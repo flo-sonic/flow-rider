@@ -1,8 +1,6 @@
-import { RouteFurniture } from './RouteFurniture'
-import { RideResolution } from './environment/Resolution'
 import { riderEnvironment } from './riderEnvironment'
 import * as THREE from 'three'
-import { type RoutePoint, routeProjection, sampleRoute } from '../route/RouteBuilder'
+import { type RoutePoint, sampleRoute } from '../route/RouteBuilder'
 import type { RouteMeta } from '../route/RouteStore'
 import type { Precipitation as PrecipitationKind } from '../weather/weather'
 import { BikeLights, bikeLightLevel } from './BikeLights'
@@ -25,7 +23,7 @@ import { Cornering, keepInView, swingToward } from './cornering'
 import { LanePacing } from './lanePacing'
 import { ROAD_STEP_M, roundRoadBends } from './roadBends'
 import { RoutePath, smoothRoutePoints } from './RoutePath'
-import { DAYLIGHT_EXPOSURE, FOREST_HALF_M, FOREST_AHEAD_M, RIDE_HALF_M, RIDE_AHEAD_M, RIDE_SHADOW_SIZE } from './forestLighting'
+import { DAYLIGHT_EXPOSURE, FOREST_HALF_M, FOREST_AHEAD_M } from './forestLighting'
 import { Forest } from './Forest'
 import { ScenerySpawner } from './ScenerySpawner'
 import { HORIZON_COLOR, SUN_DIRECTION, buildSkyDome, setClouds } from './SkyDome'
@@ -40,8 +38,6 @@ const CAMERA_UP = 2.0
 const LOOK_AHEAD = 10
 const RIDER_LANE_OFFSET = 1.4 // keep right
 const ROAD_VISIBLE_RADIUS = 600 // road chunk centres; terrain streams to 700 m
-const RESTART_APPROACH_M = 1000
-const RESTART_SEPARATION_M = RESTART_APPROACH_M + 2300 // two terrain load radii
 const TERRAIN_STEP_M = 5 // resolution of the path the terrain is shaped around
 const ROAD_EXTEND_M = 100 // road continues this far before the start and past the finish
 const CAMERA_TAU_S = 0.35 // chase camera lags the rider's turns with this time constant
@@ -99,8 +95,6 @@ export type PrepareStep = 'mountains' | 'villages' | 'terrain' | 'forest' | 'sha
 
 /** `size`: render at this fixed size (the flyover video) instead of filling the canvas's parent. */
 export interface WorldSceneOptions {
-  /** Fixed live resolution for comparisons. Exports always use their exact size. */
-  scale?: number | 'native'
   size?: { width: number; height: number }
 }
 
@@ -129,10 +123,8 @@ export class WorldScene {
   private pos = new THREE.Vector3()
   private tan = new THREE.Vector3()
   private terrain: TerrainMesh | null = null
-  private restartStart?: THREE.Vector3
   private scenery: ScenerySpawner | Forest | null = null
   private road: THREE.Group | null = null
-  private furniture?: RouteFurniture
   private roadside: THREE.Group | null = null
   private buildings: THREE.Group | null = null
   private structureDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
@@ -157,10 +149,6 @@ export class WorldScene {
   private ghost: RiderAvatar | null = null
   private ghostLastM: number | null = null
   private ghostCornering: Cornering | null = null
-  private shadowAhead = SHADOW_AHEAD_M
-  private adaptive = false
-  private resolution?: RideResolution
-  private resizingUntil = 0
   private wind = new Wind()
   private birds = new Birds()
 
@@ -202,19 +190,7 @@ export class WorldScene {
   setRoute(points: RoutePoint[], info: { name?: string } & RouteMeta = {}, landscape?: Landscape, startM = 0) {
     this.disposeRoute()
     const mapped = landscape?.environment.features.vegetation
-    this.adaptive = !!landscape?.scenery?.features.resolution && !this.options.size && this.options.scale == null
-    this.resize()
-    const compact = mapped && landscape.scenery?.features.streaming
-    const h = compact ? RIDE_HALF_M : mapped ? FOREST_HALF_M : SHADOW_HALF_M
-    this.shadowAhead = compact ? RIDE_AHEAD_M : mapped ? FOREST_AHEAD_M : SHADOW_AHEAD_M
-    const size = compact ? RIDE_SHADOW_SIZE : SHADOW_MAP
-    const shadow = this.sun.shadow
-    if (size !== shadow.mapSize.x) {
-      // Three creates the target only on the next render with a null map.
-      shadow.map?.dispose()
-      shadow.map = null
-      shadow.mapSize.setScalar(size)
-    }
+    const h = mapped ? FOREST_HALF_M : SHADOW_HALF_M
     const camera = this.sun.shadow.camera
     Object.assign(camera, { left: -h, right: h, top: h, bottom: -h, near: 10, far: 400 })
     camera.updateProjectionMatrix()
@@ -237,11 +213,6 @@ export class WorldScene {
     this.terrain = new TerrainMesh(field)
     // After the terrain: the rider's lane narrows with the landscape's road.
     this.pacing = new LanePacing((p, out) => out.copy(this.lanePoint(p)), this.path.length)
-    if (landscape?.scenery?.features.streaming) {
-      const start = this.lanePoint(this.pacing.at(0))
-      const end = this.lanePoint(this.pacing.at(this.path.length))
-      if (Math.hypot(start.x - end.x, start.z - end.z) > RESTART_SEPARATION_M) this.restartStart = start
-    }
     this.cornering = new Cornering(this.path)
     this.cornering.reset(this.pacing.at(startM))
     this.ghostCornering = null
@@ -251,15 +222,10 @@ export class WorldScene {
     // Roadside furniture from the route as given (the smoothing keeps distances, so it lines up).
     const lang = signLanguage(points[0].lat, points[0].lon)
     const hairpins = findHairpins(points, info.hairpins)
-    const barriers = findBarriers(points, hairpins, (x, z) => field.heightAt(x, -z))
-    const signs = placeSigns(points, landscape && !info.hairpins ? hairpins.map(h => ({ ...h, number: 0 })) : hairpins,
-      info.name ?? '', info.subtitle ?? '', lang, landscape?.hairpinLabel)
-    if (landscape?.scenery?.features.furniture) {
-      this.furniture = new RouteFurniture(this.path, field, points, signs, barriers)
-      this.world.add(this.furniture.group)
-    }
     this.roadside = buildRoadside(
-      this.path, barriers, signs,
+      this.path,
+      findBarriers(points, hairpins, (x, z) => field.heightAt(x, -z)),
+      placeSigns(points, landscape && !info.hairpins ? hairpins.map(h => ({ ...h, number: 0 })) : hairpins, info.name ?? '', info.subtitle ?? '', lang, landscape?.hairpinLabel),
       placePaint(points, lang, Math.round(this.path.length)),
       landscape?.environment.features.road ? field : undefined,
     )
@@ -324,7 +290,6 @@ export class WorldScene {
     await frame()
     if (!alive()) return
     if (file) this.setBuildings(file)
-    else if (this.furniture) this.setBuildings({ source: 'empty', buildings: [] })
     // Terrain: all tiles within reach of the start, nearest first, ~40 ms per frame.
     const start = this.lanePoint(this.pacing!.at(startM))
     const total = Math.max(1, this.terrain?.remaining(start.x, start.z) ?? 0)
@@ -351,9 +316,7 @@ export class WorldScene {
     this.compilation = compilation
     try { await compilation } finally { this.compilation = undefined }
     if (!alive()) return
-    if (this.terrain?.field.landscape?.scenery?.features.streaming) {
-      this.precipitation.warm(() => this.confetti.warm(() => this.ground!.warm(() => this.render())))
-    } else this.tick(0, still)
+    this.tick(0, still)
     progress('shaders', 1)
   }
 
@@ -383,20 +346,7 @@ export class WorldScene {
    * in range built before drawing) however long that takes, instead of a few ms per frame.
    */
   tick(dtMs: number, frame: WorldFrame, mode: 'live' | 'flyover' = 'live') {
-    const now = performance.now()
-    const previous = this.frameTimes.at(-1)
-    if (this.resolution) {
-      if (!previous || mode !== 'live' || !frame.speedMs || document.hidden || now < this.resizingUntil || now - previous > 500) {
-        this.resolution.interrupt()
-      } else {
-        const change = this.resolution.sample(now - previous)
-        if (change) {
-          this.renderer.setPixelRatio(change.scale)
-          console.debug('Ride resolution', change)
-        }
-      }
-    }
-    this.frameTimes.push(now)
+    this.frameTimes.push(performance.now())
     while (this.frameTimes.length > 60) this.frameTimes.shift()
     if (!this.points.length) return
 
@@ -407,17 +357,11 @@ export class WorldScene {
     const pacing = this.pacing!
     const p = pacing.at(d)
     const riderPos = this.lanePoint(p)
-    const terrain = this.terrain
-    const nearFinish = !!this.restartStart && mode === 'live' && d >= this.path!.length - RESTART_APPROACH_M
-    // The engine signals real lap crossings through the finish celebration. A seek
-    // can also jump backwards, but may land anywhere and requires its own rebuild.
+    // Back at the bottom for the next lap: build the terrain there up front, as at the start.
     if (d < this.lastDistanceM - 100) {
-      const lapRestart = mode === 'live' && this.celebrate && d < 50 && !!this.restartStart
-      if (!lapRestart) terrain?.cancelRestart()
-      if (!lapRestart || !terrain?.restartAtStart()) terrain?.update(riderPos.x, riderPos.z, 400)
+      this.terrain?.update(riderPos.x, riderPos.z, 400)
       this.cornering!.reset(p)
     }
-    if (!nearFinish) terrain?.cancelRestart()
     this.lastDistanceM = d
     this.world.position.copy(riderPos).negate()
 
@@ -458,7 +402,7 @@ export class WorldScene {
       this.camera.rotateZ(cornering.lean * CAMERA_ROLL)
     }
     this.sky.position.copy(this.camera.position)
-    this.sun.target.position.copy(this.heading(d)).multiplyScalar(this.shadowAhead)
+    this.sun.target.position.copy(this.heading(d)).multiplyScalar(this.scenery instanceof Forest ? FOREST_AHEAD_M : SHADOW_AHEAD_M)
     this.sun.position.copy(this.lighting?.lightDir ?? SUN_DIRECTION).multiplyScalar(SUN_DISTANCE).add(this.sun.target.position)
 
     this.updateGhost(dt, frame.ghostDistanceM ?? null, riderPos)
@@ -469,16 +413,14 @@ export class WorldScene {
     this.celebrate = false
     this.confetti.update(dt, this.velocity)
     this.wind.update(dt)
-    const field = terrain?.field
+    const field = this.terrain?.field
     if (field) this.birds.update(dt, riderPos, this.heading(d), frame.speedMs, (x, z) => field.heightAt(x, z))
     this.animals?.update(dt, riderPos)
 
-    terrain?.update(riderPos.x, riderPos.z, mode === 'flyover' ? Infinity : undefined)
-    if (nearFinish && frame.speedMs > 0) terrain?.preloadRestart(this.restartStart!.x, this.restartStart!.z)
+    this.terrain?.update(riderPos.x, riderPos.z, mode === 'flyover' ? Infinity : undefined)
     this.scenery?.update(d, this.camera)
     this.ground?.update(d)
-    this.furniture?.update(riderPos.x, riderPos.z, mode === 'flyover' ? Infinity : undefined)
-    for (const chunk of [...(this.road?.children ?? []), ...(this.roadside?.children ?? []), ...(this.buildings?.children ?? []), ...(this.furniture?.group.children ?? [])]) {
+    for (const chunk of [...(this.road?.children ?? []), ...(this.roadside?.children ?? []), ...(this.buildings?.children ?? [])]) {
       const c = chunk.userData.center as THREE.Vector3
       chunk.visible = Math.hypot(c.x - riderPos.x, c.z - riderPos.z) < (chunk.userData.radius ?? ROAD_VISIBLE_RADIUS)
     }
@@ -563,31 +505,15 @@ export class WorldScene {
     if (!field || !this.routePoints.length) return
     this.removeBuildings()
     const mid = this.routePoints[Math.floor(this.routePoints.length / 2)]
-    const project = routeProjection(this.routePoints)
-    const walks = field.landscape?.scenery?.accessWalks?.map(walk => ({
-      width: walk.width,
-      points: walk.points.map(([lat, lon]) => {
-        const p = project(lat, lon)
-        return { x: p.x, z: -p.z }
-      }),
-    }))
-    const built = buildBuildings(decodeBuildings(file, this.routePoints), field,
-      field.landscape ? field.landscape.architecture : regionAt(mid.lat, mid.lon), this.furniture?.reserved, walks)
+    const built = buildBuildings(decodeBuildings(file, this.routePoints), field, field.landscape ? field.landscape.architecture : regionAt(mid.lat, mid.lon))
     this.buildings = built.group
     if (field.landscape) this.useStructureDepth(built.group)
     this.world.add(built.group)
-    const occupied = (x: number, z: number, margin: number) => built.index.blocked(x, z, margin) ||
-      built.yards.blocked(x, z, margin) || !!built.walks?.blocked(x, z, margin)
-    this.furniture?.build(occupied)
-    const blocked = field.landscape?.scenery?.features.village || this.furniture
-      ? (x: number, z: number, margin: number) => occupied(x, z, margin) || !!this.furniture?.blocked(x, z, margin)
-      : (x: number, z: number, margin: number) => built.index.blocked(x, z, margin)
-    const planting = built.gardens.flatMap((g) => [
+    const blocked = (x: number, z: number, margin: number) => built.index.blocked(x, z, margin)
+    this.scenery?.setBuildings(blocked, built.gardens.flatMap((g) => [
       ...g.trees.map((t) => ({ ...t, kind: 'broadleaf' as const })),
       ...g.hedge.map((h) => ({ ...h, kind: 'scrub' as const })),
-    ])
-    if (this.furniture) planting.push(...this.furniture.hedge)
-    this.scenery?.setBuildings(blocked, planting)
+    ]))
     this.ground?.setBuildings(blocked)
     // Herds stay out of the gardens too.
     this.placeAnimals((x, z, margin) => blocked(x, z, margin) || built.yards.blocked(x, z, margin))
@@ -657,8 +583,7 @@ export class WorldScene {
     // Mapped ranges continue the near fog from the edge of the local tiles,
     // so each ridge behind the next is a step paler.
     this.haze.hazeBase.value = mapped ? 1 - Math.exp(-((density * MAPPED_TILE_EDGE_M) ** 2)) : 0.1
-    const ridges = this.terrain?.field.landscape?.scenery?.features.geology
-    this.haze.hazeDensity.value = density * (ridges ? 0.44 : mapped ? MAPPED_HAZE_PER_FOG : HAZE_PER_FOG)
+    this.haze.hazeDensity.value = density * (mapped ? MAPPED_HAZE_PER_FOG : HAZE_PER_FOG)
     this.haze.hazeColor.value.copy(this.fog.color)
     // The ridge shader blends after the renderer's output transfer function.
     if (mapped) this.haze.hazeColor.value.convertLinearToSRGB()
@@ -787,12 +712,6 @@ export class WorldScene {
     const el = this.canvas.parentElement ?? this.canvas
     const w = this.options.size?.width ?? (el.clientWidth || 1)
     const h = this.options.size?.height ?? (el.clientHeight || 1)
-    const native = Math.min(window.devicePixelRatio, 2)
-    this.resolution = this.adaptive ? new RideResolution(w * h, native) : undefined
-    this.resizingUntil = performance.now() + 1000
-    const scale = this.options.scale
-    const ratio = this.options.size ? 1 : this.resolution?.scale ?? (typeof scale === 'number' ? scale : native)
-    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
@@ -804,15 +723,12 @@ export class WorldScene {
     this.removeAnimals()
     this.path = null
     this.pacing = null
-    this.restartStart = undefined
     this.terrain?.dispose()
     this.scenery?.dispose()
     this.ground?.dispose()
     this.ground = null
     if (this.roadside) disposeRoadside(this.roadside)
     this.roadside = null
-    this.furniture?.dispose()
-    this.furniture = undefined
     this.road?.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose()
