@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { TerrainField } from './TerrainMesh'
 import { groundGrain, passAsphalt, shoulder } from './surfaceTextures'
+import { roadSection } from './environment/Scenery'
 import { valueNoise } from './noise'
 import type { RoutePoint } from '../route/RouteBuilder'
 import type { Surface, SurfaceRun } from '../route/RouteStore'
@@ -135,7 +136,8 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
   const used = new Set(surfaces.map((r) => r.surface))
   const cobbles = used.has('cobbles') ? cobbleTextures() : null
   // The pass asphalt tile spans 32 m; the cobble and concrete tiles keep TEXTURE_LENGTH_M.
-  const asphalt = field ? passAsphalt() : null
+  const custom = !!field?.landscape?.scenery?.features.road
+  const asphalt = field ? passAsphalt(custom) : null
   asphalt?.repeat.set(1, TEXTURE_LENGTH_M / 32)
   const roadMat = [
     asphalt
@@ -144,9 +146,11 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
     surfaceMat(cobbles ? { map: cobbles.map, bumpMap: cobbles.bump, bumpScale: 3, roughness: 0.8 } : {}),
     surfaceMat(used.has('concrete') ? { map: concreteTexture(), roughness: 0.95 } : {}),
   ]
+  if (custom) metricPaint(roadMat[0])
   const vergeMat = new THREE.MeshLambertMaterial({
-    color: field ? 0xffffff : 0x8b8a6a, map: field ? shoulder() : null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    color: custom ? 0xb9ac94 : field ? 0xffffff : 0x8b8a6a, map: field ? shoulder() : null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   })
+  if (field?.landscape?.scenery?.features.verge) alpineShoulder(vergeMat)
   // Earth and rock where the ground falls away beside the shoulder, tiled in metres.
   const map = field?.landscape
   const bankMat = field && new THREE.MeshLambertMaterial({
@@ -172,8 +176,11 @@ function buildChunk(
   // A vertex on the centre line keeps the dashes from zigzagging across tight turns.
   const columns = field ? 3 : 2
   const road = new Float32Array(n * columns * 3)
+  const style = field?.landscape?.scenery
+  const paint = style?.features.road && new Float32Array(n * columns * 4)
   const roadUv = new Float32Array(n * columns * 2)
   const verge = new Float32Array(n * 4 * 3)
+  const vergeMix = style?.features.verge && new Float32Array(n * 4 * 2)
   const tint = field && new Float32Array(n * columns * 3)
   const gravel = field && new Float32Array(n * 8)
   // Per row: top and foot of the bank on the left, then on the right.
@@ -205,32 +212,63 @@ function buildChunk(
     const v = p.distanceFromStartM / TEXTURE_LENGTH_M
     // Narrow lanes keep the texture scale: they show the middle of the 7 m tile.
     const half = field?.landscape?.roadHalfWidth(p.distanceFromStartM) ?? ROAD_HALF_WIDTH
+    const section = paint && style ? roadSection(style, Math.max(0, p.distanceFromStartM)) : undefined
     for (let j = 0; j < columns; j++) {
       const k = i * columns + j
       const u = j / (columns - 1)
       set(road, k, (2 * u - 1) * half, y)
       roadUv.set([0.5 + (u - 0.5) * half / ROAD_HALF_WIDTH, v], k * 2)
+      if (paint) {
+        const lines = section?.paint ?? 'dashed'
+        paint.set([(2 * u - 1) * half, half, lines === 'none' ? 0 : 1, lines === 'dashed' ? 1 : 0], 4 * k)
+      }
       if (tint) {
-        const tone = 1 + 0.13 * valueNoise(p.distanceFromStartM / 14, u, 7)
+        const tone = (section?.kind === 'circuit' ? 0.72 : 1) + (paint ? 0.2 : 0.13) * valueNoise(p.distanceFromStartM / 14, u, 7)
         tint.fill(tone, 3 * k, 3 * k + 3)
       }
     }
 
-    const outer = half + Math.min(VERGE_WIDTH, 0.3 * half) // a thinner shoulder on narrow lanes
+    const outer = half + Math.min(section?.shoulder === 'grass' ? 0.58 : VERGE_WIDTH, 0.3 * half) // a thinner shoulder on narrow lanes
     // Extend into the rendered triangles. Sample the identical path and field on
     // both sides of each chunk boundary to avoid cracks in the gravel ribbon.
     const edge = (side: number) => {
       const offset = side * (outer + (field ? 0.16 + 0.11 * valueNoise(p.distanceFromStartM / 7, side) : 0))
       const ground = field ? field.surfaceAt(px + nx * offset, pz + nz * offset) - 0.07 : y - 0.12
+      if (vergeMix) {
+        const u = px + nx * side * 8, w = pz + nz * side * 8
+        const built = field!.landscape!.built(u, w)
+        const paved = THREE.MathUtils.smoothstep(built, 0.18, 0.6) * (1 - THREE.MathUtils.smoothstep(y, 1400, 1700))
+        const rock = THREE.MathUtils.smoothstep(y, 1930, 2380)
+        vergeMix.set([paved, rock, paved, rock], i * 8 + (side < 0 ? 0 : 4))
+      }
       // The shoulder stays near road level; a bank (or a wall) drops to the ground.
       const top = Math.max(ground, y - 0.35)
       set(verge, i * 4 + (side < 0 ? 0 : 3), offset, top)
       if (bank && bankUv) {
         const k = i * 4 + (side < 0 ? 0 : 2)
+        let toe = offset
+        let toeY = ground
+        if (style?.features.geology && top - ground > 0.2) {
+          // Spread the cut into a bank where there is room beyond the gravel: a gentle
+          // slope first, steeper only where stacked bends leave less room for the
+          // other road's shoulder and rail.
+          for (const ratio of [1.6, 0.78]) {
+            const spread = Math.min(2.4, (top - ground) * ratio)
+            const candidate = offset + side * spread
+            const x = px + nx * candidate, z = pz + nz * candidate
+            const middle = (offset + candidate) / 2
+            if (field!.distanceToEdge(x, z, 12) > 1.15 &&
+                field!.distanceToEdge(px + nx * middle, pz + nz * middle, 12) > 0.9) {
+              toe = candidate
+              toeY = Math.min(top, field!.surfaceAt(x, z) - 0.08)
+              break
+            }
+          }
+        }
         set(bank, k, offset, top)
-        set(bank, k + 1, offset, ground)
+        set(bank, k + 1, toe, toeY)
         const along = p.distanceFromStartM / 4
-        bankUv.set([along, 0, along, (top - ground) / 4], k * 2)
+        bankUv.set([along, 0, along, Math.hypot(top - toeY, toe - offset) / 4], k * 2)
       }
     }
     edge(-1)
@@ -261,6 +299,7 @@ function buildChunk(
   const roadGeo = new THREE.BufferGeometry()
   roadGeo.setAttribute('position', new THREE.BufferAttribute(road, 3))
   roadGeo.setAttribute('uv', new THREE.BufferAttribute(roadUv, 2))
+  if (paint) roadGeo.setAttribute('marking', new THREE.BufferAttribute(paint, 4))
   if (tint) roadGeo.setAttribute('color', new THREE.BufferAttribute(tint, 3))
   roadGeo.setIndex(roadIdx.flat())
   let offset = 0
@@ -272,6 +311,7 @@ function buildChunk(
 
   const vergeGeo = new THREE.BufferGeometry()
   vergeGeo.setAttribute('position', new THREE.BufferAttribute(verge, 3))
+  if (vergeMix) vergeGeo.setAttribute('vergeMix', new THREE.BufferAttribute(vergeMix, 2))
   if (gravel) vergeGeo.setAttribute('uv', new THREE.BufferAttribute(gravel, 2))
   vergeGeo.setIndex(vergeIdx)
   vergeGeo.computeVertexNormals()
@@ -299,4 +339,55 @@ function buildChunk(
     group.add(bankMesh)
   }
   return group
+}
+
+// Reuse the shoulder draw and aggregate. Fade a jointed drain into soil
+// along the village boundary and let pale chips break up the mountain verge.
+function alpineShoulder(material: THREE.Material) {
+  material.customProgramCacheKey = () => 'alpine-shoulder'
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute vec2 vergeMix; varying vec2 vVerge;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vVerge = vergeMix;')
+    shader.fragmentShader = 'varying vec2 vVerge;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      float across = vMapUv.x;
+      float along = vMapUv.y * 6.;
+      float grain = dot(diffuseColor.rgb, vec3(.32, .53, .15));
+      float tuft = smoothstep(.5, .99, across + grain * .52 + .08 * sin(along * 2.3));
+      vec3 soil = mix(vec3(1.12,1.,.83),vec3(.69,.85,.39),tuft);
+      vec3 loose = diffuseColor.rgb * mix(soil, vec3(1.21,1.39,1.63),vVerge.y);
+      float joint = abs(fract(along / 1.15) - .5);
+      float line = 1. - smoothstep(.014,.028 + fwidth(along),joint);
+      float kerb = smoothstep(.15,.19,across) - smoothstep(.33,.37,across);
+      vec3 paving = vec3(.30,.28,.25) * (.8 + grain + .38 * kerb - .39 * line);
+      paving *= .57 + .43 * smoothstep(.05,.16,across);
+      diffuseColor.rgb = mix(loose, paving, vVerge.x);
+    `)
+  }
+}
+
+// Signed offset and half-width interpolate independently of the repeating aggregate UVs.
+// Keep fragment widths in metres. fwidth attenuates subpixel paint at grazing angles.
+function metricPaint(material: THREE.Material) {
+  material.customProgramCacheKey = () => 'metric-asphalt-v1'
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute vec4 marking; varying vec4 vMark;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMark = marking;')
+    shader.fragmentShader = 'varying vec4 vMark;\n' +
+      shader.fragmentShader.replace('#include <map_fragment>', `
+        #include <map_fragment>
+        float centre = abs(vMark.x);
+        float edge = vMark.y - centre;
+        float px = max(.002, fwidth(vMark.x));
+        float longitudinal = fwidth(vMapUv.y * 32.);
+        float blur = clamp(longitudinal * .5, .05, 2.);
+        float dash = 1. - smoothstep(2. - blur, 2. + blur, abs(mod(vMapUv.y * 32. + 2., 8.) - 4.));
+        dash = mix(dash, .5, smoothstep(1., 5., longitudinal));
+        float stripe = (1. - smoothstep(.045, .066 + px, abs(edge - .19))) * vMark.z;
+        stripe = max(stripe, (1. - smoothstep(.045, .066 + px, centre)) * vMark.w * dash);
+        float wear = clamp(.64 + diffuseColor.r * 1.8, .6, .94);
+        diffuseColor.rgb *= mix(vec3(1.24,1.14,1.04),vec3(1.),smoothstep(0.,.45,edge));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76,.735,.66), stripe * wear * min(1., .11 / px));
+      `)
+  }
 }

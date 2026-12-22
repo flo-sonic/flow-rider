@@ -31,6 +31,7 @@ const MAX_SPREAD_M = 3 // ground height spread across a plot
  */
 export function planGarden(walls: XZ[], seed: number, field: TerrainField,
   blocked: (x: number, z: number, margin: number) => boolean, taken: Garden[]): Garden | null {
+  const village = field.landscape?.scenery?.features.village
   const rand = rng(seed ^ 0x27d4eb2f)
   const ccw = walls.reduce((s, a, i) => { const b = walls[(i + 1) % walls.length]; return s + a.x * b.z - b.x * a.z }, 0) > 0
   // The walls facing away from the road first.
@@ -52,7 +53,7 @@ export function planGarden(walls: XZ[], seed: number, field: TerrainField,
       const ring = [A, B, { x: B.x + nx * depth, z: B.z + nz * depth }, { x: A.x + nx * depth, z: A.z + nz * depth }]
       const width = side.len + left + right
       if (!clear(ring, width, depth, ex, ez, nx, nz, field, blocked, taken)) continue
-      return furnish(ring, width, depth, left, right, ex, ez, nx, nz, rand)
+      return furnish(ring, width, depth, left, right, ex, ez, nx, nz, rand, !!village)
     }
   }
   return null
@@ -74,17 +75,18 @@ function clear(ring: XZ[], width: number, depth: number, ex: number, ez: number,
     // From 1.3 m off the wall line, so the house's own walls don't count.
     const u = (a / nu) * width, v = 1.3 + (b / nv) * (depth - 1.3)
     const x = A.x + ex * u + nx * v, z = A.z + ez * u + nz * v
+    if (field.landscape?.scenery?.features.village && (field.distanceToEdge(x, z, 20) < 2.5 || field.landscape.water(x, z) > 0.2)) return false
     if (near.some((g) => insideRing(g.ring, x, z)) || blocked(x, z, 1.2) || field.distanceToRoad(x, z, 20) < ROAD_CLEAR_M) return false
   }
   const heights = [...ring, centre].map((p) => field.surfaceAt(p.x, p.z))
   return Math.max(...heights) - Math.min(...heights) <= MAX_SPREAD_M
 }
 
-function furnish(ring: XZ[], width: number, depth: number, left: number, right: number, ex: number, ez: number, nx: number, nz: number, rand: () => number): Garden {
+function furnish(ring: XZ[], width: number, depth: number, left: number, right: number, ex: number, ez: number, nx: number, nz: number, rand: () => number, village: boolean): Garden {
   const [A, B, C, D] = ring
   const at = (u: number, v: number) => ({ x: A.x + ex * u + nx * v, z: A.z + ez * u + nz * v })
   const fence: FenceKind = rand() < 0.45 ? 'picket' : 'rail'
-  const hedgeBack = rand() < 0.3
+  const hedgeBack = rand() < (village ? 0.6 : 0.3)
   // Fence the open sides and the wall line beyond the house; the far side may be a hedge. A gate in one side.
   const gateSide = rand() < 0.5 ? 1 : 3
   const boundaries: Boundary[] = [
