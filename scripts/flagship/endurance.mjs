@@ -24,8 +24,8 @@ export function enduranceFixture(s, id) {
       }}})
       window.climbState = () => ({lap:RouteStore.getState().lap, length, elapsed:RideStore.getState().elapsedS,
         shots:ScreenshotStore.getState().shots.length})
-      window.climbWeather = precipitation => WeatherStore.getState().useSnapshot({
-        cloudCover:0.65, precipitation, precipitationMmH:1.5, windSpeedMs:4, windFromDeg:210, fog:false
+      window.climbWeather = (precipitation, fog = false) => WeatherStore.getState().useSnapshot({
+        cloudCover:0.65, precipitation, precipitationMmH:1.5, windSpeedMs:4, windFromDeg:210, fog
       })
       world.setGhost(`)
     change('if (snapshot === undefined) void WeatherStore.getState().load(at.lat, at.lon)', "if (snapshot === undefined) window.climbWeather('rain')")
@@ -34,14 +34,14 @@ export function enduranceFixture(s, id) {
   return s
 }
 
-function observe({speed,limit,startM,laps,traceRestart}) {
+function observe({speed,limit,startM,laps,traceRestart,snowFromM,fogFromM}) {
   window.climbStart = startM
   window.climbSpeed = speed
   window.climbLaps = laps
   window.climbObserve = w => {
     const gl = w.renderer.getContext(), tick = w.tick
     const debug = gl.getExtension('WEBGL_debug_renderer_info')
-    let last, first, phase, lap, block = 0, rows = [], pending = Promise.resolve(), closed = false
+    let last, first, phase, lap, fogged = false, block = 0, rows = [], pending = Promise.resolve(), closed = false
     const transitions = [], crossings = []
     let drawCalls
     if (traceRestart) {
@@ -84,11 +84,15 @@ function observe({speed,limit,startM,laps,traceRestart}) {
       const now = performance.now()
       if (closed) return tick.call(w,dt,frame,...rest)
       const m = frame.distanceM
-      const kind = m >= 19000 ? 'snow' : 'rain'
+      const kind = m >= snowFromM ? 'snow' : 'rain'
+      const fog = m >= fogFromM
       const state = window.climbState()
       const crossing = lap !== undefined && lap !== state.lap
       if (crossing && traceRestart) drawCalls = []
-      if (w.precipitation.kind !== kind) window.climbWeather(kind)
+      if (w.precipitation.kind !== kind || fogged !== fog) {
+        window.climbWeather(kind, fog)
+        fogged = fog
+      }
       const start = performance.now()
       costs.terrain=costs.forest=costs.ground=costs.draw=0
       tick.call(w,dt,frame,...rest)
@@ -98,8 +102,8 @@ function observe({speed,limit,startM,laps,traceRestart}) {
         ghost:w.ghost?.group.visible, precipitation:w.precipitation.kind, drawCalls})
       drawCalls = undefined
       lap = state.lap
-      if (phase !== kind) transitions.push({m,kind,cpu,draw:costs.draw,rendered:w.precipitation[kind].visible})
-      phase = kind
+      if (phase !== kind + fog) transitions.push({m,kind,fog,fogDensity:w.lightingTarget?.fogDensity,cpu,draw:costs.draw,rendered:w.precipitation[kind].visible})
+      phase = kind + fog
       if (first === undefined) {
         first = last = now
         window.climbInitial = resources()
@@ -142,9 +146,11 @@ export async function endurance(page, out, record) {
   const laps=Number(process.env.LAPS || 1)
   if (!Number.isInteger(laps) || laps < 1 || laps > 5) throw Error('LAPS must be an integer from 1 to 5')
   const speed=13.5
-  if (process.env.REPLAY_M && !(limit>0 && startM>=0 && startM<24717 && limit<=1800)) {
-    throw Error('A diagnostic replay needs SMOKE_SECONDS and a valid Stelvio interval')
+  if (process.env.REPLAY_M && !(limit>0 && startM>=0 && limit<=1800)) {
+    throw Error('A diagnostic replay needs SMOKE_SECONDS and a valid interval')
   }
+  // Stelvio turns to snow at 19 km. On the circuit, fog joins the rain at 13 km.
+  const weather=record.id==='stelvio' ? {snowFromM:19000} : {fogFromM:13000}
   const power = () => execFileSync('pmset',['-g','batt'],{encoding:'utf8'}).trim()
   const blocks=[]
   const started = Date.now()
@@ -158,7 +164,7 @@ export async function endurance(page, out, record) {
     console.log(file,Math.round(data.resources.m),'m',stats.fps.toFixed(1),'fps',stats.p95.toFixed(1),'p95',stats.stalls,'stalls',data.issues.length,'issues')
   })
   const traceRestart=process.env.TRACE_RESTART==='1'
-  await page.evaluate(observe,{speed,limit,startM,laps,traceRestart})
+  await page.evaluate(observe,{speed,limit,startM,laps,traceRestart,...weather})
   const loadingStarted=Date.now()
   await page.getByRole('button',{name:'Scripted intervals'}).click()
   try {
@@ -172,8 +178,8 @@ export async function endurance(page, out, record) {
   const initial=await page.evaluate(()=>window.climbInitial)
   const loadMs=Date.now()-loadingStarted
   console.log(initial)
-  if(Math.abs(initial.m-startM)>1 || initial.width!==1440 || initial.height!==847 || initial.aa!==4 || !initial.drops) throw Error('Unexpected ride settings')
-  const done=await page.waitForFunction(()=>window.climbDone,null,{timeout:limit ? (limit+90)*1000 : (laps*1950+150)*1000,polling:500})
+  if(Math.abs(initial.m-startM)>1 || startM>=initial.length || initial.width!==1440 || initial.height!==847 || initial.aa!==4 || !initial.drops) throw Error('Unexpected ride settings')
+  const done=await page.waitForFunction(()=>window.climbDone,null,{timeout:limit ? (limit+90)*1000 : ((laps*initial.length+810)/speed+150)*1000,polling:500})
   const transitions=await done.jsonValue()
   const disposed=await page.evaluate(() => {
     window.climbStop()
@@ -183,6 +189,6 @@ export async function endurance(page, out, record) {
   })
   Object.assign(record,{speed,limit,startM,laps,loadMs,disposed,...transitions,accumulateCosts:true,initial,blocks,startPower,endPower:power(),
     seconds:blocks.at(-1).resources.ms/1000, warm:10, breakdown:true, started,
-    conditions:{windMs:4, windFromDeg:210, precipitationMmH:1.5, snowFromM:19000, ghostLeadM:5},
+    conditions:{windMs:4, windFromDeg:210, precipitationMmH:1.5, ...weather, ghostLeadM:5},
     columns:['elapsedMs','m','gapMs','cpuMs','terrainMs','forestMs','groundMs','drawMs','speedMs','lap','shots']})
 }

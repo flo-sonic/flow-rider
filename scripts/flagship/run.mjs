@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { distribution } from '../../docs/alpine/soak.mjs'
 import { playback } from './motion.mjs'
 import { endurance, enduranceFixture } from './endurance.mjs'
-import { traverse } from './traverse.mjs'
+import { encode, traverse } from './traverse.mjs'
 import { probe } from './probe.mjs'
 
 const [out, mode = 'shots'] = process.argv.slice(2)
@@ -18,7 +18,7 @@ const env = process.env
 const plans = JSON.parse(await readFile('src/world/environment/previews.json'))
 const longRide = mode === 'endurance'
 if (mode === 'traverse' && !env.ROUTE) throw Error('Set ROUTE for traverse')
-if (longRide && env.ROUTE !== 'stelvio') throw Error('Set ROUTE=stelvio')
+if (longRide && !env.ROUTE) throw Error('Set ROUTE for endurance')
 const routes = env.ROUTE ? [env.ROUTE] : ['stelvio','nurburgring']
 if (routes.some(id => !['stelvio','nurburgring'].includes(id))) throw Error('Flagships only')
 const config = { mode, seconds: Number(env.SECONDS_TEST || 30), warm: Number(env.WARM || 10),
@@ -148,12 +148,16 @@ async function run(dir, name, id, point, scale, index) {
       for (const m of reviewViews) {
         if (m > record.length) throw Error('Review view exceeds route length')
         if (env.WEATHER === '1') {
-          const views = await p.evaluate(m => window.weatherViews(m), m)
+          // With FFMPEG set, also encode every transition at 10 fps, three times real time.
+          const views = await p.evaluate(([m, clip]) => window.weatherViews(m, clip), [m, !!env.FFMPEG])
           record.weather ??= []
-          for (const { jpg, ...view } of views) {
+          const clip = []
+          for (const { jpg, frames, ...view } of views) {
             await writeFile(join(out,`${name}-${id}-${m}-${view.label}.jpg`), Buffer.from(jpg, 'base64'))
             record.weather.push({ m, ...view })
+            clip.push(...frames)
           }
+          if (clip.length) await encode(clip, join(out,`${name}-${id}-${m}-transitions.webm`), 10)
           continue
         }
         const { rider, drone } = await p.evaluate(m => window.captureReview(m), m)

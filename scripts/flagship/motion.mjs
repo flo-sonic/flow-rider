@@ -16,8 +16,9 @@ export async function playback({ station, speed, seconds }) {
   const approach = () => {
     w.tick(100, frame(Math.max(0, start - 135)))
     for (let i = 40; i >= 0; i--) w.tick(50, frame(start - speed * i / 20))
+    // The original 63b6300 world has no boulder layer. Its clips record no rocks.
     const rock = w.ground.group.getObjectByName('boulder')
-    return rock.instanceMatrix.array.slice(0, rock.count * 16)
+    return rock ? rock.instanceMatrix.array.slice(0, rock.count * 16) : []
   }
   const first = approach()
   const gaps = [], slowFrames = []

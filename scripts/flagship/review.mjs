@@ -7,13 +7,17 @@ import { strict as assert } from 'node:assert'
 
 const root=process.argv[2] || 'reports/stelvio-review'
 const json=file=>JSON.parse(readFileSync(join(root,file),'utf8'))
-const film=json('visual/candidate-stelvio-0-1-1.json')
 const hud=json('endurance/run.json')
+const film=json(`visual/candidate-${hud.id}-0-1-1.json`)
+const copy={
+  stelvio:{name:'Stelvio',title:'From Prato to the pass',ride:'climb',weather:'rain, wind and snow from 19 km',repeat:'Prato'},
+  nurburgring:{name:'Nürburgring',title:'Grand Prix circuit and Nordschleife',ride:'lap',weather:'rain, wind and fog from 13 km',repeat:'the Grand Prix circuit'},
+}[hud.id]
 // The original traverse record also contains unused bench defaults at
 // the top level. Only video.step and the fixed 100 ms tick drive traversal.
 const {length}=film
 const video={dtMs:100,speed:20,...film.video}
-assert(film.id==='stelvio' && hud.id===film.id && film.mode==='traverse' && hud.mode==='endurance')
+assert(copy && hud.id===film.id && film.mode==='traverse' && hud.mode==='endurance')
 assert(!film.errors.length && !hud.errors.length && !hud.limit && hud.scale===1 && !hud.automatic)
 assert(film.sourceHash && film.sourceHash===hud.sourceHash && hud.initial.length===length)
 assert(video.count===Math.ceil(length/video.step)+1 && video.step===2 && video.markers.at(-1)===length)
@@ -56,7 +60,7 @@ for(let start=warm;start+30000<=end;start+=30000){
 const tail=summarize(warmed.filter(r=>r[0]>end-30000))
 const repeat=Array.from({length:(hud.laps ?? 1)+1},(_,lap)=>summarize(warmed.filter(r=>r[9]===lap && r[1]>=150 && r[1]<800)))
 const invalid=snapshots.filter(s=>s.aa!==4 || s.width!==1440 || s.height!==847 || s.shadow!==2560 ||
-  !s.drops || s.precipitation!==(s.m>=19000?'snow':'rain'))
+  !s.drops || s.precipitation!==(s.m>=hud.conditions.snowFromM?'snow':'rain'))
 const pass=windows.every(w=>w.pass) && tail.pass && !issues.length && !invalid.length
 // Revisit the same metres with a 10 s run-up, leaving the full run intact.
 const comparisons=[]
@@ -101,5 +105,5 @@ const views=review.views.map(([m,name,text])=>{
   return {m,name,text,image}
 })
 const template=readFileSync(new URL('./review.html',import.meta.url),'utf8')
-const model={summary,views,verdict:review.verdict,notes:review.notes}
+const model={summary,views,copy,verdict:review.verdict,notes:review.notes}
 writeFileSync(join(root,'index.html'),template.replace('/*VERIFIED_DATA*/',()=>JSON.stringify(model).replaceAll('<','\\u003c')))

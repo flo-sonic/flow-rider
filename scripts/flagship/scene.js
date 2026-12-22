@@ -145,7 +145,8 @@ window.checkLifecycle = async id => {
 
 // Exercise the real transition on a stationary camera. Advance the easing
 // clock between draws to keep this untimed review separate from HUD timings.
-window.weatherViews = async m => {
+// With clip set, draw every 0.3 s of easing and return labelled frames.
+window.weatherViews = async (m, clip) => {
   const { computeLighting } = await import('./src/world/lighting')
   window.captureReview(m)
   const w = world
@@ -154,6 +155,14 @@ window.weatherViews = async m => {
   const original = sky.uniforms.clouds.value
   const version = sky.version
   const results = []
+  const every = clip ? 3 : 15
+  const view = clip && Object.assign(document.createElement('canvas'), { width: 960, height: 564 }).getContext('2d', { alpha: false })
+  const still = text => {
+    view.drawImage(canvas, 0, 0, 960, 564)
+    view.fillStyle = '#06110ec9'; view.fillRect(12, 12, 200, 30)
+    view.fillStyle = 'white'; view.font = 'bold 17px monospace'; view.fillText(text, 22, 33)
+    return view.canvas.toDataURL('image/jpeg', 0.86).split(',')[1]
+  }
   for (const [label, elevation, azimuth, cloudCover] of [
     ['morning', 22, 105, 0.22], ['overcast', 60, 180, 1], ['sunset', 4, 260, 0.28],
     ['rain', 26, 170, 0.87], ['fog', 26, 170, 0.85], ['snow', 26, 170, 0.94], ['night', -18, 290, 0.23],
@@ -165,9 +174,12 @@ window.weatherViews = async m => {
     w.setPrecipitation(precipitation, weather.precipitationMmH)
     w.setWind(weather)
     let last = sky.uniforms.cover.value
+    const frames = []
     for (let i = 0; i < 180; i++) {
-      if (i % 15 === 0 || i === 179) w.tick(100, {distanceM:m,speedMs:0,cadence:0})
-      else w.easeLighting(0.1)
+      if (i % every === 0 || i === 179) {
+        w.tick(100, {distanceM:m,speedMs:0,cadence:0})
+        if (clip) frames.push(still(label + ' ' + (i / 10).toFixed(1) + ' s'))
+      } else w.easeLighting(0.1)
       const cover = sky.uniforms.cover.value
       if (Math.abs(cover - last) > 0.04 || sky.version !== version || sky.uniforms.clouds.value !== original) {
         throw Error('Discontinuous sky or shader change at ' + label)
@@ -177,7 +189,7 @@ window.weatherViews = async m => {
     if (Math.abs(last - cloudCover) > 0.001 || (label === 'night') !== (w.lights.level > 0) ||
         w.precipitation.kind !== precipitation) throw Error('Weather mismatch at ' + label)
     results.push({ label, elevation, azimuth, weather, cover:last, lamps:w.lights.level,
-      programs:w.renderer.info.programs.length, jpg:canvas.toDataURL('image/jpeg',0.93).split(',')[1] })
+      programs:w.renderer.info.programs.length, jpg:canvas.toDataURL('image/jpeg',0.93).split(',')[1], frames })
   }
   return results
 }
