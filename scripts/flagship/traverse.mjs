@@ -4,12 +4,25 @@ import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+function encoder(file, fps) {
+  return spawn(process.env.FFMPEG || 'ffmpeg', ['-loglevel','error','-f','image2pipe','-c:v','mjpeg','-framerate',String(fps),'-i','pipe:0',
+    '-c:v','libvpx','-threads','2','-deadline','realtime','-cpu-used','6','-b:v','2800k','-pix_fmt','yuv420p','-y',file],{stdio:['pipe','ignore','inherit']})
+}
+
+// Encode base64 JPEG frames with the film settings.
+export async function encode(frames, file, fps) {
+  const ff = encoder(file, fps)
+  const done = once(ff,'close')
+  for (const data of frames) if (!ff.stdin.write(Buffer.from(data,'base64'))) await once(ff.stdin,'drain')
+  ff.stdin.end()
+  if ((await done)[0]!==0) throw Error('Video encoder failed')
+}
+
 export async function traverse(page, out, length) {
   const dir = join(out,'frames')
   await mkdir(dir,{recursive:true})
   const fps = 15, step = 2, count = Math.ceil(length/step)+1
-  const ff = spawn(process.env.FFMPEG || 'ffmpeg', ['-loglevel','error','-f','image2pipe','-c:v','mjpeg','-framerate',String(fps),'-i','pipe:0',
-    '-c:v','libvpx','-threads','2','-deadline','realtime','-cpu-used','6','-b:v','2800k','-pix_fmt','yuv420p','-y',join(out,'climb.webm')],{stdio:['pipe','ignore','inherit']})
+  const ff = encoder(join(out,'climb.webm'), fps)
   const done = once(ff,'close')
   const gaps = [], markers = []
   let restart

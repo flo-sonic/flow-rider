@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stelvio · Continuous ride review</title>
+<title>Continuous ride review</title>
 <style>
 *{box-sizing:border-box}body{margin:0 auto;background:#101817;color:#edf1e9;max-width:1270px;padding:48px 4vw;font:16px/1.55 system-ui}
 h1,h2,h3{letter-spacing:-.04em;line-height:1.1;margin:15px 0}h1{font-size:clamp(38px,6vw,74px)}h2{font-size:clamp(28px,4vw,44px);margin-top:54px}
@@ -29,14 +29,14 @@ td,th{padding:9px 10px;text-align:right;border-bottom:1px solid #30403b}td:first
 @media(max-width:850px){.layout{grid-template-columns:1fr}#chapters{max-height:240px}#stats{grid-template-columns:1fr 1fr}#chart{gap:1px}}
 </style>
 <main>
-<div class="kicker">Switchback &nbsp; / &nbsp; Stelvio &nbsp; / &nbsp; 22 December 2026</div>
-<h1>From Prato to the pass</h1>
+<div class="kicker" id="kicker"></div>
+<h1 id="title"></h1>
 <p id="lead"></p>
 <div id="stats"></div>
 <div class="layout"><div>
-<img id="still" alt="Selected location on the Stelvio ride">
+<img id="still" alt="Selected location on the ride">
 <video id="film" hidden controls playsinline preload="none" src="visual/climb.webm"></video>
-<div id="modes"><button id="photo">Show still</button><button id="play">Play from here</button><a href="visual/climb.webm">Full climb ↗</a></div>
+<div id="modes"><button id="photo">Show still</button><button id="play">Play from here</button><a id="full" href="visual/climb.webm"></a></div>
 <p id="caption" aria-live="polite"></p>
 </div><nav id="chapters" aria-label="Review locations"></nav></div>
 <p>Choose a location to see the rider’s view. The daylight film advances 2 m per frame at 15 fps. The distance in the top left is in kilometres. Playback uses the adjacent WebM file. Stills and timing data are embedded.</p>
@@ -52,7 +52,7 @@ td,th{padding:9px 10px;text-align:right;border-bottom:1px solid #30403b}td:first
 <p>Separate sessions covered the same distances after a 10-second approach. These checks test whether a slowdown recurs. The original measurements still determine the result.</p>
 <div class="scroll"><table id="retry"></table></div></div>
 <h2>After the restart</h2>
-<p>Compare the same 150–800 m of Prato after warm-up and again after the full climb. A single restart cannot establish a long-term memory trend.</p>
+<p id="again-lead"></p>
 <div class="scroll"><table id="again"></table></div>
 <p id="restart"></p><p id="resources"></p><p id="conditions"></p>
 <p id="notes"></p>
@@ -63,12 +63,17 @@ td,th{padding:9px 10px;text-align:right;border-bottom:1px solid #30403b}td:first
 const data=/*VERIFIED_DATA*/
 const el=id=>document.getElementById(id)
 const f=n=>n.toFixed(1), km=n=>(n/1000).toFixed(2)
-const {summary:s,views}=data, bars=s.windows
+const {summary:s,views,copy}=data, bars=s.windows
 const peak=Math.max(40,...bars.map(w=>w.p95))
 const format=w=>km(w.from)+'–'+km(w.to)+' km'+(w.lap?' · restart':w.endLap?' · wraps':'')
+document.title=copy.name+' · Continuous ride review'
+el('kicker').innerHTML='Switchback &nbsp; / &nbsp; '+copy.name+' &nbsp; / &nbsp; '+new Date(s.started).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})
+el('title').textContent=copy.title
+el('full').textContent='Full '+copy.ride+' ↗'
+el('again-lead').textContent='Compare the same 150–800 m of '+copy.repeat+' after warm-up and again after the full '+copy.ride+'. A single restart cannot establish a long-term memory trend.'
 el('lead').textContent=data.verdict
-el('stats').innerHTML=[[km(s.length)+' km','Full climb'],[s.within+' / '+bars.length,'30 s windows within budget'],[f(s.all.fps)+' fps','Warmed average'],[s.stalls.length,'Gaps above 100 ms including start']].map(([a,b])=>'<div><strong>'+a+'</strong>'+b+'</div>').join('')
-el('method').textContent='The separate timed ride lasted '+f(s.seconds/60)+' minutes. Electron rendered at 1440 × 847 with 4× MSAA, the HUD and a scripted pace partner five metres ahead. Speed was fixed at '+s.speed+' m/s with rain, wind and snow from 19 km. After 10 seconds of warm-up, each interval needs at least 30 fps, p95 at most 33.3 ms and p99 at most 50 ms.'
+el('stats').innerHTML=[[km(s.length)+' km','Full '+copy.ride],[s.within+' / '+bars.length,'30 s windows within budget'],[f(s.all.fps)+' fps','Warmed average'],[s.stalls.length,'Gaps above 100 ms including start']].map(([a,b])=>'<div><strong>'+a+'</strong>'+b+'</div>').join('')
+el('method').textContent='The separate timed ride lasted '+f(s.seconds/60)+' minutes. Electron rendered at 1440 × 847 with 4× MSAA, the HUD and a scripted pace partner five metres ahead. Speed was fixed at '+s.speed+' m/s with '+copy.weather+'. After 10 seconds of warm-up, each interval needs at least 30 fps, p95 at most 33.3 ms and p99 at most 50 ms.'
 let chosen
 const film=el('film')
 function select(view){
@@ -128,7 +133,7 @@ if(s.comparisons.length){
 const range=k=>{const a=s.snapshots.map(r=>r[k]);return Math.min(...a)+'–'+Math.max(...a)}
 el('resources').textContent='Periodic samples recorded '+range('textures')+' textures, '+range('geometries')+' geometries and '+range('tiles')+' terrain tiles. The ride logged '+s.issues.length+' per-frame coverage or state warnings and '+s.invalid.length+' invalid resource samples.'
 if(s.restart)el('restart').textContent='The targeted lap crossing took '+f(s.restart.cpu)+' ms in the world update, including '+f(s.restart.terrain)+' ms in terrain work. The next frame arrived after '+f(s.restart.gap)+' ms.'
-if(s.limits.length) el('conditions').textContent='Power samples began about nine minutes into the run. macOS reported CPU speed limits from '+Math.min(...s.limits)+'% to '+Math.max(...s.limits)+'% on AC power. Other applications remained active. Results reflect this session and may vary under different system loads.'
+if(s.limits.length) el('conditions').textContent='macOS reported CPU speed limits from '+Math.min(...s.limits)+'% to '+Math.max(...s.limits)+'% during the run. Results reflect this session and may vary under different system loads.'
 el('notes').textContent=data.notes
 el('source').textContent='Source '+s.sourceHash.slice(0,12)+' · Intel Iris Plus 645'
 </script>

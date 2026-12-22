@@ -157,4 +157,32 @@ node scripts/flagship/run.mjs "$out/review/sweep" sweep
 
 The weather fixture holds the rider at each station, advances the actual lighting interpolation in 100 ms increments and draws selected frames. It records cover, light inputs, precipitation, lamp level and program counts. It checks the cloud texture identity and sky material version at every increment. Check the image files for road readability, ridge separation and visibility of the rider and signs. Stationary comparisons and encoded clips cannot qualify frame pacing.
 
-For the continuous film, the same `traverse` command now accepts `ROUTE=nurburgring`. Use a separate output directory per route. The endpoint and restart checks run for both. The `endurance` fixture and `review.mjs` remain specific to Stelvio.
+For the continuous film, the same `traverse` command now accepts `ROUTE=nurburgring`. Use a separate output directory per route. The endpoint and restart checks run for both.
+
+## Joint qualification (step 09)
+
+Run every command on the same source digest, one Electron workload at a time. Close the development app and other GPU workloads first, and note the power state. Store the results under the first 12 characters of the `sourceHash` that every record carries.
+
+```sh
+out=reports/qualification/<digest>
+SCALES=1 node scripts/flagship/run.mjs "$out/hud" hud
+for route in stelvio nurburgring; do
+  ROUTE=$route LAPS=1 node scripts/flagship/run.mjs "$out/$route/endurance" endurance
+  ROUTE=$route FFMPEG=/path/to/ffmpeg node scripts/flagship/run.mjs "$out/$route/visual" traverse
+  node scripts/flagship/review.mjs "$out/$route"
+done
+for speed in 3 8 20; do
+  SPEED=$speed SECONDS_TEST=12 node scripts/flagship/run.mjs "$out/motion-$speed" motion
+done
+BUILD=base BASELINE=63b6300 SPEED=8 SECONDS_TEST=12 node scripts/flagship/run.mjs "$out/approach-base" motion
+ROUTE=stelvio WEATHER=1 FFMPEG=/path/to/ffmpeg VIEWS=180,8100,16140,22140 node scripts/flagship/run.mjs "$out/weather" shots
+ROUTE=nurburgring WEATHER=1 FFMPEG=/path/to/ffmpeg VIEWS=180,9120,16860,17040,19760 node scripts/flagship/run.mjs "$out/weather" shots
+BASELINE=63b6300 node scripts/flagship/run.mjs "$out/pairs" pairs
+node scripts/flagship/run.mjs "$out/sweep" sweep
+ROUTE=stelvio STATIONS=22140 node scripts/flagship/run.mjs "$out/lifecycle" lifecycle
+node scripts/flagship/report.mjs "$out"
+```
+
+The lifecycle check needs the Stelvio road markings and furniture, so it runs on Stelvio only. The endurance fixture runs on either route. Stelvio changes rain to snow at 19 km. The Nürburgring keeps rain and adds fog from 13 km. `review.mjs` builds the timing page for either route. It reads the endurance record and the film from the route folder. With `FFMPEG` set, `WEATHER=1` also encodes each station's seven transitions as a labelled WebM at 10 fps, three times faster than real time.
+
+MediaRecorder skips frames under load. Approach clips can show gaps of several hundred milliseconds that the in-page frame record does not show. Use the JSON record for tile gaps and stalls, and use the clip only to judge what is visible. Check each clip's duration before review, and record any truncated clip again.
