@@ -67,13 +67,14 @@ export class RideEngine {
     this.motion = initialMotion()
     const { points, currentDistanceM, meta } = RouteStore.getState()
     const lapM = points.length ? points[points.length - 1].distanceFromStartM : 0
-    // A partial demo lap cannot serve as a full-lap ghost.
+    // A lap trace needs a continuous ride from the start to the finish.
     this.practiceStartS = null
     if (meta.practice) metricsBuffer.practice = {
       section: meta.practice, routeId: meta.id, routeLengthM: lapM, timeS: null, entrySpeedMs: null,
     }
-    this.laps = !meta.practice && currentDistanceM === 0 && lapM > 0 ? new LapRecorder(lapM) : null
-    this.raceLastLap = !!this.laps && !PacerStore.getState().pacer && !WorkoutStore.getState().workout
+    this.laps = !meta.practice && currentDistanceM === 0 && lapM > 0 &&
+      (!meta.outing || meta.outing.endM === lapM) ? new LapRecorder(lapM) : null
+    this.raceLastLap = !!this.laps && !meta.outing && !PacerStore.getState().pacer && !WorkoutStore.getState().workout
     RideStore.getState().setStatus('waiting')
     const pacer = PacerStore.getState().pacer
     metricsBuffer.pacing = pacer?.kind === 'plan' ? { ...pacer.pacing } : null
@@ -93,6 +94,17 @@ export class RideEngine {
     clearInterval(this.fallback)
     this.raf = 0
     if (this.raceLastLap) PacerStore.setState({ pacer: null }) // the lap ghost belongs to this ride only
+  }
+
+  end(): void {
+    this.stop()
+    const route = RouteStore.getState()
+    const last = metricsBuffer.samples.at(-1)
+    // Keep the exact free-ride endpoint even if End was pressed between samples.
+    if (!route.meta.practice && !WorkoutStore.getState().workout && last && route.totalDistanceM > last.distanceM) {
+      const here = sampleRoute(route.points, route.currentDistanceM)
+      Object.assign(last, { distanceM: route.totalDistanceM, elevationM: here.elevationM, lat: here.lat, lon: here.lon })
+    }
   }
 
   pause(): void {
@@ -241,10 +253,11 @@ export class RideEngine {
       return
     }
 
-    // Past the top the route starts again at the bottom; the ride only ends when the rider ends it.
+    // Bounded rides end on the line. An ordinary ride wraps and keeps going.
     const practice = metricsBuffer.practice
     const nextM = route.currentDistanceM + speedMs * dtS
-    const endFraction = practice ? crossingFraction(route.currentDistanceM, nextM, practice.section.endM) : null
+    const stopM = practice?.section.endM ?? route.meta.outing?.endM
+    const endFraction = stopM === undefined ? null : crossingFraction(route.currentDistanceM, nextM, stopM)
     if (practice && this.practiceStartS === null) {
       const entry = crossingFraction(route.currentDistanceM, nextM, practice.section.startM)
       if (entry !== null) {
@@ -254,7 +267,7 @@ export class RideEngine {
       }
     }
     if (endFraction !== null) dtS *= endFraction
-    route.advance(practice && endFraction !== null ? practice.section.endM - route.currentDistanceM : speedMs * dtS)
+    route.advance(endFraction !== null && stopM !== undefined ? stopM - route.currentDistanceM : speedMs * dtS)
     const { currentDistanceM: routeM, totalDistanceM: distanceM, lap } = RouteStore.getState()
     const pos = sampleRoute(route.points, routeM)
     RideStore.getState().addSample({ dtS, power, speedMs, cadence, heartRate, gradient, distanceM, elevationM: pos.elevationM })
@@ -267,7 +280,8 @@ export class RideEngine {
     }
     SegmentTimer.getState().update(routeM, RideStore.getState().elapsedS, route.points[route.points.length - 1].distanceFromStartM)
     Object.assign(this.debug, { speedMs, stale })
-    const lastLap = this.laps?.update(RideStore.getState().elapsedS, lap, routeM)
+    const boundedLap = !!route.meta.outing && endFraction !== null && this.laps !== null
+    const lastLap = this.laps?.update(RideStore.getState().elapsedS, boundedLap ? 1 : lap, boundedLap ? 0 : routeM)
     if (lastLap) {
       const best = metricsBuffer.bestLap
       if (!best || ghostLapTimeS(lastLap.trace)! < ghostLapTimeS(best)!) {
@@ -293,8 +307,8 @@ export class RideEngine {
       else metricsBuffer.push(sample)
     }
 
-    if (practice && endFraction !== null && this.practiceStartS !== null) {
-      practice.timeS = RideStore.getState().elapsedS - this.practiceStartS
+    if (endFraction !== null) {
+      if (practice && this.practiceStartS !== null) practice.timeS = RideStore.getState().elapsedS - this.practiceStartS
       RideStore.getState().setStatus('finished')
       this.stop()
     }

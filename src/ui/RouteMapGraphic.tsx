@@ -8,11 +8,12 @@ interface RideProgress {
   riddenPath: string
 }
 
-export default function RouteMapGraphic({ name, map, units, progress }: {
+export default function RouteMapGraphic({ name, map, units, progress, coveredPath }: {
   name: string
   map: RouteMapDrawing
   units: 'metric' | 'imperial'
   progress?: RideProgress
+  coveredPath?: string
 }) {
   const bar = scaleBar(map.pxPerM, 120, units)
   const barPx = bar.lengthM * map.pxPerM
@@ -21,10 +22,11 @@ export default function RouteMapGraphic({ name, map, units, progress }: {
 
   return (
     <svg className="route-map" viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} role="img"
-      aria-label={`Map of ${name}${progress ? ', with how far along it you are' : ''}`}>
+      aria-label={`Map of ${name}${progress ? ', with how far along it you are' : coveredPath ? ', with the stretches you covered' : ''}`}>
       <g className="route-map-road">
         <path d={map.path} className="casing" />
         <path d={map.path} className="ahead" />
+        {coveredPath && <path d={coveredPath} className="ridden" />}
         {progress && <path d={progress.riddenPath} className="ridden" />}
       </g>
       {map.badges.map(({ number, distanceM, at: [x, y] }) => {

@@ -35,20 +35,21 @@ export function RouteProgress() {
   const name = RouteStore((s) => s.name)
   const lap = RouteStore((s) => s.lap)
   const practice = RouteStore((s) => s.meta.practice)
+  const outing = RouteStore((s) => s.meta.outing)
   const inRunIn = RouteStore((s) => !!s.meta.practice && s.currentDistanceM < s.meta.practice.startM)
   const units = SettingsStore((s) => s.units)
   const remaining = RouteStore((s) => {
     const end = s.meta.practice
       ? (s.currentDistanceM < s.meta.practice.startM ? s.meta.practice.startM : s.meta.practice.endM)
-      : s.points.at(-1)?.distanceFromStartM ?? 0
+      : s.meta.outing?.endM ?? s.points.at(-1)?.distanceFromStartM ?? 0
     return Math.max(0, fmtDistance(end - s.currentDistanceM, units))
   })
   const pct = RouteStore((s) => (s.points.length ? Math.floor((s.currentDistanceM / s.points[s.points.length - 1].distanceFromStartM) * 100) : 0))
   return (
     <div className="hud-top-item center">
       <span className="hud-label">{practice ? `${name} · Section practice` : lap > 0 ? `${name} · Lap ${lap + 1}` : name}</span>
-      <span className="hud-value">{remaining.toFixed(2)} <small>{distanceUnit(units)} {practice ? (inRunIn ? 'to timed start' : 'to section finish') : 'to the top'}</small></span>
-      {practice ? <span className="hud-sub">Calm conditions</span> : <span className="hud-sub">{pct} % of the distance done</span>}
+      <span className="hud-value">{remaining.toFixed(2)} <small>{distanceUnit(units)} {practice ? (inRunIn ? 'to timed start' : 'to section finish') : outing ? (outing.bend ? `to Bend ${outing.bend}` : 'to planned finish') : 'to the top'}</small></span>
+      {(practice || outing?.powerW !== undefined) ? <span className="hud-sub">Calm conditions</span> : <span className="hud-sub">{pct} % of the distance done</span>}
     </div>
   )
 }

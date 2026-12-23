@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { sampleRoute } from '../route/RouteBuilder'
 import { RouteStore } from '../route/RouteStore'
-import { MAP_PAD, MAP_SIZE, fitFrame, mapHairpinBadges, mapPath, mapSummit } from '../ride/routeMap'
+import { MAP_PAD, MAP_SIZE, fitFrame, mapHairpinBadges, mapLegPath, mapPath, mapSummit } from '../ride/routeMap'
 import { SettingsStore } from '../settings/SettingsStore'
 import { findHairpins } from '../world/roadside'
 import RouteMapGraphic from './RouteMapGraphic'
@@ -29,6 +29,7 @@ export default function RouteMap() {
     if (!route) return null
     const { frame, hairpins, path, summit } = route
     const here = sampleRoute(points, atM)
+    const startM = meta.outing?.startM ?? 0
     const next = hairpins.find((h) => h.distanceM > atM)
     // Give the next bend priority when two labels would overlap.
     const ordered = next ? [next, ...hairpins.filter((h) => h !== next)] : hairpins
@@ -38,10 +39,10 @@ export default function RouteMap() {
         distanceM: atM,
         nextBend: next?.number,
         rider: frame.project(here),
-        riddenPath: mapPath([...points.slice(0, here.index + 1), here], frame),
+        riddenPath: mapLegPath(points, frame, startM, atM),
       },
     }
-  }, [points, atM, route])
+  }, [points, atM, route, meta.outing])
 
   return view && <RouteMapGraphic name={name} units={units} {...view} />
 }

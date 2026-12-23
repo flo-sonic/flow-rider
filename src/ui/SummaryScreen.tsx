@@ -8,7 +8,8 @@ import PacingResultCard from './PacingResultCard'
 import { saveFitFile } from '../ride/export'
 import { metricsBuffer } from '../ride/MetricsBuffer'
 import { buildGhostTrace, ghostLapTimeS, routeKey } from '../ride/ghost'
-import { MIN_HISTORY_DISTANCE_M, isHistoryRide, rideId, toRecord } from '../ride/history'
+import { isHistoryRide, minimumRideDistance, rideId, toRecord } from '../ride/history'
+import { progressFingerprint, type RouteProgressRecord } from '../ride/routeProgress'
 import { clearRideSnapshot } from '../ride/recovery'
 import { ScreenshotStore } from '../ride/screenshots'
 import { SegmentTimer, type SegmentResult } from '../ride/segmentTimer'
@@ -57,7 +58,11 @@ export default function SummaryScreen() {
 
   const hasData = metricsBuffer.length > 0
   const practice = metricsBuffer.practice
-  const kept = !isDemo && isHistoryRide(metricsBuffer.samples) // saved to the history
+  const outing = RouteStore((st) => st.meta.outing)
+  const minDistanceM = minimumRideDistance(outing)
+  const kept = !isDemo && isHistoryRide(metricsBuffer.samples, minDistanceM)
+  const finishedOuting = outing && s.distanceM >= outing.endM - outing.startM
+  const [savedProgress, setSavedProgress] = useState<RouteProgressRecord | null>(null)
 
   // Add the ride to the history (real rides only, not demo mode). Saving the same ride again
   // when this screen remounts replaces its record instead of adding a second one.
@@ -65,8 +70,8 @@ export default function SummaryScreen() {
     if (isDemo || !hasData) return
     const route = RouteStore.getState()
     const lapM = route.points.length ? route.points[route.points.length - 1].distanceFromStartM : 0
-    const ghost = metricsBuffer.bestLap ?? buildGhostTrace(metricsBuffer.samples, lapM)
-    const record = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost, SettingsStore.getState().ftpW)
+    const ghost = metricsBuffer.bestLap ?? (route.meta.outing?.startM ? null : buildGhostTrace(metricsBuffer.samples, lapM))
+    const record = toRecord(metricsBuffer.samples, route.name, training ?? undefined, rampTest ?? undefined, ghost, SettingsStore.getState().ftpW, minDistanceM)
     // The ride is safe in the history now (or too short to keep): drop its crash-recovery copy.
     if (record && metricsBuffer.pacing) record.pacing = metricsBuffer.pacing
     if (record) {
@@ -74,10 +79,24 @@ export default function SummaryScreen() {
         record.practice = practice
         delete record.ghost
       }
-      HistoryStore.getState().save(record).then(
-        () => clearRideSnapshot(),
-        (e) => toast(`Could not save the ride to your history: ${bridgeError(e)}`, 'error'),
-      )
+      const routeId = route.meta.id
+      const startM = outing?.startM ?? 0
+      const distanceM = metricsBuffer.samples.at(-1)?.distanceM ?? 0
+      const endM = finishedOuting ? outing.endM : Math.min(lapM, startM + distanceM)
+      const save = async () => {
+        if (routeId && !practice && !WorkoutStore.getState().workout && endM > startM) {
+          try {
+            const fingerprint = await progressFingerprint(route.points)
+            record.routeProgress = { routeId, fingerprint, lengthM: lapM, startM, endM }
+          } catch (error) {
+            toast(`Could not save your position on the route: ${bridgeError(error)}`, 'error')
+          }
+        }
+        await HistoryStore.getState().save(record)
+        setSavedProgress(record.routeProgress ?? null)
+        await clearRideSnapshot()
+      }
+      void save().catch((e) => toast(`Could not save the ride to your history: ${bridgeError(e)}`, 'error'))
     } else void clearRideSnapshot()
     // On a friends server, a full lap goes to the route's leaderboard (kept if it is your fastest).
     if (record?.ghost && ghostLapTimeS(record.ghost) !== null && bridge) {
@@ -113,9 +132,26 @@ export default function SummaryScreen() {
         <p className="muted">
           {training ? `${training.name} on ${routeName}` : routeName}
           {isDemo && hasData ? ' · Demo ride, not saved to your history' : ''}
-          {!isDemo && hasData && !kept ? ` · Shorter than ${MIN_HISTORY_DISTANCE_M} m, a test ride: not saved to your history` : ''}
+          {!isDemo && hasData && !kept ? ` · Shorter than ${Math.ceil(minDistanceM)} m, a test ride: not saved to your history` : ''}
         </p>
 
+        {outing && (
+          <section className="summary-card">
+            <div>
+              <h3>{finishedOuting ? (outing.bend ? `Reached Bend ${outing.bend}` : 'Reached your planned finish') : 'Ended before the planned finish'}</h3>
+              <p>{fmtDistance(outing.startM, u).toFixed(2)}–{fmtDistance(savedProgress?.endM ?? Math.min(outing.endM, outing.startM + s.distanceM), u).toFixed(2)} {distanceUnit(u)}</p>
+            </div>
+          </section>
+        )}
+        {savedProgress && savedProgress.endM < savedProgress.lengthM && (
+          <section className="summary-card">
+            <div>
+              <h3>Continue this route later</h3>
+              <p>Saved at {fmtDistance(savedProgress.endM, u).toFixed(2)} {distanceUnit(u)}.</p>
+            </div>
+            <Link className="secondary-button" to={`/?route=${encodeURIComponent(savedProgress.routeId)}`}>View route</Link>
+          </section>
+        )}
         {practice && (
           <section className="summary-card">
             <div>

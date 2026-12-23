@@ -327,8 +327,10 @@ code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg
 .practice-picker summary::-webkit-details-marker { display: none; }
 .practice-picker .secondary-button { width: 100%; }
 .practice-bounds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin: var(--space-2) 0; }
-.practice-bounds input { min-width: 0; width: 100%; appearance: textfield; }
-.practice-bounds input::-webkit-inner-spin-button { appearance: none; }
+.practice-bounds input { min-width: 0; width: 100%; }
+:is(.practice-bounds, .ride-plan-fields) input[type="number"] { appearance: textfield; }
+:is(.practice-bounds, .ride-plan-fields) input[type="number"]::-webkit-inner-spin-button,
+:is(.practice-bounds, .ride-plan-fields) input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .practice-picker p { margin: var(--space-2) 0; }
 
 /* Welcome (first launch) */
@@ -591,6 +593,9 @@ kbd { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg
 .seg-foot .ahead { color: var(--fg-success); font-family: var(--font-mono); }
 .seg-foot .behind { color: var(--fg-warning); font-family: var(--font-mono); }
 
+/* Keep the native menu in the app's theme and use the inset chevron for the closed field. */
+select.text-input { color-scheme: dark; }
+:root[data-theme='light']:not(:has(.ride-screen)) select.text-input { color-scheme: light; }
 select.text-input, .practice-picker summary {
   appearance: none; padding-right: 32px; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23a1a1aa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
@@ -625,3 +630,38 @@ select.text-input, .practice-picker summary {
 .phone-connect > p { margin: 0; }
 .phone-pair { padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
 .phone-pair input { max-width: 22rem; font-family: var(--font-mono); }
+
+.ride-planner, .planned-ride {
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-base);
+}
+@media (min-width: 761px) {
+  .home-section.free-ride-section { grid-template-rows: auto auto 1fr; }
+  .free-ride-section > .free-ride-tools { grid-column: 1; grid-row: 2; }
+  .free-ride-section > .home-catalogue { grid-row: 3; }
+  .free-ride-section > .route-preview { grid-row: 2 / span 2; }
+}
+.free-ride-tools { display: grid; gap: var(--space-2); justify-items: start; }
+.ride-planner { width: 100%; container-type: inline-size; }
+.saved-route-map summary { cursor: pointer; margin-bottom: var(--space-2); }
+.ride-planner summary { cursor: pointer; font-weight: 600; }
+.ride-plan-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+@container (min-width: 320px) {
+  .ride-plan-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 680px) {
+  .ride-plan-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.ride-plan-fields > .field { min-width: 0; }
+.ride-plan-fields .text-input { width: 100%; }
+.ride-planner p { margin: var(--space-2) 0 0; }
+.planned-ride { display: grid; gap: var(--space-2); }
+.planned-ride span, .route-plan-label { font-size: var(--text-sm); }
+.route-plan-label { display: block; margin-top: var(--space-2); }

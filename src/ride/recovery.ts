@@ -11,7 +11,7 @@ import { WorkoutStore, type Adjustment } from '../workout/WorkoutStore'
 import type { Workout } from '../workout/workouts'
 import { ghostLapTimeS, isGhostTrace, type GhostTrace } from './ghost'
 import { isPacingResult, type PacingResult } from './pacingResult'
-import { isHistoryRide } from './history'
+import { isHistoryRide, minimumRideDistance } from './history'
 import { metricsBuffer, type RideSample } from './MetricsBuffer'
 import { SegmentTimer } from './segmentTimer'
 
@@ -48,7 +48,7 @@ export function parseSnapshot(text: string | null): RideSnapshot | null {
   if (!Array.isArray(s.routePoints) || s.routePoints.length < 2) return null
   if (!Array.isArray(s.samples) || !s.samples.every((x) => x && isNum(x.timestampS) && isNum(x.power) && isNum(x.distanceM))) return null
   if (s.practice !== undefined && !isPracticeResult(s.practice)) delete s.practice
-  if (!isHistoryRide(s.samples)) return null
+  if (!isHistoryRide(s.samples, minimumRideDistance(s.routeMeta?.outing))) return null
   if (s.pacing !== undefined && !isPacingResult(s.pacing)) delete s.pacing
   const { bestLap, ...snapshot } = s
   return {
@@ -80,7 +80,7 @@ async function write(text: string): Promise<void> {
 /** Writes the ride in progress, if there is one worth keeping. Never throws. */
 export async function saveRideSnapshot(): Promise<void> {
   const snap = currentSnapshot()
-  if (!snap || !isHistoryRide(snap.samples)) return
+  if (!snap || !isHistoryRide(snap.samples, minimumRideDistance(snap.routeMeta.outing))) return
   try {
     await write(JSON.stringify(snap))
   } catch (e) {

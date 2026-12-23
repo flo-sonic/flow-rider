@@ -46,6 +46,14 @@ export function mapPath(points: XZ[], frame: MapFrame, minSpacingPx = 0): string
   return 'M' + coordinates.map((at) => at.map((v) => v.toFixed(1)).join(',')).join('L')
 }
 
+/** Path for one covered interval, including its interpolated ends. */
+export function mapLegPath(points: RoutePoint[], frame: MapFrame, fromM: number, toM: number): string {
+  if (toM <= fromM) return ''
+  const start = sampleRoute(points, fromM)
+  const end = sampleRoute(points, toM)
+  return mapPath([start, ...points.slice(start.index + 1, end.index + 1), end], frame)
+}
+
 /** Place bends in priority order, skipping numbers that would overlap. */
 export function mapHairpinBadges(points: RoutePoint[], hairpins: Hairpin[], frame: MapFrame): MapBadge[] {
   const badges: MapBadge[] = []

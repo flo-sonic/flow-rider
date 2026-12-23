@@ -124,4 +124,32 @@ describe('RideEngine sensor and finish recording', () => {
     expect(metricsBuffer.samples.at(-1)?.distanceM).toBeCloseTo(finish, 8)
     expect(metricsBuffer.bestLap).toBeNull()
   })
+
+  it('starts a new activity at the bookmark and records only the final stretch', () => {
+    engine.stop()
+    const { points } = RouteStore.getState()
+    const endM = points.at(-1)!.distanceFromStartM
+    const startM = endM - 40
+    RouteStore.getState().load(points, 'Continued road', { outing: { startM, endM } })
+    engine.start()
+    expect(RouteStore.getState()).toMatchObject({ currentDistanceM: startM, totalDistanceM: 0 })
+    while (RideStore.getState().status !== 'finished' && clockMs < 120000) step(200)
+    expect(RideStore.getState().status).toBe('finished')
+    expect(RouteStore.getState()).toMatchObject({ currentDistanceM: endM, lap: 0, totalDistanceM: 40 })
+    expect(metricsBuffer.samples.at(-1)?.distanceM).toBe(40)
+    expect(metricsBuffer.bestLap).toBeNull()
+    expect(metricsBuffer.practice).toBeNull()
+  })
+
+  it('keeps an exact lap trace when a time-based plan covers the whole road', () => {
+    engine.stop()
+    const { points } = RouteStore.getState()
+    const endM = points.at(-1)!.distanceFromStartM
+    RouteStore.getState().load(points, 'Planned full route', { outing: { startM: 0, endM, powerW: 200 } })
+    engine.start()
+    while (RideStore.getState().status !== 'finished' && clockMs < 120000) step(200)
+    expect(RideStore.getState().status).toBe('finished')
+    expect(ghostLapTimeS(metricsBuffer.bestLap!)).toBeCloseTo(RideStore.getState().elapsedS, 7)
+  })
+
 })

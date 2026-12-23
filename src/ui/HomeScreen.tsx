@@ -3,7 +3,7 @@ import flandersStill from '../assets/checkpoints/flanders.jpg'
 import richmondStill from '../assets/checkpoints/richmond.jpg'
 import stelvioStill from '../assets/checkpoints/stelvio.jpg'
 import { routeEnvironment, routePreviews } from '../world/environment/Environment'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { fetchElevations } from '../route/ElevationSource'
 import { fetchRoute, relationQuery } from '../route/OSMFetcher'
@@ -12,6 +12,7 @@ import { ImportedRoutes } from '../route/ImportedRoutes'
 import { buildRoute, haversineM, resampleWaypoints, routeStats, type RoutePoint, type Waypoint } from '../route/RouteBuilder'
 import { RouteStore, type SurfaceRun } from '../route/RouteStore'
 import { estimateRideTimeS, typicalPowerW } from '../route/estimate'
+import { planRide, type RideOuting, type RidePlan } from '../route/ridePlanner'
 import { PRESETS } from '../route/presets'
 import { HistoryStore } from '../ride/HistoryStore'
 import { PacerStore, type Pacer } from '../ride/PacerStore'
@@ -41,6 +42,7 @@ import ElevationProfile from './ElevationProfile'
 import { useFriendsLeaderboard } from './FriendsLeaderboard'
 import RouteSegments from './RouteSegments'
 import PracticePicker from './PracticePicker'
+import RidePlanner, { planDestination, SavedRouteMap, useRouteProgress, validPlannerInputs, type PlannerInputs, type SavedProgress } from './RidePlanner'
 import { MIN_SECTION_M, validSection, type PracticeSection } from '../ride/sectionPractice'
 import WorkoutChart from './WorkoutChart'
 import { toast } from './toast'
@@ -65,6 +67,16 @@ export default function HomeScreen() {
   const firstRunDone = SettingsStore((s) => s.firstRunDone)
   const units = SettingsStore((s) => s.units)
   const imported = ImportedRoutes((s) => s.routes)
+  const routes = useMemo<RouteChoice[]>(() => [...PRESETS, ...imported], [imported])
+  const progress = useRouteProgress(routes)
+  const riderMassKg = SettingsStore((s) => s.riderMassKg)
+  const bikeMassKg = SettingsStore((s) => s.bikeMassKg)
+  const cdaPreset = SettingsStore((s) => s.cdaPreset)
+  const [plannerOpen, setPlannerOpen] = useState(false)
+  const [planner, setPlanner] = useState<PlannerInputs>(() => {
+    const { ridePlanPowerW, ftpW } = SettingsStore.getState()
+    return { minutes: '45', power: String(ridePlanPowerW ?? Math.max(1, Math.round(ftpW * 0.75))), reserve: 5, start: 'bottom' }
+  })
   const [selectedId, setSelectedId] = useState(() => incoming?.routeId ?? RouteStore.getState().meta.id ?? PRESETS[0].id)
   // Which section's "Import a route…" opened the dialog; the imported route gets selected there.
   const [customFor, setCustomFor] = useState<'free' | 'training' | null>(null)
@@ -77,6 +89,7 @@ export default function HomeScreen() {
   const [duration, setDuration] = useState(0)
   const [pickingRoute, setPickingRoute] = useState(false)
   const screen = useRef<HTMLDivElement>(null)
+  const freePreview = useRef<HTMLElement>(null)
 
   // Back from a demo ride: listen to the real devices again (this also reconnects remembered ones).
   useEffect(() => {
@@ -93,11 +106,29 @@ export default function HomeScreen() {
 
   useEffect(() => { if (incoming) setSelectedId(incoming.routeId) }, [incoming])
 
+  const planning = plannerOpen && !showTraining
+  const plans = useMemo(() => {
+    if (!planning || !validPlannerInputs(planner)) return undefined
+    const config = physicsConfig({ riderMassKg, bikeMassKg, cdaPreset })
+    const budgetS = (Number(planner.minutes) - planner.reserve) * 60
+    return new Map(routes.map((route) => {
+      const start = planner.start === 'resume' ? progress.get(route.id)?.resumeM : planner.start
+      return [route.id, start === undefined ? null : planRide(route.points, route.hairpins, Number(planner.power),
+        config, budgetS, start, units === 'metric' ? 1000 : 1609.344)]
+    }))
+  }, [planning, planner, riderMassKg, bikeMassKg, cdaPreset, routes, progress, units])
+
   if (!firstRunDone) return <Navigate to="/welcome" replace />
 
-  const routes: RouteChoice[] = [...PRESETS, ...imported]
   const requestedRoute = params.get('route')
   const selected = routes.find((r) => r.id === (requestedRoute ?? selectedId)) ?? routes[0]
+  const selectRoute = (id: string) => {
+    setSelectedId(id)
+    if (requestedRoute) setParams({})
+    if (window.matchMedia('(max-width: 760px)').matches) freePreview.current?.scrollIntoView({ block: 'start' })
+  }
+  const latestBookmark = routes.filter((route) => progress.get(route.id)?.resumeM !== undefined)
+    .sort((a, b) => progress.get(b.id)!.updatedAt - progress.get(a.id)!.updatedAt)[0]
   const trainingRoute = routes.find((r) => r.id === trainingRouteId) ?? routes[0]
   const { min, max } = durationOptions[duration]
   const workouts = WORKOUTS.filter((w) => {
@@ -116,7 +147,7 @@ export default function HomeScreen() {
           <Link to="/" className={showTraining ? '' : 'active'} aria-current={showTraining ? undefined : 'page'}>Free ride</Link>
           <Link to="/?mode=training" className={showTraining ? 'active' : ''} aria-current={showTraining ? 'page' : undefined}>Training</Link>
         </nav>
-        {!showTraining ? <section className="home-section" aria-labelledby="free-ride-title">
+        {!showTraining ? <section className="home-section free-ride-section" aria-labelledby="free-ride-title">
           <div className="route-heading">
             <div>
               <h1 id="free-ride-title">Free ride</h1>
@@ -124,9 +155,17 @@ export default function HomeScreen() {
             </div>
             <button className="secondary-button" onClick={() => setCustomFor('free')}>Import a route…</button>
           </div>
-          <RoutePreview route={selected} workout={null} />
+          <div className="free-ride-tools">
+            <RidePlanner open={plannerOpen} onOpen={setPlannerOpen} inputs={planner} onChange={setPlanner} hasBookmarks={!!latestBookmark} />
+            {latestBookmark && latestBookmark.id !== selected.id && (
+              <button className="secondary-button" onClick={() => selectRoute(latestBookmark.id)}>
+                View saved position on {latestBookmark.name}
+              </button>
+            )}
+          </div>
+          <RoutePreview route={selected} workout={null} panelRef={freePreview} plan={plans?.get(selected.id)} progress={progress.get(selected.id)} />
           <div className="home-catalogue">
-            <RouteGrid routes={routes} selectedId={selected.id} onSelect={(id) => { setSelectedId(id); if (requestedRoute) setParams({}) }} units={units} />
+            <RouteGrid routes={routes} selectedId={selected.id} onSelect={selectRoute} units={units} plans={plans} />
             <p className="attribution">
               Road geometry © OpenStreetMap contributors (ODbL). Elevation: SRTM / EU-DEM terrain data. Preset routes work offline.
             </p>
@@ -230,34 +269,46 @@ function RecoverRide() {
   )
 }
 
-function RouteGrid({ routes, selectedId, onSelect, units }: {
+function RouteGrid({ routes, selectedId, onSelect, units, plans }: {
   routes: RouteChoice[]; selectedId: string; onSelect: (id: string) => void; units: Settings['units']
+  plans?: ReadonlyMap<string, RidePlan | null>
 }) {
   return (
     <div className="route-grid">
-      {routes.map((r) => (
-        <button
-          key={r.id}
-          className={`route-card ${r.id === selectedId ? 'selected' : ''}`}
-          aria-pressed={r.id === selectedId}
-          onClick={() => onSelect(r.id)}
-        >
-          <ElevationProfile points={r.points} width={360} height={110} className="route-thumb" stretch />
-          <div className="route-name">{r.name}</div>
-          <div className="route-sub">{r.subtitle}</div>
-          <div className="route-stats">
-            <span><b>{fmtDistance(r.distanceM, units).toFixed(1)}</b> {distanceUnit(units)}</span>
-            <span><b>{Math.round(fmtElevation(r.elevationGainM, units))}</b> {elevationUnit(units)} ↑</span>
-            <span><b>{((r.elevationGainM / r.distanceM) * 100).toFixed(1)}</b> % avg</span>
-          </div>
-        </button>
-      ))}
+      {routes.map((r) => {
+        const plan = plans?.get(r.id)
+        return (
+          <button
+            key={r.id}
+            className={`route-card ${r.id === selectedId ? 'selected' : ''}`}
+            aria-pressed={r.id === selectedId}
+            onClick={() => onSelect(r.id)}
+          >
+            <ElevationProfile points={r.points} width={360} height={110} className="route-thumb" stretch />
+            <div className="route-name">{r.name}</div>
+            <div className="route-sub">{r.subtitle}</div>
+            <div className="route-stats">
+              <span><b>{fmtDistance(r.distanceM, units).toFixed(1)}</b> {distanceUnit(units)}</span>
+              <span><b>{Math.round(fmtElevation(r.elevationGainM, units))}</b> {elevationUnit(units)} ↑</span>
+              <span><b>{((r.elevationGainM / r.distanceM) * 100).toFixed(1)}</b> % avg</span>
+            </div>
+            {plans && <span className="route-plan-label">{plan
+              ? `${planDestination(plan, r.distanceM, units)} · ${Math.ceil(plan.timeS / 60)} min`
+              : 'No plan for these settings'}</span>}
+          </button>
+        )
+      })}
     </div>
   )
 }
 
 /** The selected route, ride settings, and ways to start. */
-function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout | null }) {
+function RoutePreview({ route, workout, plan, progress, panelRef }: {
+  route: RouteChoice; workout: Workout | null
+  plan?: RidePlan | null
+  progress?: SavedProgress
+  panelRef?: Ref<HTMLElement>
+}) {
   const request = useLocation().state?.section as { routeId: string; bounds: PracticeSection } | undefined
   const initialSection = request?.routeId === route.id && validSection(request.bounds, route.distanceM) ? request.bounds : undefined
   const navigate = useNavigate()
@@ -289,15 +340,19 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   const waitingFor = !powerSource && (['trainer', 'power'] as const).find((t) => devices[t].status === 'connecting' || devices[t].status === 'reconnecting')
   const still = workout ? checkpointStill[route.id] : undefined
 
-  const start = async (demo: MockBehaviour | null = null, demoStartM = 0, practice?: PracticeSection) => {
-    if (startPending.current || (!demoStartM && !practice && !ready)) return
+  const start = async (demo: MockBehaviour | null = null, demoStartM = 0, practice?: PracticeSection, outing?: RideOuting) => {
+    if (startPending.current || (!demoStartM && !practice && !outing && !ready)) return
     startPending.current = true
     setStarting(true)
     try {
-      if (demo) await setActiveSource(new MockSensorSource(demo, workout ? currentTargetW : undefined))
+      if (demo) {
+        const source = new MockSensorSource(demo, workout ? currentTargetW : undefined)
+        if (outing?.powerW !== undefined) source.targetPower = outing.powerW
+        await setActiveSource(source)
+      }
       WorkoutStore.setState({ workout })
-      PacerStore.setState({ pacer: demoStartM || practice ? null : pacer })
-      RouteStore.getState().load(route.points, route.name, { id: route.id, subtitle: route.subtitle, hairpins: route.hairpins, surfaces: route.surfaces, practice })
+      PacerStore.setState({ pacer: demoStartM || practice || outing ? null : pacer })
+      RouteStore.getState().load(route.points, route.name, { id: route.id, subtitle: route.subtitle, hairpins: route.hairpins, surfaces: route.surfaces, practice, outing })
       SegmentTimer.getState().setSegments(SegmentStore.getState().byRoute[route.id]?.segments ?? [])
       navigate('/ride', { state: { demoStartM } })
     } catch (e) {
@@ -308,7 +363,7 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
   }
 
   return (
-    <aside className="route-preview" aria-label="Selected route">
+    <aside ref={panelRef} className="route-preview" aria-label="Selected route">
       <div className="preview-kicker">{workout ? `Training · ${workout.name}` : 'Selected route'}</div>
       {draftName === null ? (
         <h2>{route.name}</h2>
@@ -335,9 +390,24 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
         {imported && <button className="link-button" onClick={() => setDraftName(route.name)}>Rename</button>}
         {imported && <button className="link-button" onClick={() => ImportedRoutes.getState().remove(route.id)}>Remove route</button>}
       </p>
+      {plan && (
+        <div className="planned-ride">
+          <strong>{planDestination(plan, route.distanceM, u)} · about {Math.ceil(plan.timeS / 60)} min</strong>
+          <span>{fmtDistance(plan.startM, u).toFixed(2)}–{fmtDistance(plan.endM, u).toFixed(2)} {distanceUnit(u)} · {plan.powerW} W · calm</span>
+          <button className="primary-button" disabled={starting} onClick={() => void start(powerSource ? null : 'interactive', 0, undefined, plan)}>
+            {powerSource ? 'Start planned ride' : 'Start planned demo'}
+          </button>
+        </div>
+      )}
+      {progress?.resumeM !== undefined && (
+        <button className="secondary-button" disabled={starting} onClick={() => void start(powerSource ? null : 'interactive', 0, undefined,
+          { startM: progress.resumeM!, endM: route.distanceM })}>
+          {powerSource ? 'Continue from' : 'Demo from'} {fmtDistance(progress.resumeM, u).toFixed(2)} {distanceUnit(u)}
+        </button>
+      )}
       {powerSource && (
         <button className="primary-button big start-button" disabled={!ready || starting} onClick={() => void start()}>
-          Start ride
+          {progress?.resumeM !== undefined ? 'Start from the beginning' : 'Start ride'}
         </button>
       )}
       {still && (
@@ -346,7 +416,17 @@ function RoutePreview({ route, workout }: { route: RouteChoice; workout: Workout
           <figcaption>{still.caption}</figcaption>
         </figure>
       )}
-      <ElevationProfile points={route.points} segments={segments} width={360} height={130} className="preview-profile" />
+      <ElevationProfile points={route.points} segments={plan ? [plan] : segments}
+        markerM={plan?.endM ?? progress?.resumeM} width={360} height={130} className="preview-profile" />
+      {progress && <>
+        <p className="preview-note">
+          Covered {fmtDistance(progress.coveredM, u).toFixed(2)} of {fmtDistance(route.distanceM, u).toFixed(2)} {distanceUnit(u)} in {progress.outings} {progress.outings === 1 ? 'ride' : 'rides'}.
+        </p>
+        <details className="saved-route-map">
+          <summary>Show road covered</summary>
+          <SavedRouteMap points={route.points} name={route.name} hairpins={route.hairpins} progress={progress} units={u} />
+        </details>
+      </>}
       <dl className="preview-stats">
         <div><dt>Distance</dt><dd>{fmtDistance(route.distanceM, u).toFixed(1)} <small>{distanceUnit(u)}</small></dd></div>
         <div><dt>Climbing</dt><dd>{Math.round(fmtElevation(route.elevationGainM, u))} <small>{elevationUnit(u)}</small></dd></div>
