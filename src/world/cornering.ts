@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { RoutePath } from './RoutePath'
 import { Spring } from './RiderAvatar'
+import { FRONT_AXLE_Z, REAR_AXLE_Z } from './riderBike'
 
 const G = 9.81
 const MAX_LEAN = 0.6 // rad (~35°), approached softly rather than hit
@@ -8,7 +9,6 @@ const YAW_OMEGA = 10 // rad/s: the bike turns in over ~0.3 s instead of snapping
 const LEAN_OMEGA = 6 // rad/s: the lean builds and settles over ~0.5 s
 const LEAN_WINDOW_S = 0.4 // corner sharpness is averaged over the road ridden in this time…
 const LEAN_WINDOW_MIN_M = 4 // …but at least this far, so a kink between two route points never spikes it
-const WHEELBASE_M = 1 // the avatar's wheels sit 0.5 m either side of its origin
 
 const pos = new THREE.Vector3()
 const tan = new THREE.Vector3()
@@ -52,10 +52,10 @@ export class Cornering {
 
   /** Nose-up pitch (rad) of the bike on the road at d: the slope between its two wheels. */
   pitchAt(d: number): number {
-    this.path.sample(d + WHEELBASE_M / 2, pos, tan)
+    this.path.sample(d + FRONT_AXLE_Z, pos, tan)
     const front = pos.y
-    this.path.sample(d - WHEELBASE_M / 2, pos, tan)
-    return Math.atan2(front - pos.y, WHEELBASE_M)
+    this.path.sample(d + REAR_AXLE_Z, pos, tan)
+    return Math.atan2(front - pos.y, FRONT_AXLE_Z - REAR_AXLE_Z)
   }
 
   /** Bike heading (rad about +y). */
