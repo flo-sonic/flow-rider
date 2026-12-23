@@ -1,8 +1,10 @@
 // Ride history: one small record per finished ride (key facts only, no per-second data).
 // Pure list operations; HistoryStore handles loading and saving.
+import { isRouteProgress, type RouteProgressRecord } from './routeProgress'
 import type { TrainingResult } from '../workout/result'
 import { isGhostTrace, type GhostTrace } from './ghost'
 import { isPracticeResult, type PracticeResult } from './sectionPractice'
+import type { RideOuting } from '../route/ridePlanner'
 import type { RideSample } from './MetricsBuffer'
 import { summarize, type RideSummary } from './summary'
 import { isPacingResult, type PacingResult } from './pacingResult'
@@ -11,6 +13,7 @@ import { isZoneSplit, zoneSplit, type ZoneSplit } from './weeklyGoal'
 export interface RideRecord {
   id: string // first sample's timestamp: saving the same ride again replaces it
   practice?: PracticeResult
+  routeProgress?: RouteProgressRecord
   startedAt: number // unix seconds
   routeName: string
   summary: RideSummary
@@ -29,18 +32,23 @@ export interface FtpTestResult { bestMinuteW: number; ftpW: number }
 /** Shorter rides are tests (pairing, a quick spin), not kept in the history. */
 export const MIN_HISTORY_DISTANCE_M = 100
 
+/** A very short final stretch is worth keeping when the rider reaches its finish. */
+export const minimumRideDistance = (outing?: RideOuting) =>
+  outing ? Math.min(MIN_HISTORY_DISTANCE_M, outing.endM - outing.startM) : MIN_HISTORY_DISTANCE_M
+
 /** Whether a ride is long enough to be kept in the history. */
-export const isHistoryRide = (samples: RideSample[]) => (samples.at(-1)?.distanceM ?? 0) >= MIN_HISTORY_DISTANCE_M
+export const isHistoryRide = (samples: RideSample[], minimumM = MIN_HISTORY_DISTANCE_M) =>
+  minimumM > 0 && (samples.at(-1)?.distanceM ?? 0) >= minimumM
 
 export const rideId = (samples: RideSample[]): string | null => (samples.length ? String(samples[0].timestampS) : null)
 
 /** The record for a finished ride, or null when it has no data or is a short test ride. */
 export function toRecord(
   samples: RideSample[], routeName: string, training?: TrainingResult, ftpTest?: FtpTestResult, ghost?: GhostTrace | null,
-  ftpW?: number,
+  ftpW?: number, minimumM = MIN_HISTORY_DISTANCE_M,
 ): RideRecord | null {
   const id = rideId(samples)
-  if (!id || !isHistoryRide(samples)) return null
+  if (!id || !isHistoryRide(samples, minimumM)) return null
   const record: RideRecord = { id, startedAt: samples[0].timestampS, routeName, summary: summarize(samples) }
   if (training) record.training = training
   if (ftpTest) record.ftpTest = ftpTest
@@ -98,6 +106,7 @@ export function parseRides(raw: unknown): RideRecord[] {
     const out = { ...r }
     const t = out.training
     if (t !== undefined && !(typeof t?.name === 'string' && Array.isArray(t.efforts))) delete out.training
+    if (out.routeProgress !== undefined && !isRouteProgress(out.routeProgress)) delete out.routeProgress
     if (out.practice !== undefined && !isPracticeResult(out.practice)) delete out.practice
     const f = out.ftpTest
     if (f !== undefined && !(typeof f?.ftpW === 'number' && f.ftpW > 0 && typeof f.bestMinuteW === 'number')) delete out.ftpTest

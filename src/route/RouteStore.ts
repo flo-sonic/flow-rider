@@ -1,10 +1,12 @@
 import { practiceEntryM, type PracticeSection } from '../ride/sectionPractice'
+import type { RideOuting } from './ridePlanner'
 import { create } from 'zustand'
 import { type RoutePoint, sampleRoute, segmentIndexAt } from './RouteBuilder'
 
 /** What the 3D world needs to know about the route besides its points. */
 export interface RouteMeta {
   practice?: PracticeSection
+  outing?: RideOuting
   id?: string // preset or imported route id
   subtitle?: string // "Start → End (ref)": town signs at either end
   hairpins?: number // official count of numbered hairpins (famous climbs)
@@ -37,8 +39,8 @@ export const RouteStore = create<RouteState>((set, get) => ({
   lap: 0,
   totalDistanceM: 0,
 
-  load: (points, name, meta = {}, startM = 0) => {
-    // A demo preview starts partway along the route with zero distance ridden.
+  load: (points, name, meta = {}, startM = meta.outing?.startM ?? 0) => {
+    // A mid-route start still begins with zero distance ridden.
     const currentDistanceM = startM > 0 && startM < (points.at(-1)?.distanceFromStartM ?? 0) ? startM : 0
     set({ points, name, meta, currentIndex: segmentIndexAt(points, currentDistanceM), currentDistanceM, lap: 0, totalDistanceM: 0 })
   },
@@ -50,7 +52,8 @@ export const RouteStore = create<RouteState>((set, get) => ({
     let d = currentDistanceM + distanceDeltaM
     let laps = lap
     let i = currentIndex
-    if (meta.practice) d = Math.min(d, meta.practice.endM)
+    const stopM = meta.practice?.endM ?? meta.outing?.endM
+    if (stopM !== undefined) d = Math.min(d, stopM)
     else if (end > 0 && d >= end) {
       const wraps = Math.floor(d / end)
       d -= wraps * end
@@ -58,7 +61,8 @@ export const RouteStore = create<RouteState>((set, get) => ({
       i = 0
     }
     while (i < points.length - 2 && points[i + 1].distanceFromStartM <= d) i++
-    set({ currentDistanceM: d, currentIndex: i, lap: laps, totalDistanceM: meta.practice ? d - practiceEntryM(meta.practice) : totalDistanceM + distanceDeltaM })
+    const startM = meta.practice ? practiceEntryM(meta.practice) : meta.outing?.startM
+    set({ currentDistanceM: d, currentIndex: i, lap: laps, totalDistanceM: startM === undefined ? totalDistanceM + distanceDeltaM : d - startM })
   },
 
   currentGradient: () => {
@@ -73,7 +77,8 @@ export const RouteStore = create<RouteState>((set, get) => ({
     if (!points.length) return 0
     const end = points[points.length - 1].distanceFromStartM
     const ahead = currentDistanceM + seconds * speedMs
-    const at = meta.practice ? Math.min(ahead, meta.practice.endM) : end > 0 ? ahead % end : ahead
+    const stopM = meta.practice?.endM ?? meta.outing?.endM
+    const at = stopM !== undefined ? Math.min(ahead, stopM) : end > 0 ? ahead % end : ahead
     return points[segmentIndexAt(points, at)].gradientPercent
   },
 }))

@@ -29,6 +29,23 @@ bottom for another lap; the ride ends when you end it.
 Routes with a mapped world list **Preview** buttons (e.g. "Preview lower switchbacks") that start
 a demo ride at that point.
 
+### Plan a ride by time
+
+Open **Plan a ride by time** in Free ride. Set your available minutes, steady power and time
+in reserve. The route cards show the estimated finish at that power in calm conditions. Choose
+a route from the start, plan a shorter approach to its finish, or plan onward from a saved
+position. The ride ends at the planned point. Your actual time depends on how you ride, and the
+power you enter is used for the estimate. The demo starts at that power.
+
+### Continue a route
+
+After saving a real free ride that ends partway along a route, select the route again and choose
+**Continue from**. You start at the saved position and record a new activity. The route preview’s
+**Show road covered** map highlights the stretches you’ve ridden across saved activities.
+**Start from the beginning** starts a regular ride. A mid-route start counts toward road coverage
+and the distance you ride goes into your history and FIT export. Full-lap records require a
+continuous ride from the start.
+
 ## Trainings
 
 **Training** offers twenty-four trainings (2 × 20 threshold, 4 × 5 VO2max, Seiler 4 × 8s, 30/15s,
