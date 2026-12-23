@@ -60,6 +60,7 @@ export function buildSkyDome(): THREE.Mesh {
       bottom: { value: new THREE.Color(0x9fb3c2) },
       sunDir: { value: SUN_DIRECTION.clone() },
       glow: { value: 1 },
+      veil: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -71,7 +72,7 @@ export function buildSkyDome(): THREE.Mesh {
     fragmentShader: /* glsl */ `
       uniform sampler2D clouds;
       uniform float cover;
-      uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; uniform vec3 sunDir; uniform float glow;
+      uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; uniform vec3 sunDir; uniform float glow; uniform float veil;
       varying vec3 vDir;
       void main() {
         float h = vDir.y;
@@ -93,6 +94,7 @@ export function buildSkyDome(): THREE.Mesh {
           float cloud = texture2D(clouds, uv).r * smoothstep(0.14, 0.33, h);
           col = mix(col, horizon * 1.24, cloud * 0.68);
         #endif
+        col = mix(col, horizon, veil); // fog hides the clouds behind an even grey
         float s = max(dot(normalize(vDir), sunDir), 0.0);
         col += vec3(1.0, 0.92, 0.75) * (pow(s, 600.0) * 1.2 + pow(s, 12.0) * 0.18) * glow;
         gl_FragColor = vec4(col, 1.0);

@@ -4,7 +4,21 @@
 
 **Steps 06–08 · Implemented on the two flagships.** Step 5C merged in PR #94 and the owner confirmed completion. The previous report still lacks the final AC two-lap record for `1acb6a041dc9`. Preserve the historical result below.
 
-**Expansion blocked · 5 of 12 checks passed.** The first [step 09 qualification](#step-09-qualification--22-december-2026) on source digest `d21e9cd94965` failed. See the [joint acceptance table](#4-joint-acceptance-gate).
+**Expansion blocked · 5 of 12 checks passed.** The first [step 09 qualification](#step-09-qualification--22-december-2026) on source digest `d21e9cd94965` failed. See the [joint acceptance table](#4-joint-acceptance-gate). [Fixes for Q1, Q3 and Q4](#q1-q3-and-q4-fixes--22-december-2026) await the next attempt.
+
+### Q1, Q3 and Q4 fixes · 22 December 2026
+
+[Evidence folder](../reports/q1-q3-q4) · [Access road](../reports/q1-q3-q4/access.jpg) · [Night](../reports/q1-q3-q4/night.jpg) · [Fog](../reports/q1-q3-q4/fog.jpg) · [Reproduction steps](../scripts/flagship/README.md#joint-qualification-step-09)
+
+**Scope.** Branched from `main` at `f993b10`. Each change follows a flagship feature switch: the buildings follow `features.facilities`, the rail ends `features.circuit`, and night and fog `features.lighting`. The other eleven presets render as before. These stills change no step 09 cell. Only a repeat qualification can.
+
+**Q1 · Access return.** OSM buildings in the Grand Prix grounds now become flat-roofed, light-clad service blocks without shutters, window boxes or gardens. The grounds cover the paddock and medical centre, the blocks behind the grandstands and the hotel and service yard east of the pits. Every grandstand footprint without a modelled stand gets the same treatment, so the two curved stands on the Grand Prix circuit no longer look like brick houses. The Nürburg village north of the grounds keeps its houses. The medical centre keeps its mapped place by the road at 3.52 km. Where the track meets the access road at 2.85 and 4.78 km, the circuit rail now ends at a post and its three bands ramp into the ground over 8 m, flared 1.2 m away from the asphalt. The access road's own generated rail still ends square at about 2.87 km.
+
+**Q3 · Night.** Between sun elevations of −5° and −11°, the ambient fill fades to 25%, the sky fill to 65% and the moonlight to 80%. The unlit painted crowns follow the same light and take a blue moonlit tint. The plastered façade at Stelvio 0.18 km now renders at 26% of its morning brightness, against 52% before. The trees at Nürburgring 9.12 km render at 25%, against 63%. The lamps, road markings and night sky are unchanged.
+
+**Q4 · Fog.** Fog from the weather codes now adds ground mist to the cloud haze. Visibility drops to about 290 m, where rain still shows about 1.2 km. The sky closes to an even grey with the sun hidden. Far ridges take the sky's horizon colour instead of standing out as a darker band.
+
+**Checks.** `npm run typecheck` and all 579 tests pass. New tests cover the paddock plan, the four rail terminals and the fog flag. Weather stills at all nine stations match the attempt 1 stills pixel for pixel in morning, overcast, sunset and rain. Snow differs by 0.1 grey levels from random flakes. At Nürburgring 0.18 km, the only change is the paddock block in place of the barn. Renderer programs and lamp switching match attempt 1. The transition clips flag the same frames as attempt 1 at the sunset and rain onsets, and none at fog or night. Clips that open after the previous station's night brighten more steeply in their first second, because night now starts darker.
 
 ### Step 09 qualification · 22 December 2026
 
@@ -37,10 +51,10 @@
 
 **Open issues.** No tracker issues exist yet. The references below are local.
 
-- **Q1 · Nürburgring access return.** Replace the generic farmhouses at 2.88–3.72 km and ease the rail ends at 2.85 and 4.78 km. Criterion 1.
+- **Q1 · Nürburgring access return.** Replace the generic farmhouses at 2.88–3.72 km and ease the rail ends at 2.85 and 4.78 km. Criterion 1. [Fix ready](#q1-q3-and-q4-fixes--22-december-2026).
 - **Q2 · Sustained frame time.** Stations show no regression from 5C, but the 5C two-lap ride passed 113 of 125 windows with CPU limits down to 48%. Ride the candidate and `edb8d82` back to back on the continuous Stelvio route with Docker, other agent sessions and the development app closed, on AC, after a cool-down. That separates any cost the cloud field and weather lighting add under rain from machine load. A comparison ride on `edb8d82` started at 19:53. WindowServer, Chrome and Orca became busy at the same time. Blocks fell to 24–34 fps with up to 40 stalls each, so the ride was stopped at 8 km and does not count. Criteria 2 and 5.
-- **Q3 · Night fallback.** Darken foliage, façades and rock with the sky. Criterion 4.
-- **Q4 · Fog.** Make fog read distinctly from rain and overcast. Criterion 4.
+- **Q3 · Night fallback.** Darken foliage, façades and rock with the sky. Criterion 4. [Fix ready](#q1-q3-and-q4-fixes--22-december-2026).
+- **Q4 · Fog.** Make fog read distinctly from rain and overcast. Criterion 4. [Fix ready](#q1-q3-and-q4-fixes--22-december-2026).
 - **Q5 · Nürburgring plateau.** Run two laps to show that geometries stop growing. Criterion 5.
 
 ### Circuit and lighting · 22 December 2026

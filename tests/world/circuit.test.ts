@@ -78,6 +78,8 @@ describe('curated Nürburgring', () => {
     expect(kerbs).toBeGreaterThan(100)
     expect(group.userData.circuit.kerbs).toBe(kerbs)
     expect(group.userData.circuit.marshals).toBeGreaterThan(0)
+    // Both rails bend into the ground where the paddock road leaves and rejoins the track.
+    expect(group.userData.circuit.terminals).toBe(4)
     path.sample(19760,p,new THREE.Vector3())
     expect(exclusion.blocked(p.x,p.z)).toBe(true)
     path.sample(3600,p,new THREE.Vector3())

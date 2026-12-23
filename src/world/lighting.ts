@@ -18,6 +18,7 @@ export interface Lighting {
   hemiIntensity: number
   ambient: number
   fogDensity: number
+  mist: number // 0..1: ground fog, beyond the haze of cloud and rain
   exposure: number
 }
 
@@ -101,6 +102,7 @@ export function computeLighting(sunElevationDeg: number, sunAzimuthDeg: number, 
     hemiIntensity: lerp(a.hemiI, b.hemiI, t) * (1 - 0.15 * grey),
     ambient: lerp(a.ambient, b.ambient, t) + 0.12 * grey,
     fogDensity: Math.min(fog, 0.02),
+    mist: weather?.fog ? 1 : 0,
     exposure: lerp(a.exposure, b.exposure, t),
   }
 }

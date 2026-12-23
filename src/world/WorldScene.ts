@@ -69,6 +69,14 @@ const HAZE_PER_FOG = 0.006 // far haze per metre, per unit of the near fog's den
 const MAPPED_FOG = 0.27 // clear air near the rider on mapped routes; distance comes from the haze
 const MAPPED_HAZE_PER_FOG = 0.29 // about 6 km per e-fold of the remaining haze in clear weather
 const MAPPED_TILE_EDGE_M = 700 // where the skyline takes over from local terrain tiles
+// Ground fog on the flagship routes: about 300 m to a blank wall, where rain keeps over a kilometre.
+const MAPPED_MIST = 0.0045
+// Night on the flagship routes: the moon lights the road, not the whole valley, so the fill light
+// that keeps day shadows open drops with the sky and the painted crowns take the moon's colour.
+const NIGHT_AMBIENT = 0.25
+const NIGHT_HEMI = 0.65
+const NIGHT_MOON = 0.8
+const NIGHT_CANOPY = new THREE.Color(0.62, 0.72, 1)
 // Flyover video: a drone behind and above the rider, facing along where the road heads over
 // the next few hundred metres rather than every bend, so it glides through hairpins.
 const DRONE_BACK = 55
@@ -115,6 +123,7 @@ export class WorldScene {
   private world = new THREE.Group()
   private sky = buildSkyDome()
   private weatherField = false
+  private canopyTint = new THREE.Color()
   private rider = new RiderAvatar()
   private riderProbe?: THREE.WebGLRenderTarget
   private lights = new BikeLights()
@@ -659,17 +668,22 @@ export class WorldScene {
     // Heavy weather previously saturated local hills to the bright horizon
     // colour before the more distant skyline even began to fade.
     const extra = Math.max(0, rawDensity - 0.001)
-    const density = mapped ? Math.min(rawDensity, 0.001) + extra / (1 + extra / 0.00065) : rawDensity
+    const mist = mapped && this.weatherField ? this.lighting?.mist ?? 0 : 0
+    const density = (mapped ? Math.min(rawDensity, 0.001) + extra / (1 + extra / 0.00065) : rawDensity) + mist * MAPPED_MIST
     this.fog.density = density
     this.fog.color.copy(this.lighting?.skyHorizon ?? HORIZON_COLOR)
     if (mapped) this.fog.color.lerp(this.lighting?.skyTop ?? (this.sky.material as THREE.ShaderMaterial).uniforms.top.value, 0.35).multiplyScalar(0.78)
     if (this.weatherField) this.fog.color.multiplyScalar(0.92)
+    // Fog is pale and even, where rain cloud is dark overhead.
+    if (mist) this.fog.color.lerp(this.lighting!.skyHorizon, 0.5 * mist)
     // Mapped ranges continue the near fog from the edge of the local tiles,
     // so each ridge behind the next is a step paler.
     this.haze.hazeBase.value = mapped ? 1 - Math.exp(-((density * MAPPED_TILE_EDGE_M) ** 2)) : 0.1
     const ridges = this.terrain?.field.landscape?.scenery?.features.geology
     this.haze.hazeDensity.value = density * (this.weatherField ? (ridges ? 0.39 : 0.33) : ridges ? 0.44 : mapped ? MAPPED_HAZE_PER_FOG : HAZE_PER_FOG)
     this.haze.hazeColor.value.copy(this.fog.color)
+    // The ridge haze skips tone mapping like the sky, so in fog it takes the sky's own horizon.
+    if (mist) this.haze.hazeColor.value.lerp(this.lighting!.skyHorizon, mist)
     // The ridge shader blends after the renderer's output transfer function.
     if (mapped) this.haze.hazeColor.value.convertLinearToSRGB()
   }
@@ -758,7 +772,7 @@ export class WorldScene {
     const k = 1 - Math.exp(-dt / LIGHTING_TAU_S)
     for (const key of ['skyTop', 'skyHorizon', 'skyBottom', 'lightColor', 'hemiSky', 'hemiGround'] as const) cur[key].lerp(to[key], k)
     for (const key of ['skyDir', 'lightDir'] as const) cur[key].lerp(to[key], k).normalize()
-    for (const key of ['cloudCover', 'sunGlow', 'lightIntensity', 'hemiIntensity', 'ambient', 'fogDensity', 'exposure'] as const) cur[key] += (to[key] - cur[key]) * k
+    for (const key of ['cloudCover', 'sunGlow', 'lightIntensity', 'hemiIntensity', 'ambient', 'fogDensity', 'mist', 'exposure'] as const) cur[key] += (to[key] - cur[key]) * k
     this.applyLighting()
   }
 
@@ -770,7 +784,10 @@ export class WorldScene {
     ;(u.bottom.value as THREE.Color).copy(l.skyBottom)
     ;(u.sunDir.value as THREE.Vector3).copy(l.skyDir)
     u.cover.value = l.cloudCover
-    u.glow.value = l.sunGlow
+    // In fog the sky closes in to one pale grey with no sun in it.
+    const mist = this.weatherField ? l.mist : 0
+    u.veil.value = 0.65 * mist
+    u.glow.value = l.sunGlow * (1 - 0.8 * mist)
     this.background.copy(l.skyHorizon)
     this.applyFog()
     this.sun.position.copy(l.lightDir).multiplyScalar(SUN_DISTANCE).add(this.sun.target.position)
@@ -778,17 +795,25 @@ export class WorldScene {
     // Transfer some direct light to sky fill in shadow. Leave moonlight
     // and the lamps alone and soften the contrast as cloud thickens.
     const fill = this.weatherField ? THREE.MathUtils.smoothstep(l.skyDir.y, -0.07, 0.24) : 0
-    this.sun.intensity = l.lightIntensity * (1 - 0.08 * fill)
-    if (this.scenery instanceof Forest) this.scenery.setLight(Math.min(1.15, 0.25 * l.lightIntensity + 0.3 * l.hemiIntensity + 0.4 * l.ambient))
+    const elevation = THREE.MathUtils.radToDeg(Math.asin(l.skyDir.y))
+    const night = this.weatherField ? 1 - THREE.MathUtils.smoothstep(elevation, -11, -5) : 0
+    const light = l.lightIntensity * THREE.MathUtils.lerp(1, NIGHT_MOON, night) * (1 - 0.45 * mist)
+    const hemi = l.hemiIntensity * THREE.MathUtils.lerp(1, NIGHT_HEMI, night)
+    const ambient = l.ambient * THREE.MathUtils.lerp(1, NIGHT_AMBIENT, night)
+    this.sun.intensity = light * (1 - 0.08 * fill)
+    if (this.scenery instanceof Forest) {
+      const level = Math.min(1.15, 0.25 * light + 0.3 * hemi + 0.4 * ambient)
+      this.scenery.setLight(level, night > 0 ? this.canopyTint.setScalar(1).lerp(NIGHT_CANOPY, night) : undefined)
+    }
     this.hemi.color.copy(l.hemiSky)
     this.hemi.groundColor.copy(l.hemiGround)
-    this.hemi.intensity = l.hemiIntensity + fill * (0.18 + 0.22 * l.cloudCover)
-    this.ambient.intensity = l.ambient + 0.045 * fill
-    this.rider.setEnvironmentIntensity(Math.min(0.7, l.lightIntensity * 0.08 + l.hemiIntensity * 0.2 + l.ambient * 0.2))
+    this.hemi.intensity = hemi + fill * (0.18 + 0.22 * l.cloudCover)
+    this.ambient.intensity = ambient + 0.045 * fill
+    this.rider.setEnvironmentIntensity(Math.min(0.7, light * 0.08 + hemi * 0.2 + ambient * 0.2))
     // Keep moonlight and dusk legible as the live sun sets.
     const daylight = this.scenery instanceof Forest ? THREE.MathUtils.smoothstep(l.skyDir.y, 0, 0.35) : 0
     this.renderer.toneMappingExposure = l.exposure * THREE.MathUtils.lerp(1, DAYLIGHT_EXPOSURE, daylight)
-    this.lights.setLevel(bikeLightLevel(THREE.MathUtils.radToDeg(Math.asin(l.skyDir.y))))
+    this.lights.setLevel(bikeLightLevel(elevation))
     this.birds.setDaylight(l.skyDir.y > BIRDS_SUN_ELEVATION)
   }
 

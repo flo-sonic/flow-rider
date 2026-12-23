@@ -306,8 +306,13 @@ export class Forest {
     return kind === 'spruce' ? this.map.firViews : kind === 'broadleaf' ? this.map.broadleafViews : undefined
   }
 
-  setLight(intensity: number) {
-    for (const mat of this.crowns) mat.color.setScalar(intensity * (mat.userData.canopyExposure ?? 1))
+  /** The painted crowns are unlit: scale them with the scene light, tinted by moonlight at night. */
+  setLight(intensity: number, tint?: THREE.Color) {
+    for (const mat of this.crowns) {
+      const level = intensity * (mat.userData.canopyExposure ?? 1)
+      if (tint) mat.color.copy(tint).multiplyScalar(level)
+      else mat.color.setScalar(level)
+    }
   }
 
   setBuildings(blocked: typeof this.blocked, planted: Planted[] = []) {
