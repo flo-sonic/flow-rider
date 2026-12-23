@@ -68,6 +68,10 @@ describe('lighting', () => {
     expect(overcast.lightIntensity).toBeLessThan(clear.lightIntensity / 2)
     expect(s(overcast.skyTop)).toBeLessThan(s(clear.skyTop))
     expect(computeLighting(40, 180, { ...weather, fog: true }).fogDensity).toBeGreaterThan(overcast.fogDensity)
+    // Only fog brings ground mist: rain and cloud keep the far view.
+    expect(computeLighting(40, 180, { ...weather, fog: true }).mist).toBe(1)
+    expect(computeLighting(40, 180, { ...weather, precipitation: 'rain', precipitationMmH: 4 }).mist).toBe(0)
+    expect(clear.mist).toBe(0)
   })
 
   it('the sun keeps a minimum height for shadows but its glow follows the true position', () => {

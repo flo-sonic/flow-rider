@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { buildRoute } from '../../src/route/RouteBuilder'
 import { buildBuildings } from '../../src/world/BuildingMesh'
 import {
-  BuildingIndex, type BuildingFile, type Footprint, decodeBuildings, footprintShape, planBuilding, regionAt, styleAt,
+  BuildingIndex, type BuildingFile, type Footprint, decodeBuildings, footprintShape, paddockPlan, planBuilding, regionAt, styleAt,
 } from '../../src/world/buildings'
 import { TerrainField } from '../../src/world/TerrainMesh'
 
@@ -111,6 +111,17 @@ describe('what a footprint is', () => {
 
   it('is the same every ride (seeded by the building)', () => {
     expect(planBuilding(...fp('yes', 10, 8), 'mediterranean')).toEqual(planBuilding(...fp('yes', 10, 8), 'mediterranean'))
+  })
+
+  it('builds the circuit grounds flat-roofed and light, never as farmhouses', () => {
+    for (let seed = 0; seed < 40; seed++) {
+      const [footprint, shape] = fp('yes', 16, 10, { seed })
+      const plan = paddockPlan(footprint, planBuilding(footprint, shape, 'lowlands'))
+      expect(plan).toMatchObject({ kind: 'large', roof: 'flat', upper: null, windows: true })
+      expect(new THREE.Color(plan.wall).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace).l).toBeGreaterThan(0.8)
+    }
+    const [shed, shape] = fp('yes', 4, 3)
+    expect(paddockPlan(shed, planBuilding(shed, shape, 'lowlands'))).toMatchObject({ kind: 'small', levels: 1, windows: false })
   })
 })
 

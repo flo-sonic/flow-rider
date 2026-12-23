@@ -10,6 +10,10 @@ const V = THREE.Vector3
 const UP = new V(0, 1, 0)
 const RAIL = 3.35 // from the painted track edge, behind the sign posts
 const CELL = 250
+// Where the track meets the paddock road, the rail bends away from the asphalt and
+// down into the ground over this length, rather than stopping square in mid-air.
+const TERMINAL_M = 8
+const TERMINAL_FLARE_M = 1.2
 
 // Retain the parts of generated barriers in the paddock, even across a boundary.
 export function outsideCircuit(barriers: Barrier[], scenery: Scenery, length: number) {
@@ -77,6 +81,36 @@ function wireMaterial() {
   return mat
 }
 
+const clear = (field: TerrainField, v: THREE.Vector3) =>
+  field.distanceToEdge(v.x, v.z, 12) >= 2.6 && field.landscape!.water(v.x, v.z) <= 0.35
+
+function post(parts: Part[], p: THREE.Vector3, along: THREE.Vector3, height: number, foot: number) {
+  span(parts, p.clone().addScaledVector(along, -0.062), p.clone().addScaledVector(along, 0.062),
+    (height + foot) / 2, height - foot, 0.16, 0x60696c)
+}
+
+// The three bands leave the last post at their usual heights and meet below the
+// ground TERMINAL_M further on, flared out by TERMINAL_FLARE_M, with one short post.
+function terminal(parts: Part[], start: THREE.Vector3, ahead: THREE.Vector3, right: THREE.Vector3, side: Side, field: TerrainField) {
+  const at = (t: number) => start.clone().addScaledVector(ahead, t * TERMINAL_M).addScaledVector(right, side * TERMINAL_FLARE_M * t * t)
+  const steps = [0, 0.5, 1].map(at)
+  if (!steps.every(v => clear(field, v))) return false
+  for (let j = 0; j < 3; j++) {
+    const lift = 0.15 + j * 0.288
+    const band = steps.map((v, i) => {
+      const p = v.clone().addScaledVector(right, -side * (j === 1 ? 0.14 : 0.12))
+      p.y = THREE.MathUtils.lerp(start.y, field.surfaceAt(p.x, p.z) - lift - 0.1, i / 2)
+      return p
+    })
+    span(parts, band[0], band[1], lift, 0.265, 0.115, j === 0 ? 0x747c80 : steel)
+    span(parts, band[1], band[2], lift, 0.265, 0.115, j === 0 ? 0x747c80 : steel)
+  }
+  const mid = steps[1]
+  const top = (start.y + field.surfaceAt(mid.x, mid.z)) / 2 - mid.y + 0.42
+  post(parts, mid, ahead, top, Math.min(-0.4, field.surfaceAt(mid.x, mid.z) - mid.y - 0.15))
+  return true
+}
+
 function marshal(parts: Part[], r: Row, side: Side, field: TerrainField, reserved: BuildingIndex) {
   const centre = r.at(side, RAIL + 2.4)
   const corners = [-1, 1].flatMap(i => [-1, 1].map(j =>
@@ -101,7 +135,7 @@ function marshal(parts: Part[], r: Row, side: Side, field: TerrainField, reserve
 
 export function buildCircuit(root: THREE.Group, path: RoutePath, field: TerrainField, reserved: BuildingIndex) {
   const scenery = field.landscape!.scenery!
-  const counts = { kerbs: 0, panels: 0, marshals: 0 }
+  const counts = { kerbs: 0, panels: 0, marshals: 0, terminals: 0 }
   root.userData.circuit = counts
   const cells = new Map<number, Batch>()
   function cell(m: number) {
@@ -119,6 +153,8 @@ export function buildCircuit(root: THREE.Group, path: RoutePath, field: TerrainF
     const end = endOf(section, path.length)
     let a = row(path, field, section.from)
     const previousFence = new Set<Side>()
+    const first = new Map<Side, Row>()
+    const last = new Map<Side, { q: THREE.Vector3; b: Row; height: number; foot: number }>()
     while (a.m < end) {
       const b = row(path, field, Math.min(end, a.m + 2 * ROAD_STEP_M))
       const batch = cell(a.m)
@@ -128,14 +164,15 @@ export function buildCircuit(root: THREE.Group, path: RoutePath, field: TerrainF
       for (const side of [-1, 1] as const) {
         const p = a.at(side, RAIL), q = b.at(side, RAIL)
         const mid = p.clone().lerp(q, 0.5)
-        if ([p, mid, q].some(v => field.distanceToEdge(v.x, v.z, 12) < 2.6 || field.landscape!.water(v.x,v.z) > 0.35)) continue
+        if (![p, mid, q].every(v => clear(field, v))) continue
         const fence = side * turn < 0.017 || section.from === 0
         const height = fence || previousFence.has(side) ? 3.25 : 0.92
         if (fence) previousFence.add(side)
         else previousFence.delete(side)
         const foot = Math.min(-0.4, field.surfaceAt(p.x,p.z) - p.y - 0.15)
-        span(batch.solid, p.clone().addScaledVector(a.along,-0.062), p.clone().addScaledVector(a.along,0.062),
-          (height + foot) / 2, height - foot, 0.16, 0x60696c)
+        post(batch.solid, p, a.along, height, foot)
+        if (a.m === section.from) first.set(side, a)
+        if (b.m === end) last.set(side, { q, b, height, foot: Math.min(-0.4, field.surfaceAt(q.x,q.z) - q.y - 0.15) })
         for (let j = 0; j < 3; j++) {
           const offset = -side * (j === 1 ? 0.14 : 0.12)
           span(batch.solid, p.clone().addScaledVector(a.right, offset), q.clone().addScaledVector(b.right, offset),
@@ -155,6 +192,16 @@ export function buildCircuit(root: THREE.Group, path: RoutePath, field: TerrainF
         }
       }
       a = b
+    }
+    // Close the runs that stop at the paddock road; the lap join and the route ends continue.
+    const paddock = (m: number) => m > 0 && m < path.length && roadSection(scenery, m)?.kind !== 'circuit'
+    if (paddock(end + 1)) for (const [side, { q, b, height, foot }] of last) {
+      post(cell(end).solid, q, b.along, height, foot)
+      if (terminal(cell(end).solid, q, b.along, b.right, side, field)) counts.terminals++
+    }
+    if (paddock(section.from - 1)) for (const [side, a] of first) {
+      const p = a.at(side, RAIL)
+      if (terminal(cell(section.from).solid, p, a.along.clone().negate(), a.right, side, field)) counts.terminals++
     }
   }
 

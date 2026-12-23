@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { BuildingIndex, type Footprint, type Plan, type Region, type XZ, footprintShape, planBuilding, planEntrance, ringArea, styleAt } from './buildings'
+import { BuildingIndex, type Footprint, type Plan, type Region, type XZ, footprintShape, paddockPlan, planBuilding, planEntrance, ringArea, styleAt } from './buildings'
 import { buildingSurfaces, openings } from './surfaceTextures'
 import { filterShadows } from './alpineMaterials'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
@@ -750,6 +750,13 @@ function gpFacility(fp: Footprint) {
       ((fp.lat === 50.332373 && fp.lon === 6.943704) || (fp.lat === 50.332170 && fp.lon === 6.942891))) return 'stand'
 }
 
+// The Grand Prix grounds: the paddock and medical centre, the blocks behind the grandstands and
+// the hotel and service yard east of the pits. Offices and service buildings, not the village
+// houses north of them.
+function gpGrounds(fp: Footprint) {
+  return fp.lat > 50.331 && fp.lat < 50.3376 && fp.lon > 6.9415 && fp.lon < 6.9526
+}
+
 function addFacility(b: Builder, field: TerrainField, shape: ReturnType<typeof footprintShape>, pit: boolean) {
   const { centre, axis, halfShort, halfLong } = shape
   const sign = (axis.z < 0) === pit ? 1 : -1
@@ -807,7 +814,10 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
   const homes: { walls: XZ[]; seed: number; kind: string; fine: Builder }[] = []
   const facilities = { pit: 0, stand: 0 }
   for (const fp of footprints) {
-    const facility = field.landscape?.scenery?.features.facilities ? gpFacility(fp) : undefined
+    const gp = !!field.landscape?.scenery?.features.facilities
+    const facility = gp ? gpFacility(fp) : undefined
+    // Stands without a modelled facility are at least not drawn as brick houses.
+    const paddock = gp && !facility && (gpGrounds(fp) || fp.tag === 'grandstand')
     const shape = footprintShape(fp.ring)
     // The full bounding rectangle clips the curved pit entry. Inset the
     // modular block within the footprint before testing every wall.
@@ -817,7 +827,8 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
       if (shape.halfShort < 4 || shape.halfLong < 10) continue
     }
     if (field.distanceToEdge(shape.centre.x, shape.centre.z, 20) < ROAD_GAP_M) continue
-    const plan = planBuilding(fp, shape, field.landscape ? region : styleAt(region, field.heightAt(shape.centre.x, shape.centre.z)), village)
+    let plan = planBuilding(fp, shape, field.landscape ? region : styleAt(region, field.heightAt(shape.centre.x, shape.centre.z)), village)
+    if (paddock) plan = paddockPlan(fp, plan)
     // Pitched roofs sit on the footprint's box: build the walls on it too, so they meet.
     const walls = !facility && plan.roof === 'flat' ? fp.ring : boxRing(shape)
     // Never across the road: check the corners and the middle of each wall.
@@ -839,6 +850,7 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
     let chunk = chunks.get(key)
     if (!chunk) chunks.set(key, (chunk = { builder: new Builder(detailed), fine: new Builder(detailed), x: 0, y: 0, z: 0, n: 0 }))
     const dress = detailed ? dressing(fp.seed, plan, walls, field) : undefined
+    if (dress && paddock) Object.assign(dress, { surround: null, flowers: false, shutters: false, brick: false, balconies: new Set() })
     if (dress && mappedWalks.some(walk => walk.points.some(p => Math.hypot(p.x - shape.centre.x, p.z - shape.centre.z) < 22))) {
       dress.siteAccess = true
     }
@@ -857,7 +869,7 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
     chunk.z += shape.centre.z
     chunk.n++
     rings.push(walls)
-    if (detailed && !wet && !facility && (plan.kind === 'house' || plan.kind === 'large')) homes.push({ walls, seed: fp.seed, kind: plan.kind, fine: chunk.fine })
+    if (detailed && !wet && !facility && !paddock && (plan.kind === 'house' || plan.kind === 'large')) homes.push({ walls, seed: fp.seed, kind: plan.kind, fine: chunk.fine })
   }
 
   // Gardens behind most houses of a mapped village, once every house is known.

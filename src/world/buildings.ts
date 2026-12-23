@@ -268,6 +268,25 @@ export function planBuilding(fp: Footprint, shape: Shape, style: Region, village
   }
 }
 
+/** Circuit grounds: flat-roofed, light-clad service buildings rather than farmhouses. */
+export function paddockPlan(fp: Footprint, plan: Plan): Plan {
+  const r = rng(fp.seed ^ 0x2c1b3c6d)
+  const small = plan.kind === 'small'
+  const levels = small ? 1 : fp.levels || 2
+  return {
+    ...plan,
+    kind: small ? 'small' : 'large',
+    levels,
+    wallM: fp.heightM > 0 ? Math.max(2.3, fp.heightM) : small ? 2.8 : levels * 3.4 + 0.6,
+    roof: 'flat',
+    wall: [0xe4e6e4, 0xd6dadb, 0xeceae3, 0xcfd4d6][Math.floor(r() * 4)],
+    upper: null,
+    plinth: 0x5f666b,
+    roofColor: FLAT_ROOF,
+    windows: !small,
+  }
+}
+
 /** Point-in-polygon and distance to the edges, over a grid of footprints. */
 export class BuildingIndex {
   private cells = new Map<string, number[]>()
