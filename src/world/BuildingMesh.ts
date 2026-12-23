@@ -1,5 +1,6 @@
+import { PIER_ABOVE_M, PIER_BELOW_M, PIER_GROW_M, PIER_TIDE_M, CONCRETE, WEATHERED } from './piers'
 import * as THREE from 'three'
-import { BuildingIndex, type Footprint, type Plan, type Region, type XZ, footprintShape, paddockPlan, planBuilding, planEntrance, ringArea, styleAt } from './buildings'
+import { BuildingIndex, FAMILIES, type Footprint, type Plan, type Region, type XZ, footprintShape, paddockPlan, planBuilding, planEntrance, ringArea, styleAt } from './buildings'
 import { buildingSurfaces, openings } from './surfaceTextures'
 import { filterShadows } from './alpineMaterials'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
@@ -23,12 +24,7 @@ const MAX_SPREAD_M = 6
 // stands on a concrete pier (the machine houses on the Oosterscheldekering, boathouses): from
 // here the terrain is drawn more water than land, and nothing else would hold it up.
 const MAX_WATER = 0.5
-const PIER_ABOVE_M = 1.5 // the pier's deck above the water
-const PIER_BELOW_M = 3 // and its foot under it, so no gap shows at any angle
-const PIER_GROW_M = 0.8 // the deck reaches this far past the walls
-const PIER_TIDE_M = 0.6 // a darker, weathered band above the waterline
-const CONCRETE = 0x9a9890
-const WEATHERED = 0x5f6159
+
 const BASEMENT = 0x8d877d
 const OVERHANG_M = 0.4
 const WINDOW_W = 0.9
@@ -449,7 +445,7 @@ function doorway(b: Builder, fine: Builder, at: (dx: number, y: number, depth?: 
 }
 
 /** Per-building details on mapped routes. */
-interface Dress { shutter: number; rand: () => number; field: TerrainField; deck?: number; siteAccess?: boolean; surround: number | null; balconies: Set<number>; flowers: boolean; brick: boolean; shutters: boolean }
+interface Dress { shutter: number; rand: () => number; field: TerrainField; deck?: number; siteAccess?: boolean; surround: number | null; balconies: Set<number>; flowers: boolean; brick: boolean; stone?: boolean; shutters: boolean }
 
 const wallSurface = (p: XZ, ex: number, ez: number, floor: number, id: Pattern): Surface =>
   ({ id, o: v(p.x, floor, p.z), u: v(ex, 0, ez), v: UP })
@@ -487,7 +483,7 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
         continue
       }
       const stone = color === plinth && y0 === base
-      const id = stone ? Pattern.Stone : color === plan.upper || plan.kind === 'barn' ? Pattern.Boards : dress?.brick ? Pattern.Brick : Pattern.Plaster
+      const id = stone ? Pattern.Stone : color === plan.upper || plan.kind === 'barn' ? Pattern.Boards : dress?.brick ? Pattern.Brick : dress?.stone ? Pattern.Stone : Pattern.Plaster
       // The stone base stands 6 cm proud of the wall, with a ledge on top.
       const o = stone ? 0.06 : 0
       const P = { x: p.x + nx * o - ex * o, z: p.z + nz * o - ez * o }, Q = { x: q.x + nx * o + ex * o, z: q.z + nz * o + ez * o }
@@ -708,7 +704,12 @@ function dressing(seed: number, plan: Plan, walls: XZ[], field: TerrainField): D
     : null
   const shutter = [0x385548, 0x794638, 0x4e605c, 0x634637, 0x55624b][Math.abs(seed) % 5]
   const lowlands = field.landscape?.style.architecture === 'lowlands'
-  return { shutter, rand, field, surround, balconies, flowers: rand() < 0.75, brick: lowlands && light === false, shutters: !lowlands }
+  const flowers = rand() < 0.75
+  if (plan.plain) return { shutter, rand, field, surround: null, balconies: new Set(), flowers: false, brick: false, shutters: false }
+  const f = plan.facade
+  if (f) return { shutter: f.shutter ?? shutter, rand, field, surround: plan.kind === 'house' || plan.kind === 'large' ? f.trim : null, balconies, flowers,
+    brick: f.finish === 'brick', stone: f.finish === 'stone', shutters: f.shutter !== null }
+  return { shutter, rand, field, surround, balconies, flowers, brick: lowlands && light === false, shutters: !lowlands }
 }
 
 /** Surface detail for the mapped-route buildings: one lookup in the
@@ -807,6 +808,8 @@ function addFacility(b: Builder, field: TerrainField, shape: ReturnType<typeof f
 
 export function buildBuildings(footprints: Footprint[], field: TerrainField, region: Region, reserved?: BuildingIndex, mappedWalks: SiteWalk[] = []): Buildings {
   const village = !!field.landscape?.scenery?.features.village
+  const scenery = field.landscape?.scenery
+  const family = scenery?.features.families ? FAMILIES[scenery.id] : undefined
   const paths: XZ[][] | undefined = village || reserved ? [] : undefined
   const detailed = !!field.landscape?.environment.features.buildings
   const chunks = new Map<string, { builder: Builder; fine: Builder; x: number; y: number; z: number; n: number }>()
@@ -827,7 +830,7 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
       if (shape.halfShort < 4 || shape.halfLong < 10) continue
     }
     if (field.distanceToEdge(shape.centre.x, shape.centre.z, 20) < ROAD_GAP_M) continue
-    let plan = planBuilding(fp, shape, field.landscape ? region : styleAt(region, field.heightAt(shape.centre.x, shape.centre.z)), village)
+    let plan = planBuilding(fp, shape, field.landscape ? region : styleAt(region, field.heightAt(shape.centre.x, shape.centre.z)), village, family)
     if (paddock) plan = paddockPlan(fp, plan)
     // Pitched roofs sit on the footprint's box: build the walls on it too, so they meet.
     const walls = !facility && plan.roof === 'flat' ? fp.ring : boxRing(shape)
@@ -869,7 +872,7 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
     chunk.z += shape.centre.z
     chunk.n++
     rings.push(walls)
-    if (detailed && !wet && !facility && !paddock && (plan.kind === 'house' || plan.kind === 'large')) homes.push({ walls, seed: fp.seed, kind: plan.kind, fine: chunk.fine })
+    if (detailed && !wet && !facility && !paddock && !plan.plain && (plan.kind === 'house' || plan.kind === 'large')) homes.push({ walls, seed: fp.seed, kind: plan.kind, fine: chunk.fine })
   }
 
   // Gardens behind most houses of a mapped village, once every house is known.

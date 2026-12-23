@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "tourmalet",
+  "routeHash": "e42f55e1789f997334e3f24e717f51b3709f7d66524923c241b8859f34947fd5",
+  "source": {
+    "id": "Stelvio geology model with the route style's thresholds @ f993b10",
+    "retrieved": "2026-12-23",
+    "attribution": "No additional data; procedural variation only",
+    "confidence": "illustrative",
+    "assetVersion": 1
+  },
+  "features": {
+    "streaming": false,
+    "resolution": false,
+    "road": false,
+    "village": false,
+    "verge": false,
+    "geology": true,
+    "furniture": false,
+    "families": true
+  },
+  "roads": [],
+  "lines": [],
+  "landmarks": []
+}

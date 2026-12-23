@@ -73,12 +73,13 @@ function bannerTexture(word: string, w: number): THREE.CanvasTexture {
  * two posts, a banner reading FINISH (ARRIVÉE / ARRIVO where the signs are French or Italian)
  * and a checkered line across the road. Its `userData.center` lets the scene hide it far away.
  */
-export function buildFinishLine(path: RoutePath, atM: number, lang: Language): THREE.Group {
+export function buildFinishLine(path: RoutePath, atM: number, lang: Language, velodrome = false): THREE.Group {
   const pos = new THREE.Vector3()
   const tan = new THREE.Vector3()
   path.sample(atM, pos, tan)
   const fwd = tan.setY(0).normalize()
   const group = new THREE.Group()
+  group.name = 'Finish'
   group.position.copy(pos)
   group.lookAt(pos.clone().sub(fwd)) // +z faces the oncoming rider, x across the road
   group.userData.center = pos.clone()
@@ -109,7 +110,7 @@ export function buildFinishLine(path: RoutePath, atM: number, lang: Language): T
   group.add(beam)
 
   // The same face both ways: from behind (a drone, the next lap) it still reads the right way round.
-  const face = new THREE.MeshLambertMaterial({ map: bannerTexture(WORD[lang], span) })
+  const face = new THREE.MeshLambertMaterial({ map: bannerTexture(velodrome ? 'ROUBAIX  ·  ARRIVÉE' : WORD[lang], span) })
   const edge = new THREE.MeshLambertMaterial({ color: 0xc43d12 })
   const banner = new THREE.Mesh(new THREE.BoxGeometry(span, BANNER_H, 0.12), [edge, edge, edge, edge, face, face])
   banner.position.y = BANNER_TOP - BANNER_H / 2

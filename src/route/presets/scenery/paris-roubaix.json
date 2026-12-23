@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "paris-roubaix",
+  "routeHash": "fc7e52f81ef866c115b81e85e495b4e748e4458f08cf7d77a0d1745325a7bd2a",
+  "source": {
+    "id": "Preset surfaces and curated finish_points @ f993b10, OSM 996518170, 974060621, 79822888",
+    "retrieved": "2026-12-23",
+    "attribution": "© OpenStreetMap contributors (ODbL)",
+    "confidence": "illustrative",
+    "assetVersion": 1
+  },
+  "features": {
+    "streaming": false,
+    "resolution": false,
+    "road": false,
+    "village": false,
+    "verge": false,
+    "geology": false,
+    "furniture": false,
+    "setts": true,
+    "velodrome": true,
+    "families": true
+  },
+  "roads": [],
+  "lines": [],
+  "landmarks": []
+}

@@ -481,6 +481,9 @@ function DebugOverlay({ engine, world }: { engine: React.RefObject<RideEngine | 
   const dev = DeviceStore.getState()
   const route = RouteStore.getState()
   const circuit = world.current?.circuitCounts
+  const venue = world.current?.venueCounts
+  const settChunks = world.current?.settChunks
+  const vines = world.current?.vineCounts
   const dbg = engine.current?.debug
   const src = getActiveSource()
   const power = resolveReading('power')
@@ -500,6 +503,9 @@ function DebugOverlay({ engine, world }: { engine: React.RefObject<RideEngine | 
     ['distance / index', `${route.currentDistanceM.toFixed(1)} m / ${route.currentIndex}`],
     ['samples logged', String(metricsBuffer.length)],
   ]
+  if (venue) rows.push(['gates / turbines / tracks / finishes', `${venue.gates} / ${venue.turbines} / ${venue.tracks} / ${venue.finishes}`])
+  if (settChunks !== undefined) rows.push(['regional paving chunks', String(settChunks)])
+  if (vines) rows.push(['vine pieces / posts', `${vines.pieces} / ${vines.posts}`])
   if (circuit) rows.push(
     ['kerbs / fence panels / marshal posts', `${circuit.kerbs} / ${circuit.panels} / ${circuit.marshals}`],
     ['pits / stands', `${circuit.pit ?? 0} / ${circuit.stand ?? 0}`],

@@ -56,6 +56,13 @@ window.captureDrone = d => {
   w.tick(100, { distanceM: d, speedMs: 8, cadence: 85 }, 'flyover')
   return canvas.toDataURL('image/jpeg', 0.96).split(',')[1]
 }
+window.reviewSun = async (m, direction) => {
+  const { computeLighting } = await import('./src/world/lighting')
+  const heading = world.heading(m)
+  const azimuth = Math.atan2(heading.x, -heading.z) * 180/Math.PI
+  world.setLighting(computeLighting(14, azimuth + (direction === 'behind' ? 180 : 0), null))
+  for (let i = 0; i < 180; i++) world.easeLighting(0.1)
+}
 window.captureReview = d => {
   const w = world
   const start = Math.max(0, d - 16)

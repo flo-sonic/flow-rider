@@ -1,9 +1,10 @@
+import { fitVenueHeight } from '../../src/world/venues/layout'
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { PRESETS } from '../../src/route/presets'
 import alpe from '../../src/route/presets/landscape/alpe-dhuez.json'
 import flanders from '../../src/route/presets/landscape/flanders.json'
-import { Landscape, routeFingerprint } from '../../src/world/Landscape'
+import { Landscape, loadLandscape, routeFingerprint } from '../../src/world/Landscape'
 import { RoutePath, smoothRoutePoints } from '../../src/world/RoutePath'
 import { roundRoadBends } from '../../src/world/roadBends'
 import { TerrainField } from '../../src/world/TerrainMesh'
@@ -40,7 +41,8 @@ for (const [id, file] of [['alpe-dhuez', alpe], ['flanders', flanders]] as const
     for (let d = 0; d < path.length; d += 1.25) {
       path.sample(d, p, t)
       const length = Math.hypot(t.x, t.z)
-      for (const off of [-3.5, 0, 3.5]) {
+      const half = map.roadHalfWidth(d)
+      for (const off of new Set([-3.5, -half, 0, half, 3.5])) {
         const delta = field.surfaceAt(p.x - t.z * off / length, p.z + t.x * off / length) - p.y
         if (delta > worst) { worst = delta; where = d }
       }
@@ -58,13 +60,15 @@ for (const [id, file] of [['alpe-dhuez', alpe], ['flanders', flanders]] as const
 
 // The rest of the presets: mapped ground stays under the asphalt, and the coast's sea lies at sea level.
 const worlds = import.meta.glob<Parameters<typeof Landscape.decode>[0]>('../../src/route/presets/landscape/*.json', { import: 'default', eager: true })
-for (const id of ['zoncolan', 'tourmalet', 'mont-ventoux', 'chianti', 'sa-calobra', 'oosterschelde']) describe(id, () => {
+for (const id of ['zoncolan', 'tourmalet', 'mont-ventoux', 'chianti', 'sa-calobra', 'oosterschelde', 'mosel', 'paris-roubaix']) describe(id, () => {
   it('keeps terrain below the centre and both road edges, and the sea flat at sea level', async () => {
     const route = PRESETS.find(p => p.id === id)!
     const file = worlds[`../../src/route/presets/landscape/${id}.json`]
     expect(file.routeHash).toBe(await routeFingerprint(route.points))
-    const map = await Landscape.decode(file, id)
-    const path = new RoutePath(roundRoadBends(new RoutePath(smoothRoutePoints(route.points))))
+    const map = (await loadLandscape(id, route.points))!
+    const points = roundRoadBends(new RoutePath(smoothRoutePoints(route.points)))
+    fitVenueHeight(points, map.scenery?.features)
+    const path = new RoutePath(points)
     const field = new TerrainField(path.densify(5, 100), map)
     const p = new THREE.Vector3(), t = new THREE.Vector3()
     let worst = -Infinity, where = 0

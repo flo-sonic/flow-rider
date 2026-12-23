@@ -410,6 +410,29 @@ export function underbrush() {
   return map
 }
 
+/** A trained vine canopy seen from the side: dense leaves with a ragged top, repeating along the row. */
+export function vineLeaves() {
+  const map = surface(256, 128, (g, rand) => {
+    for (let i = 0; i < 1500; i++) {
+      const x = rand() * 256
+      const top = 10 + 16 * (0.5 + 0.5 * valueNoise(x / 19, 0, 61)) + 8 * rand()
+      const y = top + (128 - top) * rand() ** 0.8
+      const light = (0.62 + rand() * 0.5) * (1.28 - 0.5 * y / 128)
+      const rx = 3 + 3 * rand(), ry = 2.4 + 2.6 * rand(), turn = rand() * 3.1
+      g.fillStyle = 'rgb(' + [112, 142, 56].map(c => Math.round(c * light)).join(',') + ')'
+      // Wrap leaves at both ends so neighbouring pieces of a row join.
+      for (const u of [x - 256, x, x + 256]) {
+        g.beginPath()
+        g.ellipse(u, y, rx, ry, turn, 0, Math.PI * 2)
+        g.fill()
+      }
+    }
+  })
+  map.wrapT = THREE.ClampToEdgeWrapping
+  map.anisotropy = 4
+  return map
+}
+
 /** One foliage spray for the near crowns, base on the left and tip on the
  * right: needles along side twigs for conifers, overlapping leaves for
  * broadleaf. Hue and highlights only; the geometry adds inner shade. */

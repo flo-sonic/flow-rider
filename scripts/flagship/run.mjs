@@ -4,6 +4,7 @@ import { build } from 'vite'
 import { _electron } from '@playwright/test'
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { distribution } from '../../docs/alpine/soak.mjs'
@@ -20,13 +21,21 @@ const longRide = mode === 'endurance'
 if (mode === 'traverse' && !env.ROUTE) throw Error('Set ROUTE for traverse')
 if (longRide && !env.ROUTE) throw Error('Set ROUTE for endurance')
 const routes = env.ROUTE ? [env.ROUTE] : ['stelvio','nurburgring']
-if (routes.some(id => !['stelvio','nurburgring'].includes(id))) throw Error('Flagships only')
+// Allow road-transfer reviews without changing the joint qualification queue.
+const allowed = ['stelvio','nurburgring']
+if (['shots','motion','bench'].includes(mode)) allowed.push('mosel','flanders','paris-roubaix','oosterschelde')
+// Steps 13 and 14 review the remaining presets as still images only.
+if (mode === 'shots' && env.VIEWS) allowed.push(...Object.keys(plans).filter(id => !allowed.includes(id)))
+if (routes.some(id => !allowed.includes(id))) throw Error('Unsupported route for ' + mode)
 const config = { mode, seconds: Number(env.SECONDS_TEST || 30), warm: Number(env.WARM || 10),
   speed: Number(env.SPEED || 8), step: Number(env.STEP || 4), sweep: mode === 'sweep' }
 const reviewViews = env.VIEWS?.split(',').map(Number)
 if (reviewViews && (mode !== 'shots' || routes.length !== 1 ||
     reviewViews.some(m => !Number.isFinite(m) || m < 0))) throw Error('VIEWS requires a single route in shots mode')
 if (env.WEATHER && !reviewViews) throw Error('WEATHER requires VIEWS')
+const finishFrom = env.FINISH_FROM_M === undefined ? undefined : Number(env.FINISH_FROM_M)
+if (finishFrom !== undefined && (mode !== 'motion' || env.FIXED_MOTION !== '1' || routes.length !== 1 ||
+    !Number.isFinite(finishFrom) || finishFrom < 0)) throw Error('FINISH_FROM_M requires single-route fixed motion')
 const full = longRide || config.sweep || mode === 'traverse' || !!reviewViews
 if (env.OFF && !['road', 'grass', 'treeShadows'].includes(env.OFF)) throw Error('Unsupported layer')
 if (env.OFF && mode !== 'bench') throw Error('Only bench supports individual layer checks')
@@ -134,7 +143,7 @@ async function run(dir, name, id, point, scale, index) {
       record.actualM=await p.evaluate(()=>window.auditWorld.lastDistanceM)
     } else {
       await p.waitForFunction(()=>window.prepare)
-      Object.assign(record,await p.evaluate(args=>window.prepare(args),{id,off:config.off,expected:name==='candidate',start:full?0:station-16,
+      Object.assign(record,await p.evaluate(args=>window.prepare(args),{id,off:config.off,expected:name==='candidate'&&existsSync(`src/route/presets/scenery/${id}.json`),start:full?0:station-16,
         width:Math.floor(1440*scale),height:Math.floor(847*scale)}))
       if (!full) {
         const {jpg,...view}=await p.evaluate(m=>window.capture(m),station)
@@ -160,6 +169,11 @@ async function run(dir, name, id, point, scale, index) {
           if (clip.length) await encode(clip, join(out,`${name}-${id}-${m}-transitions.webm`), 10)
           continue
         }
+        if (env.SUN) {
+          if (!['ahead','behind'].includes(env.SUN)) throw Error('Use SUN=ahead or SUN=behind')
+          await p.evaluate(([m, direction]) => window.reviewSun(m, direction), [m, env.SUN])
+          record.sun = env.SUN
+        }
         const { rider, drone } = await p.evaluate(m => window.captureReview(m), m)
         await writeFile(join(out,`${name}-${id}-${m}-rider.jpg`), Buffer.from(rider, 'base64'))
         await writeFile(join(out,`${name}-${id}-${m}-drone.jpg`), Buffer.from(drone, 'base64'))
@@ -172,6 +186,34 @@ async function run(dir, name, id, point, scale, index) {
       if (record.video.gaps.length) errors.push('Terrain missing')
     } else if (mode === 'lifecycle') {
       record.checks = await p.evaluate(id => window.checkLifecycle(id), id)
+    } else if (mode === 'motion' && env.FIXED_MOTION === '1') {
+      // Offline fallback when MediaRecorder drops frames. Keep these out of
+      // live motion and timing reports. Each image represents one 30 Hz tick.
+      const fps = 30
+      const start = finishFrom ?? station - config.speed * config.seconds / 2
+      const count = finishFrom === undefined ? Math.round(config.seconds * fps)
+        : Math.ceil((record.length - start)*fps/config.speed) + 1
+      if (start < 0 || count < 1 || (finishFrom === undefined && start + config.speed * config.seconds > record.length)) throw Error('Invalid clip interval')
+      await p.evaluate(m => window.capture(m), start)
+      const frames = []
+      for (let i = 0; i < count; i += 8) {
+        frames.push(...await p.evaluate(({ i, count, fps, start, speed }) => {
+          const w = window.auditWorld, batch = []
+          for (let j = i; j < Math.min(count, i + 8); j++) {
+            const distanceM = Math.min(w.path.length, start + speed * j / fps)
+            w.tick(1000 / fps, { distanceM, speedMs: speed, cadence: 85 })
+            const pos = w.lanePoint(w.pacing.at(distanceM))
+            if (!w.terrain.tiles.has(Math.floor(pos.x / 200) + ',' + Math.floor(pos.z / 200)) ||
+                w.renderer.getContext().isContextLost()) throw Error('Incomplete frame at ' + distanceM)
+            batch.push(w.renderer.domElement.toDataURL('image/jpeg', 0.94).split(',')[1])
+          }
+          return batch
+        }, { i, count, fps, start, speed: config.speed }))
+      }
+      await encode(frames, key + '.webm', fps)
+      const end = await p.evaluate(() => window.auditWorld.lastDistanceM)
+      if (finishFrom !== undefined && end !== record.length) throw Error('Missed finish')
+      record.fixedMotion = { start, end, fps, count }
     } else if (mode === 'motion') {
       const { data, ...motion } = await p.evaluate(playback, { ...config, station })
       await writeFile(key+'.webm', Buffer.from(data, 'base64'))
@@ -200,7 +242,7 @@ try {
   const dirs = {}
   for(const name of names) dirs[name]=await bundle(name)
   for(const id of routes) {
-    const points=full?[{m:0}]:plans[id].filter(p=>!env.STATIONS||env.STATIONS.split(',').map(Number).includes(p.m))
+    const points=finishFrom !== undefined ? [{m:finishFrom}] : full?[{m:0}]:plans[id].filter(p=>!env.STATIONS||env.STATIONS.split(',').map(Number).includes(p.m))
     for(const point of points) for(const scale of scales) for(let i=1;i<=(mode==='pairs'?3:1);i++) {
       for(const name of names) await run(dirs[name],name,id,point,scale,i)
     }

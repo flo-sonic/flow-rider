@@ -1,3 +1,5 @@
+import { waterShader } from './water'
+import { channels } from './venues/layout'
 import * as THREE from 'three'
 import type { RoutePoint } from '../route/RouteBuilder'
 import { applyGeology } from './geology'
@@ -5,7 +7,7 @@ import { groundGrain } from './surfaceTextures'
 import { filterShadows } from './alpineMaterials'
 import type { Landscape } from './Landscape'
 import { fbm, valueNoise } from './noise'
-import { fieldTint } from './fields'
+import { fieldTint, parcelTint } from './fields'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
 import { forestDensity } from './ScenerySpawner'
 
@@ -33,6 +35,8 @@ export class TerrainField {
   // Direct-mapped grid cache for repeated plant, stone and garden probes.
   // Tag both coordinates so distant tiles and negative indices never alias.
   private grid?: { x: Int32Array; z: Int32Array; y: Float64Array }
+
+  venueFloor?: (x: number, z: number) => number
 
   constructor(points: RoutePoint[], readonly landscape?: Landscape) {
     if (landscape?.scenery?.features.streaming) {
@@ -140,17 +144,17 @@ export class TerrainField {
       : this.gridHeight(i + RES, j + RES) * (u + v - 1) + b * (1 - v) + c * (1 - u)
   }
 
-  heightAt(x: number, z: number, sample?: { clearance: number }): number {
+  heightAt(x: number, z: number, sample?: { clearance: number; water?: number }): number {
     let nearDist = Infinity
-    let nearElev = 0
+    let nearElev = 0, nearM = 0
     let wSum = 0
     let hSum = 0
     // Never above any nearby road: 0.3 m under it up to the verge edge, then at most a 1:1
     // cutting. (The nearest segment alone is not enough on the inside of climbing hairpins,
     // where it can be the higher part of the road.)
     let cap = Infinity
-    this.forEachSegment(x, z, this.landscape ? 46 : BLEND_RADIUS, (d, e) => {
-      if (d < nearDist) { nearDist = d; nearElev = e }
+    this.forEachSegment(x, z, this.landscape ? 46 : BLEND_RADIUS, (d, e, m) => {
+      if (d < nearDist) { nearDist = d; nearElev = e; nearM = m }
       const w = 1 / (d * d + 4) ** 2
       wSum += w
       hSum += w * e
@@ -165,7 +169,20 @@ export class TerrainField {
       let dem = this.landscape.elevation(x, z)
       // The tiles carry the sea floor, and a few metres of noise along the shore: the sea and
       // the estuaries lie flat at 0 m. Lakes and rivers higher up keep the DEM's surface.
-      const water = dem < SEA_LEVEL_WATER_M ? this.landscape.water(x, z) : 0
+      let mapped = sample || dem < SEA_LEVEL_WATER_M ? this.landscape.water(x, z) : 0
+      if (this.landscape.scenery?.features.crossing && nearDist < 46 && nearElev > 1.2) {
+        const c = channels.find(c => nearM >= c.from && nearM <= c.to)
+        if (c) {
+          const open = smoothstep(0, 18, Math.min(nearM-c.from,c.to-nearM)) * (1-smoothstep(32,46,nearDist))
+          mapped = Math.max(mapped, open)
+          if (open === 1) {
+            if (sample) sample.water = 1
+            return 0
+          }
+        }
+      }
+      if (sample) sample.water = mapped
+      const water = dem < SEA_LEVEL_WATER_M ? mapped : 0
       if (water > 0) {
         // Where the route's heights put a causeway at sea level, the water stays below it.
         const level = Math.min(0, nearElev - 1.2) * (1 - smoothstep(20, 46, nearDist))
@@ -188,7 +205,8 @@ export class TerrainField {
             * (ledge * 5 + fracture * 4)
         }
       }
-      if (!wSum) return dem
+      const ceiling = this.venueFloor?.(x,z) ?? Infinity
+      if (!wSum) return Math.min(ceiling, dem)
       const bed = hSum / wSum - 0.42
       const weight = smoothstep(8, 44, nearDist)
       const cut = Math.min(cap - 0.12, bed + (dem - bed) * weight)
@@ -198,7 +216,10 @@ export class TerrainField {
         const ditch = smoothstep(4.5, 6, nearDist) * (1 - smoothstep(6, 11, nearDist))
         return height - 0.17 * ditch * (1 - this.landscape.built(x, z))
       }
-      return height
+      if (this.landscape.scenery?.features.crossing && water > 0) {
+        return Math.min(height, height + (dem - height) * smoothstep(0.2,0.6,water))
+      }
+      return Math.min(ceiling, height)
     }
     // Far field: smooth inverse-distance blend over coarse route points, faded in between
     // 60 and 150 m from the road (a nearest-point lookup would make terraced cliffs).
@@ -242,12 +263,16 @@ const UNLOAD_RADIUS = 1400
 // Cover the 900 m visual fade, including corners of the 200 m tiles and the lap overshoot.
 const RESTART_RADIUS = 1080
 
-type TileRows = { i: number; j: number; row: number; pos: Float32Array; col: Float32Array; edge: Float32Array }
+type TileRows = { i: number; j: number; row: number; pos: Float32Array; col: Float32Array; edge: Float32Array; water: Float32Array; rows?: Float32Array }
 
-function newTile(i: number, j: number): TileRows {
+function newTile(i: number, j: number, parcels: boolean): TileRows {
   const n = TILE / RES + 1
-  return { i, j, row: 0, pos: new Float32Array(n * n * 3), col: new Float32Array(n * n * 3), edge: new Float32Array(n * n) }
+  return { i, j, row: 0, pos: new Float32Array(n * n * 3), col: new Float32Array(n * n * 3), edge: new Float32Array(n * n), water: new Float32Array(n * n),
+    rows: parcels ? new Float32Array(n * n * 4) : undefined }
 }
+
+/** Strength of the filtered row pattern by parcel kind: vines, olives (crowns only), orchards, field drills. */
+const ROW_STRENGTH = { vineyard: 1, olive: 0, orchard: 0.55, field: 0.2 }
 
 const PASTURE = new THREE.Color(0xb9a870)
 const TIMBER = new THREE.Color(0x858448)
@@ -260,8 +285,9 @@ const GRASS_DRY = new THREE.Color(0x8c9150)
 const FOREST_FLOOR = new THREE.Color(0x2f4a24)
 const ROCK = new THREE.Color(0x8a8378)
 const SNOW = new THREE.Color(0xf1f4f7)
-// As the far skyline's water; the shader tells water by its blue (see waterMask).
+// Same base colour as the far skyline.
 const WATER = new THREE.Color(0x3d6680)
+const BRACKEN = new THREE.Color(0x5d7330)
 const tint: [number, number, number] = [1, 1, 1]
 
 /**
@@ -293,12 +319,16 @@ export class TerrainMesh {
           shader.uniforms.faceStrength = { value: field.landscape!.style.faceDetail }
           shader.uniforms.reliefMap = { value: relief }
           shader.uniforms.bounds = { value: field.landscape!.reliefBounds }
-          shader.vertexShader = 'attribute float roadDistance; varying float vRoadDistance; uniform vec4 bounds; uniform sampler2D reliefMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
+          shader.vertexShader = '#ifdef PARCEL_ROWS\nattribute vec4 parcelRow; varying vec4 vParcelRow; varying vec2 vParcelPos;\n#endif\nattribute float roadDistance; varying float vRoadDistance; uniform vec4 bounds; uniform sampler2D reliefMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
             shader.vertexShader.replace('#include <color_vertex>', `
               #include <color_vertex>
               vSide = position / 13.0;
               vSideNormal = normal;
               vRoadDistance = roadDistance;
+              #ifdef PARCEL_ROWS
+              vParcelRow = parcelRow;
+              vParcelPos = position.xz;
+              #endif
               float region = smoothstep(230.0, 545.0, length(position.xz + modelMatrix[3].xz));
               vFace.xy = (position.xz + position.y * vec2(0.31, -0.46)) / 345.0;
               vFace.z = region;
@@ -308,13 +338,13 @@ export class TerrainMesh {
                 vColor.rgb = mix(vColor.rgb, textureLod(reliefMap, vec2(uvRegion.x, 1.0 - uvRegion.y), 0.0).rgb, region);
               }
             `)
-          shader.fragmentShader = 'uniform float shoulderBlend; uniform sampler2D surfaceColour; uniform float hasSurfaceColour; varying float vRoadDistance; uniform float scannedSurface; uniform float surfaceRelief; uniform float faceStrength; uniform sampler2D faceMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
+          shader.fragmentShader = '#ifdef PARCEL_ROWS\nvarying vec4 vParcelRow; varying vec2 vParcelPos;\n#endif\nuniform float shoulderBlend; uniform sampler2D surfaceColour; uniform float hasSurfaceColour; varying float vRoadDistance; uniform float scannedSurface; uniform float surfaceRelief; uniform float faceStrength; uniform sampler2D faceMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
             shader.fragmentShader.replace('#include <map_fragment>', `
               // The grain is projected from above; on cut faces and cliffs that
               // stretches it into streaks. Project it from the side there instead.
               vec4 sampledDiffuseColor = vec4(1.0);
               // Water: no ground grain, gravel shoulder or rock detail.
-              float waterMask = smoothstep(0.03, 0.08, vColor.b - max(vColor.r, vColor.g));
+              float waterMask = vWater.z;
               vec2 sideX = vSide.zy, sideZ = vSide.xy;
               vec2 gxX = dFdx(sideX), gyX = dFdy(sideX), gxZ = dFdx(sideZ), gyZ = dFdy(sideZ);
               vec2 gx = dFdx(vMapUv), gy = dFdy(vMapUv);
@@ -362,18 +392,34 @@ export class TerrainMesh {
               // Weathered gravel and soil merge into the meadow at the road
               // bench. The carriageway remains the existing road mesh.
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.155, 0.12) * sampledDiffuseColor.rgb, shoulder * shoulderBlend);
+              #ifdef PARCEL_ROWS
+              // Vine, orchard and drill rows. The pattern has zero mean, so the colour averages
+              // to the baked parcel tint in the relief. It fades where rows fall under 5 px.
+              if (vParcelRow.x > 0.01 && vFace.z < 1.0) {
+                float phase = dot(vParcelPos, vParcelRow.yz);
+                float w = max(fwidth(phase), 1e-4);
+                float band = clamp((0.22 - abs(fract(phase) - 0.5)) / w + 0.5, 0.0, 1.0);
+                float rows = (band - 0.44) * (1.0 - smoothstep(0.2, 0.45, w)) * vParcelRow.x * (1.0 - vFace.z) * (1.0 - waterMask);
+                diffuseColor.rgb *= 1.0 + vec3(-0.42, -0.2, -0.55) * rows;
+              }
+              #endif
             `)
         }
       }
       if (field.landscape.scenery?.features.geology && field.landscape.reliefMap) {
-        applyGeology(this.material, field.landscape.geologyMap, field.landscape.geologyBounds)
+        applyGeology(this.material, field.landscape.geologyMap, field.landscape.geologyBounds, field.landscape.geologyExposure)
       }
       filterShadows(this.material)
       // Reveal local relief gradually over the permanent skyline. The world is
       // translated by -riderPos, so this follows the rider on every draw.
+      const detail = !!field.landscape.scenery?.features.water
+      if (detail) this.material.defines = { ...this.material.defines, WATER_DETAIL: 1 }
+      // Material defines are part of the program cache key; routes without parcels keep theirs.
+      if (field.landscape.parcels && field.landscape.reliefMap) this.material.defines = { ...this.material.defines, PARCEL_ROWS: 1 }
       const surface = this.material.onBeforeCompile
       this.material.onBeforeCompile = function (shader, renderer) {
         surface.call(this, shader, renderer)
+        waterShader(shader, detail)
         shader.vertexShader = 'varying vec2 vTerrainRange;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
           #include <begin_vertex>
           vTerrainRange = position.xz + modelMatrix[3].xz;
@@ -412,7 +458,7 @@ export class TerrainMesh {
           this.checkedZ = z
           return
         }
-        this.pending = newTile(...next)
+        this.pending = newTile(...next, !!this.field.landscape?.parcels)
       }
       this.buildRow(this.pending)
       if (this.pending.row === TILE / RES + 1) {
@@ -441,7 +487,7 @@ export class TerrainMesh {
     }
     const restart = this.restart
     while ((restart.pending || restart.queue.length) && performance.now() < deadline) {
-      const tile = restart.pending ??= newTile(...restart.queue.pop()!)
+      const tile = restart.pending ??= newTile(...restart.queue.pop()!, !!this.field.landscape?.parcels)
       this.buildRow(tile)
       if (tile.row === TILE / RES + 1) {
         const mesh = this.finish(tile)
@@ -523,7 +569,7 @@ export class TerrainMesh {
     const n = TILE / RES + 1
     const c = new THREE.Color()
     const a = p.row++
-    const sample = { clearance: Infinity }
+    const sample = { clearance: Infinity, water: 0 }
     for (let b = 0; b < n; b++) {
       const x = p.i * TILE + b * RES
       const z = p.j * TILE + a * RES
@@ -538,8 +584,11 @@ export class TerrainMesh {
       if (map) {
         const dry = smoothstep(map.style.dryStart, map.style.dryFull, y + v * 300)
         const band = fbm(x / 13, (z + y * 1.7) / 7, 77)
+        // Staged parcels: vines, olives and orchards replace mapped tree cover, as in the relief.
+        const hit = map.parcels?.at(x, z)
+        const cultivated = hit && hit.parcel.kind !== 'field' ? hit.parcel : undefined
         // Shade the forest floor progressively beyond the visible crowns.
-        const woods = map.forest(x, z)
+        const woods = cultivated ? 0 : map.forest(x, z)
         const clearance = sample.clearance
         c.copy(map.meadowColour).lerp(PASTURE, dry).lerp(TIMBER, woods)
         c.lerp(FOREST_FLOOR, woods * smoothstep(8, 36, clearance) * 0.96)
@@ -548,14 +597,25 @@ export class TerrainMesh {
           c.multiplyScalar(1 - (0.08 + 0.19 * patch) * (1 - smoothstep(7, 18, clearance)))
         }
         c.lerp(map.rockColour, Math.max(map.bare(x, z), smoothstep(map.style.bareStart, map.style.bareFull, y + v * 80)))
+        if (map.scenery?.features.parkland) {
+          // Grazed sward, tussocks and bracken stands on the open acid grassland. The mosaic
+          // stays close to the meadow's average so it meets the relief without a seam.
+          const bracken = smoothstep(0.2, 0.5, valueNoise(x / 37 + 9, z / 37, 223)) * (1 - woods)
+          c.multiplyScalar(1 + 0.15 * valueNoise(x / 53, z / 53, 211)).lerp(BRACKEN, 0.5 * bracken)
+        }
         // Villages: lawns and gardens between the houses in the valleys, with gravel yards;
         // yards and car parks up at the pass.
-        const crop = map.style.architecture === 'lowlands' ? map.cropland(x, z) : 0
+        const field = hit?.parcel.kind === 'field' ? hit.parcel : undefined
+        const crop = field ? 1 : hit ? 0 : map.style.architecture === 'lowlands' ? map.cropland(x, z) : 0
         if (crop > 0) {
           // Farmland: a patchwork of parcels, not one meadow.
           c.lerp(HAY, crop * 0.62)
-          const [r, g, b] = fieldTint(x, z, tint)
+          const [r, g, b] = field ? parcelTint('field', field.seed, field.heading, x, z, hit!.edge, tint) : fieldTint(x, z, tint)
           c.setRGB(c.r * (1 + (r - 1) * crop), c.g * (1 + (g - 1) * crop), c.b * (1 + (b - 1) * crop))
+        }
+        if (cultivated) {
+          const [r, g, b] = parcelTint(cultivated.kind, cultivated.seed, cultivated.heading, x, z, hit!.edge, tint)
+          c.setRGB(c.r * r, c.g * g, c.b * b)
         }
         const built = map.built(x, z)
         const lawn = (1 - smoothstep(map.style.lawnStart, map.style.lawnFull, y)) * (1 - 0.8 * smoothstep(0.1, 0.35, fbm(x / 23, z / 23, 31)))
@@ -564,8 +624,17 @@ export class TerrainMesh {
         c.lerp(STREET, built * 0.82 * (1 - lawn))
         c.lerp(SNOW, smoothstep(map.style.snowStart, map.style.snowFull, y + band * 135))
         c.multiplyScalar(1.28 + v * 0.58 + band * 0.57)
-        const water = map.water(x, z)
-        if (water > 0) c.lerp(WATER, smoothstep(0.25, 0.75, water))
+        const water = smoothstep(0.25, 0.75, sample.water)
+        p.water[a*n+b] = water
+        if (p.rows && hit) {
+          // Row pattern for the fragment shader: strength, then the across-row normal per metre
+          // of spacing. Row centres sit at dot(p, n) = (k + 0.5) * spacing, as in Vineyards.ts.
+          const amp = ROW_STRENGTH[hit.parcel.kind] * smoothstep(0.5, 2.5, hit.edge) * smoothstep(2, 5, clearance) * (1 - water) * (1 - built)
+          p.rows[(a * n + b) * 4] = amp
+          p.rows[(a * n + b) * 4 + 1] = -hit.parcel.uz / hit.parcel.spacingM
+          p.rows[(a * n + b) * 4 + 2] = hit.parcel.ux / hit.parcel.spacingM
+        }
+        if (water > 0) c.lerp(WATER, water)
         c.toArray(p.col, k)
         continue
       }
@@ -588,7 +657,9 @@ export class TerrainMesh {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.BufferAttribute(p.pos, 3))
     geo.setAttribute('color', new THREE.BufferAttribute(p.col, 3))
+    geo.setAttribute('waterWeight', new THREE.BufferAttribute(p.water, 1))
     geo.setAttribute('roadDistance', new THREE.BufferAttribute(p.edge, 1))
+    if (p.rows) geo.setAttribute('parcelRow', new THREE.BufferAttribute(p.rows, 4))
     geo.setIndex(tileIndex(n))
     geo.computeVertexNormals()
     if (this.field.landscape) {

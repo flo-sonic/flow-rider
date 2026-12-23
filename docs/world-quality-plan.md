@@ -1,10 +1,10 @@
 # Switchback world quality implementation plan
 
-**Decision · Flagships first.** Improve Stelvio and the Nürburgring from start to finish. **Expansion is blocked until both routes pass all six criteria on the same candidate build.** One passing route, a promising prototype or an elapsed schedule cannot unlock the other eleven presets.
+**Decision · Owner override for steps 10–15, 23 December 2026.** The owner extended the step 10 waiver of the joint flagship gate to all subsequent steps in this plan. Steps 10–14 are enabled on their target routes. Step 15 remains scheduled. The step 09 results and issues Q1–Q5 stand.
 
 **Steps 06–08 · Implemented on the two flagships.** Step 5C merged in PR #94 and the owner confirmed completion. The previous report still lacks the final AC two-lap record for `1acb6a041dc9`. Preserve the historical result below.
 
-**Expansion blocked · 5 of 12 checks passed.** The first [step 09 qualification](#step-09-qualification--22-december-2026) on source digest `d21e9cd94965` failed. See the [joint acceptance table](#4-joint-acceptance-gate). [Fixes for Q1, Q3 and Q4](#q1-q3-and-q4-fixes--22-december-2026) await the next attempt.
+**Step 09 failed · 5 of 12 checks passed.** The first [step 09 qualification](#step-09-qualification--22-december-2026) on source digest `d21e9cd94965` failed. See the [joint acceptance table](#4-joint-acceptance-gate). [Fixes for Q1, Q3 and Q4](#q1-q3-and-q4-fixes--22-december-2026) await the next attempt.
 
 ### Q1, Q3 and Q4 fixes · 22 December 2026
 
@@ -190,13 +190,13 @@ Compared baseline `63b6300` with working-tree source digest `526957e66ff8` on th
 
 In the full app, six of nine initial scripted HUD previews met the same timing targets. All stayed at 1×. Stelvio treeline, Karussell and Hohe Acht recorded p95 values of 36.6, 33.8 and 34.2 ms respectively. The Karussell sample included a 102.9 ms gap at 16.896 km. The restart test restored 2× native resolution on an unconfigured segment and removed the flagship meshes. The high-pass drone sample maintained at least 9.87 m of clearance above the terrain field.
 
-A second HUD run at a fixed 1× brought the treeline within budget at 32.4 ms p95. Karussell and Hohe Acht missed p95 on both builds. At Karussell the original averaged 30.9 fps with a 37.7 ms p95. The update averaged 26.3 fps with a 59.9 ms p95 and 21 gaps over 100 ms between 16.906 and 17.128 km. Treat this as a possible regression. Profile the update and draw phases with the full HUD before adding circuit geometry. Leave expansion blocked.
+A second HUD run at a fixed 1× brought the treeline within budget at 32.4 ms p95. Karussell and Hohe Acht missed p95 on both builds. At Karussell the original averaged 30.9 fps with a 37.7 ms p95. The update averaged 26.3 fps with a 59.9 ms p95 and 21 gaps over 100 ms between 16.906 and 17.128 km. Treat this as a possible regression. Profile the update and draw phases with the full HUD before adding circuit geometry. At this review the expansion gate remained closed.
 
 Hohe Acht diagnostics did not reproduce the original long stalls. With the new road paint disabled, p95 was 20.9 ms against a 20.8 ms control. Skipping ground detail yielded 20.3 ms. Disabling forest shadow casting lowered median GPU time from 17.7 to 11.6 ms. Keep shadows enabled while investigating individual forest updates and driver waits. The single 0.8× test does not qualify.
 
 Accelerated sweeps sampled each route every 4 m, finished and restarted at zero. No sampled frame lacked terrain beneath the rider. The sweep does not assess every view or qualify frame pacing. The DEM and ridge grid are unchanged. Terrain shading and local placement use existing elevation data. No new surveyed landmarks were available.
 
-Until the gate passes, limit route research, data preparation, authoring, visual trials, tuning and enablement to the two flagships. This includes deferring the proposed Mosel validation ride. Build reusable systems behind a route allowlist containing only `stelvio` and `nurburgring`. Existing regression tests may still exercise unchanged presets and imports. Preserve their current rendering defaults, including resolution, shared regional profiles and assets.
+The owner override allows route work in steps 10–15. Keep the flagship feature allowlist limited to `stelvio` and `nurburgring`. The regional manifests keep flagship lighting, streaming, resolution and route-specific layers disabled. Existing regression tests may still exercise unchanged presets and imports. Preserve their current rendering defaults, including resolution, shared regional profiles and assets.
 
 | Impact | Improvement | Stelvio | Nürburgring |
 |---|---|---|---|
@@ -220,9 +220,9 @@ The [interactive review](../reports/world-review-2026-12-21/World-review.html), 
 | C · Nürburgring | 06–07 | 7–10 | Complete GP and Nordschleife lap, plus five station comparisons |
 | D · Joint refinement and qualification | 08–09 | 4–6 | Both routes pass every row in the joint acceptance table |
 | **Original estimate before the refinement passes** | **01–09 excluding 5A–5C** | **23–34** | **Re-estimate remaining effort after 5C** |
-| E · Remaining eleven presets | 10–15 | Blocked | Re-estimate after both passes using measured authoring time, GPU cost and outstanding data needs |
+| E · Remaining eleven presets | 10–15 | Owner override | Re-estimate using measured authoring time, GPU cost and outstanding data needs |
 
-These estimates assume one engineer familiar with Three.js, procedural assets and the Python pipeline. They cover a focused first iteration with existing assets. Extra source work, optimization and failed checks extend the flagship phase. Keep the existing renderer, offline packages, route geometry, ride simulation and trainer behavior. The eleven-route backlog is for planning only.
+These estimates assume one engineer familiar with Three.js, procedural assets and the Python pipeline. They cover a focused first iteration with existing assets. Extra source work, optimization and failed checks extend the flagship phase. Keep the existing renderer, offline packages, route geometry, ride simulation and trainer behavior.
 
 ### Performance envelope
 
@@ -397,23 +397,51 @@ Capture all nine views at baseline and on the same candidate build. Record the a
 | 5 · Sustained stability | Run at least 30 continuous minutes per route with the HUD, weather and partner active. Repeat a stress section after warm-up. Maintain criterion 2, investigate every gap over 100 ms and rule out recurring stalls, progressive slowdown, persistent memory growth and missing tiles. | **Fail** · Q2 · [Ride](../reports/qualification/d21e9cd94965/repeat/stelvio/index.html) | **Fail** · Q2, Q5 · [Ride](../reports/qualification/d21e9cd94965/repeat/nurburgring/index.html) |
 | 6 · Demonstrable visual improvement | Supply matched before/after screenshots and approach clips at every listed station. Document the visible gain at each station and confirm no material regression elsewhere. Compare at identical size, camera, route distance, seed and lighting inputs. | **Pass** · [Pairs](../reports/qualification/d21e9cd94965/pairs) · [Approaches](../reports/qualification/d21e9cd94965/approach-base) | **Pass** · [Pairs](../reports/qualification/d21e9cd94965/pairs) · [Approaches](../reports/qualification/d21e9cd94965/approach-base) |
 
-**Attempt 1 · 22 December 2026.** Candidate `1311686`, source digest `d21e9cd94965`. Reviewer: Claude Code. The [step 09 results](#step-09-qualification--22-december-2026) list the settings, conditions and issues Q1–Q5. 5 of 12 cells passed, so expansion stays blocked.
+**Attempt 1 · 22 December 2026.** Candidate `1311686`, source digest `d21e9cd94965`. Reviewer: Claude Code. The [step 09 results](#step-09-qualification--22-december-2026) list the settings, conditions and issues Q1–Q5. 5 of 12 cells passed at this attempt.
 
-**Decision rule** · All twelve cells must pass on one candidate revision. A pending, failed, missing or stale result keeps expansion blocked. Keep working on the flagships, record fixes and repeat qualification on the final candidate. Never average results across routes or substitute the earlier prototype numbers. When all twelve pass, record the revision and evidence in this document, update the status and start item 10. If a later shared change breaks either flagship, pause further expansion until the regression is resolved and both are requalified.
+**Decision rule** · All twelve cells must pass on one revision to qualify the flagships. Keep the individual results and record fixes and repeat measurements on the final candidate. The owner waived step 09 as a rollout prerequisite for every step from 10 onwards.
 
-## 5. Deferred rollout · Blocked by item 09
+## 5. Regional rollout
 
-The following work is conditional on the joint gate. Start with Mosel as the first transfer test. Retain the flagship overrides as reference configurations. Enable subsequent routes one at a time after the relevant route checks and the regression suite in section 6.
+Retain the flagship overrides as reference configurations. Follow the remaining dependencies and record the route checks and regressions in section 6 for each change.
 
 ### 10 · Mosel transfer test, then regional road surfaces
 
-**Depends on** all twelve passes in 09. First classify the Mosel’s narrow lanes, public roads and cobbled town sections. Verify that a 3 m unmarked path has no centreline, asphalt scale is preserved and the lane stays clear at width changes. Confirm the riverbank, vineyard and Cochem treatments with items 13–14 before final Mosel sign-off.
+**Enabled 23 December 2026 · Mosel, Flanders and Paris–Roubaix.** Final Mosel sign-off still needs the riverbank, vineyard and Cochem checks in 13–14. See step 12 for the Roubaix venue.
 
-After the road transfer works, vary sett tone, spacing, wheel wear and dirt for the cobbled classics while keeping joints aligned with the bump map. Preserve existing Flanders cobbles and concrete runs at exactly the same metres. Confirm the road material does not flicker at grazing angles.
+**Mosel.** Matched the preset against cached [curated OpenStreetMap ways](../scripts/curated-routes.json) with the distance and heading matcher in `scripts/gen-surface.py`. The [road sections](../src/route/presets/scenery/mosel.json) describe the preset trace. Widths and paint are illustrative. Some primary ways carry separate cycle paths or `bicycle=use_sidepath`, including 156176044 and 572900418. These sections do not establish which side path cyclists use. No route, elevation or official surface data was rebaked.
+
+| Treatment | Station evidence |
+|---|---|
+| 3 m unmarked path | 8.20 km on way 613401154 and 23.00 km on 31358712. Keep short shared and service links unmarked. |
+| Public asphalt | 0.18 km on 158530251 and 31.10 km on 572872592. Use 6 m with dashed centre and edge lines on wider roads, 4.5 m without paint on smaller streets. Fade paint within the 15 m width taper. |
+| Town paving | 25,874.355–27,184.212 m on the path and 30,657.830–31,076.443 m through Cochem. The 31.00 km view shows the paving before the 31.10 km asphalt preview. |
+
+**Regional paving.** The preset surface runs determine the material changes. The ribbon splits at the stored metres, including the direct cobbles-to-concrete change in Flanders. One seeded 7 × 8 m colour and height pair per route gives Mosel 62 lighter, close-set rows, Flanders 50 warmer rows and Paris–Roubaix 44 coarser rows with wider dirt joints and stronger wheel wear. Both maps use the same stone boundaries, mipmaps and anisotropic filtering. Relief fades at grazing angles. To roll back, disable `features.setts` in the relevant [manifest](../src/route/presets/scenery) or `features.road` for Mosel widths and paint. The other routes and imports keep their previous defaults.
+
+**Review.** Working tree based on `f993b10`, source digest `4f1b7bd23f52`. [Rider and drone gallery](../reports/road-transfer/final/index.html) at 18 locations, including all 14 preview stations. [Reproduction steps](../scripts/flagship/README.md#step-10-road-transfer). Intel Iris Plus 645, on battery with concurrent work, fixed daylight, seed 30125, 1440 × 847, 4× MSAA, 4096 shadow map. These checks cover road appearance and placement only. They do not qualify sustained performance.
+
+**Motion.** [Cochem at 20 m/s](../reports/road-transfer/final/fixed/candidate-mosel-31100-1-1.webm), [Kwaremont at 3 m/s](../reports/road-transfer/final/fixed/candidate-flanders-1700-1-1.webm) and [Hem at 8 m/s](../reports/road-transfer/final/fixed/candidate-paris-roubaix-8900-1-1.webm). All three live replays retained rider terrain. MediaRecorder truncated the recordings, so the linked clips use fixed 30 Hz steps. The [live Cochem run](../reports/road-transfer/final/motion-20/candidate-mosel-31100-1-1.json) had a 149 ms gap at 31.037 km while tests were running. It did not recur in the [unrecorded 31.02–31.18 km replay](../reports/road-transfer/final/unrecorded/candidate-mosel-31100-1-1.json) after 10 s of warm-up. That eight-second replay without the HUD averaged 60.0 fps, with 17.6 ms p95 and 17.9 ms maximum.
+
+**Grazing angles.** [Frame samples](../reports/road-transfer/final/grazing) at 26.20, 1.70 and 8.90 km covered 60 frames at each of 3, 8 and 20 m/s per route. A 12 × 4 pixel patch followed the paving 18 m ahead, 0.85 m left of centre. The largest frame-to-frame change in mean brightness was 3.35 levels out of 255 on Mosel and 4.97 at Hem. Kwaremont reached 26.47 entering a [building shadow](../reports/road-transfer/final/views/candidate-flanders-1700-drone.jpg) around 1.725 km and stayed darker until 1.735 km. No repeated flashes in those samples. This spot check cannot exclude fine shimmer elsewhere.
+
+**Regression checks.** TypeScript, [590 unit tests](../reports/road-transfer/final/unit.log), [20 Electron tests](../reports/road-transfer/final/e2e.log), three Python tests and dry runs for the three target routes and both flagships passed. Tests cover rails on both sides of each Mosel taper, terrain at the centre and variable edges, texture scale and every rendered surface boundary. The original Flanders indices and route fingerprints are unchanged.
 
 ### 11 · Oosterschelde crossing
 
-**Depends on** 09 and the Mosel road transfer in 10. Verify barrier spans, service structures, lamp spacing and any turbine locations against available mapping. Use the same pier and tidal-band conventions as `BuildingMesh.ts`. Replace generic buildings only where a verified structure occupies the footprint. Existing packed building records lack stable OSM IDs. Match by checked polygon overlap or extend the bake with stable IDs before relying on them.
+**Enabled 23 December 2026.** The [N57 layout](../src/world/venues/layout.ts) follows [Hammen](https://www.openstreetmap.org/way/758115485), [Schaar](https://www.openstreetmap.org/way/383122139) and [Roompot](https://www.openstreetmap.org/way/854669601). The 62 mapped gate locations agree with the [barrier design](https://www.vliz.be/imisdocs/publications/ocrd/242069.pdf#page=139) at roughly 45 m intervals. The [parallel service road](https://www.rijkswaterstaat.nl/water/projectenoverzicht/oosterscheldekering-conserveren-schuiven) sits about 9 m to the rider’s right. No lamp spacing could be verified and [the mapped service bridge](https://www.openstreetmap.org/way/758116825) is tagged unlit. Omit street lamps. The 9 m deck level, gate elevations, finishes and rotor motion are illustrative. Height adjustments apply to the display path only.
+
+| Channel | N57 deck (m) | First and last machinery axes (m) | Gates |
+|---|---:|---:|---:|
+| Hammen | 3,805–4,640 | 3,879.2–4,553.8 | 15 |
+| Schaar | 5,400–6,291 | 5,485.5–6,204.5 | 16 |
+| Roompot | 10,115–11,681 | 10,200.5–11,594 | 31 |
+
+**Placement and rollback.** [Geometry tests](../tests/world/venues.test.ts) check full polygon containment for 65 machinery houses and five terminal buildings, sea level below the deck, clearance at the island and inland river height. The [22 turbines](../src/world/venues/turbines.ts) use mapped nodes, hub heights and rotor diameters or the difference between tip and hub heights. The [manifest](../src/route/presets/scenery/oosterschelde.json) controls `crossing`, `turbines` and `water` independently. Turning off `crossing` restores the generic buildings, road profile and shoulders. Mosel has a separate `water` switch. The water mask comes from the cover raster with a correction under the open spans.
+
+**Review.** Working tree based on `f993b10`, source digest `3adad74c03f0`. The [rider and drone gallery](../reports/venues/final/index.html) shows seven N57 stations from 3.8 to 11.8 km, each with the sun ahead and behind, plus the Mosel riverbend at 23.00 km. The 4 km and 11 km signs sit above the parapet. [Reproduction steps](../scripts/flagship/README.md#steps-11-and-12).
+
+**Depends on** the Mosel road transfer in 10. Verify barrier spans, service structures, lamp spacing and any turbine locations against available mapping. Use the same pier and tidal-band conventions as `BuildingMesh.ts`. Replace generic buildings only where a verified structure occupies the footprint. Existing packed building records lack stable OSM IDs. Match by checked polygon overlap or extend the bake with stable IDs before relying on them.
 
 - Generate repeating span, gate, deck and parapet modules from surveyed anchors. Retain the current drivable road surface. Keep supports clear of the rider and stop terrain or grass appearing through the deck.
 - Pass an explicit water weight from `Landscape.water()` through `TerrainMesh.ts` instead of inferring it from blue vertex color. Add filtered ripples, grazing-angle tint and a distance fade into `SkylineMesh.ts`. Preserve the existing sea-level rule and inland river elevations. Skip extra reflection passes.
@@ -423,13 +451,52 @@ After the road transfer works, vary sett tone, spacing, wheel wear and dirt for 
 
 ### 12 · Paris–Roubaix finish
 
-**Depends on** 09 and 10. Use the existing curated route ending at the first finish-line pass. Reconcile the final way sequence, drawn bend path and velodrome footprint. Author the approach, track apron, infield, stands, rail and finish markings in local coordinates. Preserve the mapped cobbled sectors and make the transition to the track visible. Coordinate `FinishLine.ts` with the venue so there is one visible finish and one celebration.
+**Enabled 23 December 2026.** The [curated route](../scripts/curated-routes.json) ends its mapped approach at 50.6783542, 3.2047942. Its `finish_points` follow the [race trace](https://www.cyclingstage.com/paris-roubaix-2026/route-pr-2026/) through the first pass. The [track](../src/world/venues/velodrome.ts) shares the rounded rider path from 15,670 m to 15,994.047 m. The other bend closes the oval visually. The existing finish gantry, lap timing, trainer data and cobbled sectors keep their original distances.
+
+**Placement and rollback.** Local coordinates follow the finish straight and the [stadium](https://www.openstreetmap.org/way/996518170), [infield](https://www.openstreetmap.org/way/974060621) and [Tribune Raymond Poulidor](https://www.openstreetmap.org/way/79822888) footprints. Only the matching grandstand is replaced. The concrete track uses a [6 m racing width and up to 15° banking](https://hdfterredevelos.fr/lieux-mythiques/). Seat colours, markings, rail panels and the undriven bend are illustrative. Disable `velodrome` in the [manifest](../src/route/presets/scenery/paris-roubaix.json) to restore the generic road ending and stand while retaining step 10 paving.
+
+**Review.** The [same gallery](../reports/venues/final/index.html#track) covers 12 stations from 15,290 m to the endpoint. The [fixed 30 Hz replay](../reports/venues/final/finish/candidate-paris-roubaix-15280-1-1.webm) runs from 15,280 m to 15,994.047 m with no errors. The last cobbled run, 15,120–15,399 m, matches the mapped setts on Espace Charles Crupelandt. A 19 m cycleway link and asphalt service roads lead from there to the track at 15,670 m.
+
+**Regression checks for 11 and 12.** TypeScript, [595 unit tests](../reports/venues/final/regression.log) and [20 Electron tests](../reports/venues/final/e2e.log) passed with one worker. The three Python tests and dry runs for Oosterschelde, Paris–Roubaix, Mosel and both flagships also passed. Unit tests keep both wheel lines on the banked track and confirm one celebration at the first Roubaix pass and another after a full lap. The Electron previews report 62 gates, 22 turbines and one finish at Oosterschelde, and one track and one finish at Roubaix. The Roubaix preview also runs through the lap restart and the ride summary.
+
+**Depends on** 10. Use the existing curated route ending at the first finish-line pass. Reconcile the final way sequence, drawn bend path and velodrome footprint. Author the approach, track apron, infield, stands, rail and finish markings in local coordinates. Preserve the mapped cobbled sectors and make the transition to the track visible. Coordinate `FinishLine.ts` with the venue so there is one visible finish and one celebration.
 
 **Acceptance** · Replay from before 15.3 km through the actual endpoint. The rider enters the venue, reaches the existing finish distance and transitions to summary correctly. The track is identifiable from the chase view. Check the approach from above, repeated laps where supported and any overlap with generic buildings. If the route and venue disagree, ship the road surface improvements separately and flag the geometry issue for review.
 
 ### 13 · Cultivated slopes, farms and lowland verges
 
-**Depends on** 09 and 10. Add staged agricultural polygons for the Mosel, Chianti and Flanders. The current Chianti package lacks a crop channel. General cropland data alone cannot distinguish vines from other crops. Verify type and boundaries before assigning vineyards, olive groves or orchards. Maintain a source manifest and use generic field tint where confidence is low.
+**Enabled 23 December 2026 · Mosel, Chianti and Flanders parcels, Richmond Park parkland.** With step 14, this closes the Mosel vineyard, riverbank and Cochem checks left open in step 10.
+
+**Parcels.** [`gen-parcels.py`](../scripts/gen-parcels.py) stages OpenStreetMap polygons within 1.5 km of each route. Only explicit tags assign a type. `landuse=vineyard` is a vineyard. `landuse=orchard` is an olive grove only with `trees=olive_trees` or `crop=olive*`, otherwise a generic orchard. `landuse=farmland` is a field. Everything else keeps the generic landscape. Rows follow the DEM fall line on slopes over 8 %, otherwise the parcel's long axis. Row direction and spacing are illustrative. Each package records the source, retrieval date, confidence and route hash. A stale hash or an invalid package drops only the parcels.
+
+| Route | Parcels | Vineyard (ha) | Olive (ha) | Orchard (ha) | Field (ha) |
+|---|---:|---:|---:|---:|---:|
+| Mosel | 1,684 | 782.4 | — | 38.3 | 427.5 |
+| Chianti | 264 | 615.6 | 37.9 | 173.4 | 12.5 |
+| Flanders | 268 | — | — | 5.6 | 1,555.2 |
+
+**Rendering.** `gen-relief.py` writes the parcel tint to a separate `<route>.parcels.jpg`. The landscape packages stay byte-identical. `parcelTint` in [`fields.ts`](../src/world/fields.ts) and `parcel_tint` in `world_inputs.py` share [60 fixture rows](../tests/world/parcel-tints.json). Near terrain draws filtered row stripes from a per-vertex row direction and strength. Stripes fade out as they approach pixel size and with the relief blend at 230–545 m, so the skyline keeps the parcel tint without rows.
+
+Within 110 m, [instanced vine canopies and posts](../src/world/Vineyards.ts) sit on the same row lines and are sheared to the slope. They keep a 2.75 m headland inside the parcel and 3.75 m from the road edge, and avoid water, built-up cells and building footprints. Olive and orchard crowns use the forest instances at row spacing, at least 7 m from the road, out to 450–650 m. Generic trees and crop thinning skip parcel interiors.
+
+**Parkland.** Richmond Park uses no additional data. Noise thins the woodland into clumps. Veteran oaks grow wider in open ground, and bracken tints the grass around them. Oak, chestnut and birch tints vary the canopy.
+
+**Rollback.** Turn off `features.parcels` in the [manifest](../src/route/presets/scenery) to remove the parcel relief, row stripes, vines and groves together. Turn off `features.parkland` to restore Richmond's previous woodland. Imported routes have no manifest and keep their current environment.
+
+**Review.** Baseline digest `3adad74c03f0`, the step 11–12 sources. Candidate digest `375e6cfc852d`. The [baseline and candidate gallery](../reports/cultivated/final/index.html) covers 31 locations in fixed daylight with the same settings as step 10. [Reproduction steps](../scripts/flagship/README.md#steps-13-and-14).
+
+- Mosel 4.5 and 8.2 km and Chianti 15.15 km: near vines continue into the stripes at the 110 m limit. No vines cross the road, river or houses.
+- Mosel 11.7 km and Chianti 5.65 km: orchard lattices fill their parcels without blank bands.
+- Chianti 12 km: despite the preview's name, the nearest mapped vineyard is 212 m from the road and the nearest olive grove 1.9 km. Only distant parcel tint changes. The woodland there is generic.
+- Mosel 23 km: no parcels adjoin the riverbend. Terrain and vegetation match the baseline, and only the riverside house takes the Mosel family.
+- Flanders 4.3 and 7 km: field strips follow the parcels. The concrete edge stays clear, as no hedges or ditches were added.
+- Richmond Park 4.5 and 6.5 km: clumped woodland, veteran oaks and bracken. The meadows stay open.
+
+At Mosel 8.2 km, the [bench](../reports/cultivated/vines) measured 161 draw calls at p50 for the baseline and 164 for the candidate: the canopy, the posts and the canopy shadow. Both ran at 60 fps.
+
+**Exceptions.** Near vines end at 110 m, and only stripes remain beyond. Grove crowns can appear abruptly at 450–650 m. Row directions are approximations. No hedges, ditches or farm access tracks were added in Flanders.
+
+**Depends on** 10. Add staged agricultural polygons for the Mosel, Chianti and Flanders. The current Chianti package lacks a crop channel. General cropland data alone cannot distinguish vines from other crops. Verify type and boundaries before assigning vineyards, olive groves or orchards. Maintain a source manifest and use generic field tint where confidence is low.
 
 - In `scripts/gen-world.py`, `gen-relief.py` and `world_inputs.py`, stage parcel boundaries and row direction from verified data or a documented slope-based approximation. Keep existing base landscape packages readable. Mirror shared tint rules in `fields.ts` and `landscapeBake.ts`.
 - Blend nearby instanced posts, trellis strips and olive crowns into baked rows at distance. Use filtered row textures and vary parcel orientation to avoid shimmer. Clip to field polygons, intersecting roads, riverbanks, gardens and forest exclusions.
@@ -439,7 +506,54 @@ After the road transfer works, vary sett tone, spacing, wheel wear and dirt for 
 
 ### 14 · Transfer mountain, weather and architectural treatments
 
-**Depends on** 09 and 10. Apply the tested Stelvio geology model to the pale Ventoux summit, Tourmalet ridges and Sa Calobra limestone gorge. Separate the gorge profile from Chianti’s shared Mediterranean defaults. Adapt walls and drainage to Alpe d’Huez and Zoncolan. Check atmospheric depth over water and the shoreline after 11.
+**Enabled 23 December 2026 · Geology for Mont Ventoux, Col du Tourmalet and Sa Calobra, walls for Alpe d’Huez and Zoncolan, and building families on seven routes.**
+
+**Geology.** Each style in [`profiles.json`](../src/world/environment/profiles.json) now sets where the Stelvio geology bake starts, the exposure band and the scree line. Alpine values are unchanged at 1,650 m, 1,760–2,450 m and 2,150 m. Pyrenean ridges move the scree line down to 2,000 m. The limestone style for Ventoux exposes rock from 1,150 m, fully at 1,650 m, with scree from 1,550 m. Outcrops, rubble and scree take the style's stone colour, so Ventoux is paler than Stelvio. Sa Calobra moves to a new `gorge` style: the Mediterranean profile with exposure from 40 m to 420 m and scree from 260 m. Chianti keeps the Mediterranean defaults. The gorge bake inputs match the Mediterranean ones, and a relief-only rebake reproduced the published package byte for byte.
+
+**Walls and drainage.** Retaining walls on Alpe d’Huez and Zoncolan are cast in pours of 20–34 m, each with its own coping offset and tone. Drops beyond 2.6–3.2 m continue as a rock-fill embankment down to the toe. Walls taller than 1.8 m have weep holes every 5 m.
+
+**Building families.** [`FAMILIES`](../src/world/buildings.ts) provides three facades and two roofs for each route:
+
+- Flanders: Flemish brick.
+- Paris–Roubaix: northern French brick.
+- Mosel: render with sandstone dressings and slate.
+- Chianti: stone and tile.
+- Sa Calobra: Mallorcan render and marès.
+- Tourmalet: stone and slate.
+- Richmond Park: English brick and stucco.
+
+Each building picks its facade and roof from its seed, so neighbours differ and reloads are stable. Churches and barns keep their regional treatment. Industrial, warehouse, sports, hangar and riding-hall tags get plain cladding without shutters, balconies or flowers, and are not counted as homes. Families reuse the existing doors, steps, garden paths and fences. No new near-rider props were added.
+
+**Rollback.** Turn off `features.geology`, `features.walls` or `features.families` in the route's [manifest](../src/route/presets/scenery). Stelvio's geology inputs are unchanged and tested.
+
+**Review.** The [same gallery](../reports/cultivated/final/index.html#mont-ventoux) covers Ventoux at 15 and 19.5 km, Tourmalet at 7.5 and 17.5 km, Sa Calobra at 2.5 and 6 km, Alpe d’Huez at 2.3 and 7 km, Zoncolan at 6 and 9 km, Grassina, Cochem, the Roubaix approach at 15.2 km and Prato as the reference.
+
+- Ventoux: grey limestone shelves replace the brown boulders at the summit.
+- Tourmalet: exposed ridges above the final hairpins, and stone and slate houses in Barèges.
+- Sa Calobra: the change is subtle at these stations. Rock shows on the steepest slopes and the 6 km hairpin wall is fitted to the slope. The sea glimpse at 2.5 km is preserved.
+- Walls: masonry over rock fill on both climbs.
+- Settlements: Cochem has render, sandstone and slate, Grassina has stone with brown shutters, and the Roubaix approach is brick.
+- Prato, Stelvio at 16.14 and 22.14 km, and the Nürburgring at 9.12 and 17.04 km: byte-identical to the baseline, so the shared geology, forest and terrain changes leave both flagships unchanged.
+
+At Cochem, the densest family settlement, the [bench](../reports/cultivated/cochem) measured 200 draw calls at p50 for both the baseline and the candidate. Families change materials inside the existing merged cells.
+
+**Exceptions.** One wall on Zoncolan at 6 km still ends in a square block, as in the baseline. The gorge treatment needs a closer review of the upper gorge than the two preview stations allow. Atmospheric depth over water was checked only at Sa Calobra. No summit silhouettes were added at Ventoux, because no verified anchors exist. Late building loads were not replayed separately.
+
+**Regression checks for 13 and 14.** TypeScript, [604 unit tests](../reports/cultivated/final/unit.log) and [20 Electron tests](../reports/cultivated/final/e2e.log) passed with one worker. The [four Python tests](../reports/cultivated/final/python.log) and [dry runs](../reports/cultivated/final/dry-run.log) for Mosel, Flanders, Chianti, Sa Calobra, Mont Ventoux, Tourmalet and both flagships also passed. [Unit tests](../tests/world/cultivated.test.ts) cover:
+
+- parcel validation and the stale-hash fallback
+- parcel lookup, edges and holes
+- vine placement at Mosel 4.5 km: more than 200 pieces, all on row lines and inside the clearances
+- manifest switches
+- unchanged Stelvio geology inputs
+- the gorge and Mediterranean bake inputs
+- deterministic family choices and plain cladding for industrial tags
+
+The debug overlay now reports vine pieces and posts. The Electron previews check that the row appears only on Chianti and Mosel. The first full Electron run failed at Chianti 12 km because it expected vines there. None lie within 110 m, so the check now tests for the row only.
+
+After rebasing onto `5975339` with the Q1, Q3 and Q4 fixes, TypeScript, [605 unit tests](../reports/cultivated/final/unit-rebased.log) and [20 Electron tests](../reports/cultivated/final/e2e-rebased.log) passed again. Mosel 8.2 and 31.1 km and Chianti 15.15 km [rendered again](../reports/cultivated/final/rebased). Under 0.9 % of pixels changed by more than 16 levels, at crown edges and the rider's legs. Parcels, vines and buildings are unchanged.
+
+**Depends on** 10. Apply the tested Stelvio geology model to the pale Ventoux summit, Tourmalet ridges and Sa Calobra limestone gorge. Separate the gorge profile from Chianti’s shared Mediterranean defaults. Adapt walls and drainage to Alpe d’Huez and Zoncolan. Check atmospheric depth over water and the shoreline after 11.
 
 - Prepare small families for Flemish and northern French brick, Mosel riverside houses, Tuscan stone and tile, Mediterranean render and English park buildings. Preserve regional exceptions. Start with two roof and three facade treatments per family and reuse materials across a cell.
 - Place thresholds, steps, low walls, paths, downpipes, shutters and planting near the rider only. Use pared-down window, roof and plinth shapes at distance. Ensure paths stop at the street and keep doors clear. Avoid generic houses in confirmed industrial and sporting sites.
@@ -448,7 +562,7 @@ After the road transfer works, vary sett tone, spacing, wheel wear and dirt for 
 
 ### 15 · Review the remaining eleven routes
 
-**Depends on** 09 and the applicable work in 10–14. Review each route continuously, then compare the 48 additional stations below. Record the revision, source confidence, image and clip locations, p95 and unresolved exceptions per route. Together with the nine flagship views these cover all 57 stations.
+**Depends on** the applicable work in 10–14. Review each route continuously, then compare the 48 additional stations below. Record the revision, source confidence, image and clip locations, p95 and unresolved exceptions per route. Together with the nine flagship views these cover all 57 stations.
 
 | Preset ID | Preview stations in km | Route-specific check before enablement |
 |---|---|---|
@@ -466,7 +580,7 @@ After the road transfer works, vary sett tone, spacing, wheel wear and dirt for 
 
 ## 6. Verification and rollback
 
-Apply this checklist during flagship qualification for the two active routes only. After the joint gate passes, repeat it for each additional route and rerun the flagships for shared changes.
+Apply this checklist during flagship qualification. Repeat it for each additional route and rerun the flagships for shared changes. Record outstanding checks separately from the owner override of 09.
 
 | Test | Procedure | Pass condition |
 |---|---|---|

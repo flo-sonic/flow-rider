@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "id": "mont-ventoux",
+  "routeHash": "2f569aa420c9233026fdce724158e1a0e0daa2b856083836ad0d1e3ad2be3792",
+  "source": {
+    "id": "Stelvio geology model with the route style's thresholds @ f993b10",
+    "retrieved": "2026-12-23",
+    "attribution": "No additional data; procedural variation only",
+    "confidence": "illustrative",
+    "assetVersion": 1
+  },
+  "features": {
+    "streaming": false,
+    "resolution": false,
+    "road": false,
+    "village": false,
+    "verge": false,
+    "geology": true,
+    "furniture": false
+  },
+  "roads": [],
+  "lines": [],
+  "landmarks": []
+}

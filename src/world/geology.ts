@@ -3,17 +3,18 @@ import { valueNoise } from './noise'
 
 // Bake once from the already decoded DEM. Local concavity approximates drainage
 // lines. Aspect is only a weak mineral tint, so live sun can still move freely.
-export function bakeGeology(heights: Int16Array, cols: number, rows: number, step: number) {
+// `from` is the style's lowest exposed altitude (Stelvio 1650 m).
+export function bakeGeology(heights: Int16Array, cols: number, rows: number, step: number, from = 1650) {
   const values = new Uint8Array(cols * rows).fill(128)
   for (let j = 1; j < rows - 1; j++) for (let i = 1; i < cols - 1; i++) {
     const k = j * cols + i, y = heights[k]
-    if (y <= 1650) continue
+    if (y <= from) continue
     const l = heights[k-1], r = heights[k+1], n = heights[k-cols], s = heights[k+cols]
     const dx = (r - l) / (2 * step), dz = (s - n) / (2 * step)
     const steep = Math.min(1, Math.sqrt(dx * dx + dz * dz))
     const drainage = Math.max(-1, Math.min(1, (l + r + n + s - 4 * y) / step))
     const strata = valueNoise(i / 6, j / 6 + y / 65, 802)
-    const weight = Math.min(1, (y - 1650) / 550) * steep
+    const weight = Math.min(1, (y - from) / 550) * steep
     values[k] = THREE.MathUtils.clamp(128 + weight * (34 * dx - 22 * dz - 100 * drainage + 55 * strata), 28, 220)
   }
   return values
@@ -46,17 +47,19 @@ export function grainScree(material: THREE.Material, grain: THREE.Texture) {
   }
 }
 
-/** One shared physical projection across both the local mesh and the skyline. */
-export function applyGeology(material: THREE.Material, texture: THREE.DataTexture, bounds: THREE.Vector4) {
+/** One shared physical projection across both the local mesh and the skyline. `exposed` is the
+ * style's altitude band over which the bedding emerges (Stelvio 1760–2450 m). */
+export function applyGeology(material: THREE.Material, texture: THREE.DataTexture, bounds: THREE.Vector4, exposed = new THREE.Vector2(1760, 2450)) {
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey()
   material.customProgramCacheKey = () => 'geology-' + key
   material.onBeforeCompile = function (shader, renderer) {
     previous.call(this, shader, renderer)
     shader.uniforms.geology = { value: texture }
     shader.uniforms.geoBounds = { value: bounds }
+    shader.uniforms.geoExposed = { value: exposed }
     shader.vertexShader = 'varying vec3 vGeo;\n' + shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n vGeo = position;')
-    shader.fragmentShader = 'varying vec3 vGeo; uniform sampler2D geology; uniform vec4 geoBounds;\n' +
+    shader.fragmentShader = 'varying vec3 vGeo; uniform sampler2D geology; uniform vec4 geoBounds; uniform vec2 geoExposed;\n' +
       shader.fragmentShader.replace('#include <normal_fragment_begin>', `
         vec2 geoUV = (vGeo.xz - geoBounds.xy) * geoBounds.zw;
         float basin = texture2D(geology, geoUV).r - 0.502;
@@ -66,7 +69,7 @@ export function applyGeology(material: THREE.Material, texture: THREE.DataTextur
         float bedding = fract((bed.y + warp) / 5.2);
         float fissure = (1. - smoothstep(.015,.14,abs(bedding - .28))) *
           (1. - smoothstep(.4, 2., fwidth(bed.y)));
-        float exposed = smoothstep(1760.,2450.,vGeo.y) * (1.-.75*green);
+        float exposed = smoothstep(geoExposed.x,geoExposed.y,vGeo.y) * (1.-.75*green);
         diffuseColor.rgb *= mix(vec3(1.), vec3(.94,.97,1.04) *
           clamp(1.0 + 1.24 * basin + 1.38 * seams - .22 * fissure,.4,1.5), exposed);
         #include <normal_fragment_begin>

@@ -6,6 +6,7 @@ import { ghostLapTimeS } from '../../src/ride/ghost'
 import { PacerStore } from '../../src/ride/PacerStore'
 import { buildRoute } from '../../src/route/RouteBuilder'
 import { RouteStore } from '../../src/route/RouteStore'
+import { PRESETS } from '../../src/route/presets'
 import type { SensorSource } from '../../src/sensors/SensorSource'
 import { DeviceStore } from '../../src/sensors/DeviceStore'
 import type { WorldScene } from '../../src/world/WorldScene'
@@ -73,6 +74,25 @@ describe('RideEngine sensor and finish recording', () => {
     expect(setGrade).toHaveBeenLastCalledWith(0)
     expect(RideStore.getState().trainerControl).toBe('flat')
   })
+
+  it('celebrates once at the first Roubaix pass and once after another full lap', () => {
+    engine.stop()
+    const route = PRESETS.find(r => r.id === 'paris-roubaix')!
+    const start = 15280
+    RouteStore.getState().load(route.points, route.name, { id: route.id, surfaces: route.surfaces }, start)
+    const celebrate = vi.spyOn(world, 'celebrateFinish')
+    try {
+      engine.start()
+      for (const lap of [1, 2]) {
+        while (RouteStore.getState().lap < lap && clockMs < 3600000) step(280)
+        const { totalDistanceM, currentDistanceM } = RouteStore.getState()
+        expect(totalDistanceM - currentDistanceM).toBeCloseTo(lap * route.distanceM - start, 5)
+        expect(currentDistanceM).toBeLessThan(2)
+        expect(RideStore.getState().finishesS).toHaveLength(lap)
+        expect(celebrate).toHaveBeenCalledTimes(lap)
+      }
+    } finally { celebrate.mockRestore() }
+  }, 30000)
 
   it('saves the faster second lap immediately at the line with an existing pacer', () => {
     const pacer = { kind: 'ghost' as const, label: 'Previous ride', trace: { routeLengthM: 205, stepS: 5, distanceM: [0, 20] } }

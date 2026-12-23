@@ -2,7 +2,8 @@ const files = import.meta.glob<unknown>('../../route/presets/scenery/*.json', { 
 
 interface Interval { from: number; to: number | 'end' }
 export interface RoadSection extends Interval {
-  kind: 'pass' | 'circuit' | 'access'
+  kind: 'pass' | 'circuit' | 'access' | 'path' | 'public' | 'town'
+  widthM?: number
   paint: 'dashed' | 'edge' | 'none'
   shoulder: 'gravel' | 'grass'
 }
@@ -31,7 +32,20 @@ export interface Scenery {
   id: string
   routeHash: string
   source: { id: string; retrieved: string; attribution: string; confidence: 'verified' | 'illustrative'; assetVersion: 1 }
-  features: Record<typeof groups[number], boolean> & { lighting?: boolean; circuit?: boolean; facilities?: boolean }
+  features: Record<typeof groups[number], boolean> & {
+    lighting?: boolean
+    circuit?: boolean
+    facilities?: boolean
+    setts?: boolean
+    water?: boolean
+    crossing?: boolean
+    turbines?: boolean
+    velodrome?: boolean
+    parcels?: boolean
+    parkland?: boolean
+    families?: boolean
+    walls?: boolean
+  }
   marshalPosts?: { m: number; side: -1 | 1 }[]
   roads: RoadSection[]
   lines: LinearFeature[]
@@ -40,6 +54,28 @@ export interface Scenery {
 }
 
 export function flagship(id: string) { return id === 'stelvio' || id === 'nurburgring' }
+
+const transferRoutes = ['mosel', 'flanders', 'paris-roubaix'] as const
+export type TransferRoute = typeof transferRoutes[number]
+export function transferRoute(id: string): id is TransferRoute {
+  return transferRoutes.some(route => route === id)
+}
+
+// Steps 13 and 14: the only extra switches each remaining preset may turn on. Shared groups
+// listed here (geology) reuse the Stelvio model with the route's own style thresholds.
+const regional: Record<string, readonly string[]> = {
+  mosel: ['parcels', 'families'],
+  flanders: ['parcels', 'families'],
+  'paris-roubaix': ['families'],
+  chianti: ['parcels', 'families'],
+  'richmond-park': ['parkland', 'families'],
+  'mont-ventoux': ['geology'],
+  tourmalet: ['geology', 'families'],
+  'sa-calobra': ['geology', 'families'],
+  'alpe-dhuez': ['walls'],
+  zoncolan: ['walls'],
+}
+const extras = ['parcels', 'parkland', 'families', 'walls'] as const
 
 export function endOf(section: Interval, length: number) {
   return section.to === 'end' ? length : section.to
@@ -58,7 +94,7 @@ function intervalsValid(rows: Interval[], length: number) {
 /** Caller supplies the fingerprint computed from the actual ride, never a style name. */
 export function sceneryFor(id: string, hash: string, length: number,
   input = files['../../route/presets/scenery/' + id + '.json']): Scenery | undefined {
-  if (!flagship(id)) return
+  if (!flagship(id) && !transferRoute(id) && id !== 'oosterschelde' && !(id in regional)) return
   const s = input as Scenery
   try {
     if (!s || s.version !== 1 || s.id !== id || !hash || s.routeHash !== hash || !Number.isFinite(length) || length <= 0 ||
@@ -68,8 +104,34 @@ export function sceneryFor(id: string, hash: string, length: number,
         !['illustrative', 'verified'].includes(s.source.confidence) ||
         !groups.every(g => typeof s.features[g] === 'boolean')) throw Error('missing or stale manifest')
     if (!intervalsValid(s.roads, length) || s.roads.some(r =>
-      !['pass','circuit','access'].includes(r.kind) || !['none','dashed','edge'].includes(r.paint) ||
+      !['none','dashed','edge'].includes(r.paint) ||
       !['grass','gravel'].includes(r.shoulder))) throw Error('invalid road section')
+    if (id === 'mosel') {
+      if (s.roads.at(-1)?.to !== 'end' || s.roads.some((r,i) =>
+        r.from !== (i ? s.roads[i-1].to : 0) || !['path','public','town'].includes(r.kind) ||
+        !Number.isFinite(r.widthM) || r.widthM! < 3 || r.widthM! > 7 ||
+        (r.paint !== 'none' && (r.kind !== 'public' || r.widthM! < 5)))) throw Error('invalid Mosel road')
+    } else if (s.roads.some(r => !['pass','circuit','access'].includes(r.kind) || r.widthM !== undefined)) {
+      throw Error('invalid road class')
+    }
+    const allowed = regional[id] ?? []
+    if (extras.some(f => s.features[f] !== undefined && (typeof s.features[f] !== 'boolean' || (s.features[f] && !allowed.includes(f)))))
+      throw Error('invalid regional switch')
+    if (!flagship(id) && !transferRoute(id) && id !== 'oosterschelde') {
+      if (groups.some(g => s.features[g] && !allowed.includes(g)) || s.roads.length || s.lines.length || s.landmarks.length ||
+          s.accessWalks || s.marshalPosts || [s.features.lighting, s.features.setts, s.features.water, s.features.crossing,
+            s.features.turbines, s.features.velodrome].some(v => v !== undefined)) throw Error('invalid regional settings')
+    } else if (transferRoute(id)) {
+      if (typeof s.features.setts !== 'boolean' || groups.some(g => s.features[g] && !(g === 'road' && id === 'mosel')) ||
+          s.features.lighting || (id !== 'mosel' && s.roads.length) || s.lines.length || s.landmarks.length || s.accessWalks)
+        throw Error('invalid road transfer settings')
+    } else if (s.features.setts !== undefined) throw Error('invalid sett switch')
+    const { crossing, turbines, water, velodrome } = s.features
+    if ([crossing, turbines, water, velodrome].some(v => v !== undefined && typeof v !== 'boolean') ||
+        (id !== 'oosterschelde' && (crossing || turbines)) || (velodrome && id !== 'paris-roubaix') ||
+        (water && id !== 'mosel' && id !== 'oosterschelde') ||
+        (id === 'oosterschelde' && (s.roads.length || s.lines.length || s.landmarks.length ||
+          groups.some(g => s.features[g]) || s.features.lighting || s.accessWalks))) throw Error('invalid venue settings')
     const { lighting, circuit, facilities } = s.features
     if ([lighting, circuit, facilities].some(v => v !== undefined && typeof v !== 'boolean') ||
         (id !== 'nurburgring' && (circuit || facilities || s.marshalPosts))) throw Error('invalid scenery switch')

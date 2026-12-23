@@ -181,3 +181,24 @@ asset settings, or Richmond's former procedural renderer, in a disposable build.
 The foliage matrix can select routes using `--routes alpe-dhuez,richmond-park`.
 Synthetic stress tests accept `STRESS_FROM` and wrap route distance as the riding
 engine does, allowing Richmond's finish/start transition to be checked.
+
+## Cultivated parcels and relief-only rebakes
+
+`scripts/gen-parcels.py` stages OpenStreetMap vineyards, orchards and farmland within 1.5 km
+of the Mosel, Chianti and Flanders routes (`PARCELS` in `world_inputs.py`). Orchards become olive
+groves only when tagged `trees=olive_trees` or `crop=olive*`. Row headings follow the DEM fall
+line on slopes over 8 %, otherwise the parcel's long axis; they are illustrative. The Overpass
+answer is cached by query in `scripts/.cache`, so a rebake is offline and repeatable.
+
+`gen-relief.py` writes the parcels into a second image, `<route>.parcels.jpg`, and leaves the base
+relief unchanged. Turning `parcels` off in the route's scenery manifest therefore restores the
+original relief as well as the near terrain. `parcel_tint` in `world_inputs.py` and `parcelTint`
+in `src/world/fields.ts` share `tests/world/parcel-tints.json`.
+
+`--relief-only` reuses the published landscape JSON and reruns only the relief (and parcels):
+
+```sh
+python scripts/gen-world.py --route mosel flanders chianti --relief-only --output-dir reports/cultivated/stage --publish
+```
+
+Parcels publish to `src/route/presets/parcels/`. The landscape packages stay byte-identical.

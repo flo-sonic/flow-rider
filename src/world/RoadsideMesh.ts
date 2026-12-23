@@ -1,3 +1,4 @@
+import { channels, onDeck, trackEntry } from './venues/layout'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { TerrainField } from './TerrainMesh'
@@ -89,6 +90,14 @@ function wallGeometry(path: RoutePath, a: number, b: number, side: Side, mapped:
   ends?: { fromM: number; toM: number }): THREE.BufferGeometry {
   const ds = steps(a, b)
   const feet: number[] = []
+  const features = field?.landscape?.scenery?.features
+  // Fitted walls: the Stelvio treatment with geology, or the `walls` switch on other passes.
+  const fit = !!(features?.geology || features?.walls)
+  // With `walls`, tall drops keep 2.6–3.2 m of masonry under the coping and continue as rock
+  // fill to the ground: two more vertices per step, the bank's top and toe.
+  const bank = !!features?.walls
+  const V = bank ? 6 : 4
+  const drains: number[] = []
   const pos: number[] = []
   const col: number[] = []
   const uv: number[] = []
@@ -113,42 +122,79 @@ function wallGeometry(path: RoutePath, a: number, b: number, side: Side, mapped:
       foot = ends && field.distanceToEdge(toe.x, toe.z, 7) < 0.9 ? outer : toe
       footY = field.surfaceAt(foot.x, foot.z) - 0.3
     }
-    feet.push(footY)
     // Four vertices across: inner foot, inner top, outer top, outer foot (well down the drop).
-    const geology = field?.landscape?.scenery?.features.geology
-    const cap = y + 0.65 + (geology ? 0.035 * hash(Math.floor(d / 5)) : 0) - 0.97 * (1 - taper)
-    const base = geology ? Math.min(y - 0.3, cap - 0.04, field!.surfaceAt(inner.x, inner.z) - 0.12) : y - 0.3
-    pos.push(inner.x, base, inner.z, inner.x, cap, inner.z, outer.x, cap, outer.z, foot.x, footY, foot.z)
+    // With `walls`, each pour of about 20–34 m has its own coping height and stone tone.
+    const pour = bank ? Math.floor((d + 37 * hash(side)) / (20 + 14 * hash(Math.floor(d / 34)))) : 0
+    const cap = y + 0.65 + (fit ? 0.035 * hash(Math.floor(d / 5)) : 0) + (bank ? 0.07 * hash(pour * 3 + 1) - 0.035 : 0) - 0.97 * (1 - taper)
+    const base = fit ? Math.min(y - 0.3, cap - 0.04, field!.surfaceAt(inner.x, inner.z) - 0.12) : y - 0.3
+    let wallFoot = foot, wallFootY = footY, toe = foot, toeY = footY
+    const masonryM = 2.6 + 0.6 * hash(pour * 5 + 3)
+    if (bank && cap - footY > masonryM + 0.8) {
+      wallFoot = outer.clone().lerp(foot, masonryM / (cap - footY))
+      wallFootY = cap - masonryM
+      toe = wallFoot
+      // A 40–50° fill slope where it lands clear of a road below, steeper otherwise.
+      for (const ratio of [1.1, 0.7, 0.4]) {
+        const candidate = wallFoot.clone().addScaledVector(f.right, side * (wallFootY - footY) * ratio)
+        if (field!.distanceToEdge(candidate.x, candidate.z, 9) < 0.9) continue
+        toe = candidate
+        break
+      }
+      toeY = Math.min(wallFootY - 0.1, field!.surfaceAt(toe.x, toe.z) - 0.2)
+    }
+    feet.push(wallFootY)
+    pos.push(inner.x, base, inner.z, inner.x, cap, inner.z, outer.x, cap, outer.z, wallFoot.x, wallFootY, wallFoot.z)
+    if (bank) pos.push(wallFoot.x, wallFootY, wallFoot.z, toe.x, toeY, toe.z)
     const shade = 0.82 + hash(d) * 0.3
     c.setRGB(0.55 * shade, 0.53 * shade, 0.49 * shade)
     if (mapped) {
       const u = ends ? d / 9 + 0.18 * Math.sin(d / 11) : d / 4
       // Courses at the same scale on every face: half a unit per metre.
-      uv.push(u, geology ? 0.475 - (cap - base) * 0.5 : 0, u, 0.475, u, 0.7, u, 0.7 + (cap - footY) * 0.5)
-      const chalk = geology ? 0.78 + 0.16 * hash(Math.floor(d / 11)) : 1
-      const damp = geology && hash(Math.floor(d / 3)) < 0.19 ? chalk * 0.46 : chalk
+      uv.push(u, fit ? 0.475 - (cap - base) * 0.5 : 0, u, 0.475, u, 0.7, u, 0.7 + (cap - wallFootY) * 0.5)
+      // Rock fill: the same stones at three times the size.
+      if (bank) uv.push(u * 0.35, 0.1, u * 0.35, 0.1 + (wallFootY - toeY) * 0.17)
+      const chalk = (fit ? 0.78 + 0.16 * hash(Math.floor(d / 11)) : 1) * (bank ? 0.9 + 0.16 * hash(pour * 7 + 2) : 1)
+      const damp = fit && hash(Math.floor(d / 3)) < 0.19 ? chalk * 0.46 : chalk
+      // Weep holes every 4–6 m through retaining walls with a real drop.
+      if (bank && cap - wallFootY > 1.8 && taper === 1 && Math.floor(d / 5) !== Math.floor((d - STEP_M) / 5)) {
+        const t = 0.55 / (cap - wallFootY)
+        drains.push(wallFoot.x + (outer.x - wallFoot.x) * t + side * f.right.x * 0.03, wallFootY + 0.55,
+          wallFoot.z + (outer.z - wallFoot.z) * t + side * f.right.z * 0.03, f.fwd.x, f.fwd.z)
+      }
       col.push(0.52 * damp, 0.5 * damp, 0.47 * damp, chalk, chalk, chalk, 1, 1, 1, 0.4, 0.39, 0.38)
+      if (bank) col.push(0.36 * shade, 0.35 * shade, 0.3 * shade, 0.27, 0.3, 0.2)
     } else for (let k = 0; k < 4; k++) col.push(c.r, c.g, c.b)
     if (i > 0) {
-      const p0 = (i - 1) * 4
-      const p1 = i * 4
-      for (let s = 0; s < 3; s++) idx.push(p0 + s, p1 + s, p0 + s + 1, p0 + s + 1, p1 + s, p1 + s + 1)
+      const p0 = (i - 1) * V
+      const p1 = i * V
+      for (const s of bank ? [0, 1, 2, 4] : [0, 1, 2]) idx.push(p0 + s, p1 + s, p0 + s + 1, p0 + s + 1, p1 + s, p1 + s + 1)
     }
   })
   if (mapped) {
     // Close the visible cut ends with separate UVs so the courses wrap.
     const cuts = []
     if (!ends || a === ends.fromM) cuts.push(0)
-    if (!ends || b === ends.toM) cuts.push((ds.length - 1) * 4)
+    if (!ends || b === ends.toM) cuts.push((ds.length - 1) * V)
     for (const offset of cuts) {
       const start = pos.length / 3
       pos.push(...pos.slice(3 * offset, 3 * offset + 12))
       col.push(...col.slice(3 * offset, 3 * offset + 12))
-      const end = offset / 4
+      const end = offset / V
       const drop = pos[3 * offset + 4] - feet[end]
       uv.push(0, 0, 0, 0.475, WALL_THICK / 4, 0.475, WALL_THICK / 4, 0.475 - drop * 0.5)
       idx.push(start, start + 1, start + 2, start + 2, start + 3, start)
     }
+  }
+  for (let k = 0; k < drains.length; k += 5) {
+    // A dark square outlet on the outer face, 15 cm across.
+    const [x, y, z, fx, fz] = drains.slice(k, k + 5)
+    const start = pos.length / 3
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      pos.push(x + fx * u * 0.075, y + v * 0.075, z + fz * u * 0.075)
+      col.push(0.08, 0.075, 0.07)
+      uv.push(0.5, 0.5)
+    }
+    idx.push(start, start + 1, start + 2, start + 2, start + 3, start)
   }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -232,6 +278,8 @@ function signTexture(sign: Sign, st: SignStyle): THREE.CanvasTexture {
 
 function signObject(path: RoutePath, sign: Sign, postMat: THREE.Material, field?: TerrainField): THREE.Group {
   const st = signStyle(sign)
+  const deck = field?.landscape?.scenery?.features.crossing && onDeck(sign.distanceM)
+  if (deck && sign.kind === 'km') st.height = 1.65
   const f = frameAt(path, sign.distanceM)
   const at = f.pos.clone().addScaledVector(f.right, sign.side * (halfWidth(field, sign.distanceM) + SIGN_OFFSET))
   const group = new THREE.Group()
@@ -243,7 +291,7 @@ function signObject(path: RoutePath, sign: Sign, postMat: THREE.Material, field?
   board.position.y = st.height
   const posts = st.w > 1.2 ? [-st.w * 0.35, st.w * 0.35] : [0]
   for (const x of posts) {
-    const foot = field ? Math.min(-0.3, field.surfaceAt(at.x + x * f.right.x, at.z + x * f.right.z) - at.y - 0.2) : -0.3
+    const foot = field && !deck ? Math.min(-0.3, field.surfaceAt(at.x + x * f.right.x, at.z + x * f.right.z) - at.y - 0.2) : -0.3
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, st.height - foot, 6), postMat)
     post.position.set(x, (st.height + foot) / 2, -0.04)
     post.castShadow = true
@@ -346,7 +394,7 @@ export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[
     return g
   }
   const railMat = new THREE.MeshStandardMaterial({ color: 0xb9bdc2, metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide })
-  const fitWall = !!field?.landscape?.scenery?.features.geology
+  const fitWall = !!(field?.landscape?.scenery?.features.geology || field?.landscape?.scenery?.features.walls)
   const wallMat = new THREE.MeshLambertMaterial({ map: mapped ? masonry(fitWall) : null, vertexColors: true, side: THREE.DoubleSide, flatShading: true })
   const postMat = new THREE.MeshStandardMaterial({ color: 0x8e9297, metalness: 0.5, roughness: 0.5 })
 
@@ -354,6 +402,12 @@ export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[
   if (field && reserved && scenery?.features.circuit) {
     buildCircuit(root, path, field, reserved)
     barriers = outsideCircuit(barriers, scenery, path.length)
+  }
+  const gaps = scenery?.features.crossing ? channels : scenery?.features.velodrome ? [{ from: trackEntry, to: Infinity }] : []
+  for (const { from, to } of gaps) {
+    barriers = barriers.flatMap(bar => [
+      { ...bar, toM: Math.min(bar.toM, from) }, { ...bar, fromM: Math.max(bar.fromM, to) },
+    ].filter(b => b.toM > b.fromM))
   }
   for (const bar of barriers) {
     for (let a = bar.fromM; a < bar.toM; a += PIECE_M) {
@@ -368,7 +422,7 @@ export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[
     }
   }
   for (const s of signs) chunk(s.distanceM).add(signObject(path, s, postMat, field))
-  for (const p of paint) chunk(p.distanceM).add(paintObject(path, p, field))
+  for (const p of paint) if (!scenery?.features.velodrome || p.distanceM < trackEntry - 5) chunk(p.distanceM).add(paintObject(path, p, field))
   return root
 }
 

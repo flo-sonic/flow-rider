@@ -1,7 +1,9 @@
+import { onDeck } from './venues/layout'
 import * as THREE from 'three'
 import type { TerrainField } from './TerrainMesh'
 import { groundGrain, passAsphalt, shoulder } from './surfaceTextures'
-import { roadSection } from './environment/Scenery'
+import { roadSection, transferRoute } from './environment/Scenery'
+import { filterSetts, settTextures } from './setts'
 import { valueNoise } from './noise'
 import type { RoutePoint } from '../route/RouteBuilder'
 import type { Surface, SurfaceRun } from '../route/RouteStore'
@@ -134,19 +136,23 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
   })
   // In SURFACES order; a texture is only drawn when the route has that surface.
   const used = new Set(surfaces.map((r) => r.surface))
-  const cobbles = used.has('cobbles') ? cobbleTextures() : null
+  const scenery = field?.landscape?.scenery
+  const regional = used.has('cobbles') && scenery?.features.setts && transferRoute(scenery.id)
+    ? settTextures(scenery.id) : undefined
+  const cobbles = regional ?? (used.has('cobbles') ? cobbleTextures() : null)
   // The pass asphalt tile spans 32 m; the cobble and concrete tiles keep TEXTURE_LENGTH_M.
-  const custom = !!field?.landscape?.scenery?.features.road
+  const custom = !!scenery?.features.road
   const asphalt = field ? passAsphalt(custom) : null
   asphalt?.repeat.set(1, TEXTURE_LENGTH_M / 32)
   const roadMat = [
     asphalt
       ? new THREE.MeshLambertMaterial({ map: asphalt, vertexColors: true, side: THREE.DoubleSide })
       : surfaceMat({ map: tarmacTexture(), roughness: 0.92 }),
-    surfaceMat(cobbles ? { map: cobbles.map, bumpMap: cobbles.bump, bumpScale: 3, roughness: 0.8 } : {}),
+    surfaceMat(cobbles ? { map: cobbles.map, bumpMap: cobbles.bump, bumpScale: regional?.bumpScale ?? 3, roughness: 0.8 } : {}),
     surfaceMat(used.has('concrete') ? { map: concreteTexture(), roughness: 0.95 } : {}),
   ]
   if (custom) metricPaint(roadMat[0])
+  if (regional) filterSetts(roadMat[1])
   const vergeMat = new THREE.MeshLambertMaterial({
     color: custom ? 0xb9ac94 : field ? 0xffffff : 0x8b8a6a, map: field ? shoulder() : null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   })
@@ -178,6 +184,10 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
     chunk.userData.center = new THREE.Vector3(mid.x, mid.elevationM, -mid.z)
     group.add(chunk)
   }
+  if (regional) {
+    group.userData.settChunks = group.children.filter(chunk =>
+      (chunk.children[0] as THREE.Mesh).geometry.groups.some(g => g.materialIndex === SURFACES.indexOf('cobbles'))).length
+  }
   return group
 }
 
@@ -187,20 +197,49 @@ function buildChunk(
 ): THREE.Group {
   const pts = all.slice(from, to + 1)
   const n = pts.length
+  const style = field?.landscape?.scenery
+  // Split the ribbon at the preset metres, even for a run shorter than one
+  // mesh step. Interpolate the existing cross-sections below so a cut can't
+  // rotate an adjacent row, move the shoulder or change chunk boundaries.
+  const cuts = style?.features.setts ? [...new Set(surfaces.flatMap(s => [s.fromM, s.toM]))]
+    .filter(d => d > pts[0].distanceFromStartM && d < pts[n - 1].distanceFromStartM &&
+      !pts.some(p => p.distanceFromStartM === d)).sort((a,b) => a - b) : []
   // A vertex on the centre line keeps the dashes from zigzagging across tight turns.
   const columns = field ? 3 : 2
-  const road = new Float32Array(n * columns * 3)
-  const style = field?.landscape?.scenery
-  const paint = style?.features.road && new Float32Array(n * columns * 4)
-  const roadUv = new Float32Array(n * columns * 2)
+  const vertices = (n + cuts.length) * columns
+  const road = new Float32Array(vertices * 3)
+  const paint = style?.features.road && new Float32Array(vertices * 4)
+  const roadUv = new Float32Array(vertices * 2)
   const verge = new Float32Array(n * 4 * 3)
   const turf = style?.features.circuit && new Float32Array(n * 4)
   const vergeMix = style?.features.verge && new Float32Array(n * 4 * 2)
-  const tint = field && new Float32Array(n * columns * 3)
+  const tint = field && new Float32Array(vertices * 3)
   const gravel = field && new Float32Array(n * 8)
   // Per row: top and foot of the bank on the left, then on the right.
   const bank = field && new Float32Array(n * 4 * 3)
   const bankUv = field && new Float32Array(n * 4 * 2)
+
+  const surfaceRow = (i: number, distanceM: number, half: number) => {
+    const v = distanceM / TEXTURE_LENGTH_M
+    // Narrow lanes keep the texture scale: they show the middle of the 7 m tile.
+    const section = paint && style ? roadSection(style, Math.max(0, distanceM)) : undefined
+    // Finish the paint inside the wider road before reaching an unmarked lane.
+    const strength = section?.kind === 'public' ? THREE.MathUtils.smoothstep(half, 2.65, 3) : 1
+    for (let j = 0; j < columns; j++) {
+      const k = i * columns + j
+      const u = j / (columns - 1)
+      roadUv.set([0.5 + (u - 0.5) * half / ROAD_HALF_WIDTH, v], k * 2)
+      if (paint) {
+        const lines = section?.paint ?? 'dashed'
+        paint.set([(2 * u - 1) * half, half, lines === 'none' ? 0 : strength, lines === 'dashed' ? strength : 0], 4 * k)
+      }
+      if (tint) {
+        const tone = (section?.kind === 'circuit' ? 0.72 : 1) + (paint ? 0.2 : 0.13) * valueNoise(distanceM / 14, u, 7)
+        tint.fill(tone, 3 * k, 3 * k + 3)
+      }
+    }
+    return section
+  }
 
   for (let i = 0; i < n; i++) {
     // Neighbours from the full route, so chunk seams line up exactly.
@@ -224,23 +263,10 @@ function buildChunk(
       arr[k * 3 + 1] = yy
       arr[k * 3 + 2] = pz + nz * off
     }
-    const v = p.distanceFromStartM / TEXTURE_LENGTH_M
-    // Narrow lanes keep the texture scale: they show the middle of the 7 m tile.
     const half = field?.landscape?.roadHalfWidth(p.distanceFromStartM) ?? ROAD_HALF_WIDTH
-    const section = paint && style ? roadSection(style, Math.max(0, p.distanceFromStartM)) : undefined
+    const section = surfaceRow(i, p.distanceFromStartM, half)
     for (let j = 0; j < columns; j++) {
-      const k = i * columns + j
-      const u = j / (columns - 1)
-      set(road, k, (2 * u - 1) * half, y)
-      roadUv.set([0.5 + (u - 0.5) * half / ROAD_HALF_WIDTH, v], k * 2)
-      if (paint) {
-        const lines = section?.paint ?? 'dashed'
-        paint.set([(2 * u - 1) * half, half, lines === 'none' ? 0 : 1, lines === 'dashed' ? 1 : 0], 4 * k)
-      }
-      if (tint) {
-        const tone = (section?.kind === 'circuit' ? 0.72 : 1) + (paint ? 0.2 : 0.13) * valueNoise(p.distanceFromStartM / 14, u, 7)
-        tint.fill(tone, 3 * k, 3 * k + 3)
-      }
+      set(road, i * columns + j, (2 * j / (columns - 1) - 1) * half, y)
     }
 
     const runoff = turf && section?.kind === 'circuit'
@@ -304,13 +330,34 @@ function buildChunk(
 
   const roadIdx: number[][] = SURFACES.map(() => []) // per surface (material)
   const vergeIdx: number[] = []
-  for (let i = 0; i < n - 1; i++) {
-    const mid = (pts[i].distanceFromStartM + pts[i + 1].distanceFromStartM) / 2
+  const bridge = (i: number) => style?.features.crossing && onDeck((pts[i].distanceFromStartM + pts[i+1].distanceFromStartM)/2)
+  const span = (start: number, end: number, mid: number) => {
     const indices = roadIdx[SURFACES.indexOf(surfaceAt(surfaces, mid))]
     for (let j = 0; j < columns - 1; j++) {
-      const a = i * columns + j
-      indices.push(a, a + 1, a + columns, a + 1, a + columns + 1, a + columns)
+      const a = start * columns + j, b = end * columns + j
+      indices.push(a, a + 1, b, a + 1, b + 1, b)
     }
+  }
+  let cut = 0
+  for (let i = 0; i < n - 1; i++) {
+    const lo = pts[i].distanceFromStartM, hi = pts[i + 1].distanceFromStartM
+    let start = i, d = lo
+    while (cut < cuts.length && cuts[cut] < hi) {
+      const row = n + cut, at = cuts[cut++], t = (at - lo) / (hi - lo)
+      const size = columns * 3, left = row * size, right = left + size - 3
+      for (let j = 0; j < size; j++) {
+        const a = i * size + j
+        road[left + j] = THREE.MathUtils.lerp(road[a], road[a + size], t)
+      }
+      // A chord on a bend can be shorter than the interpolated width.
+      const width = Math.hypot(road[right] - road[left], road[right + 2] - road[left + 2])
+      surfaceRow(row, at, width / 2)
+      span(start, row, (d + at) / 2)
+      start = row
+      d = at
+    }
+    span(start, i + 1, (d + hi) / 2)
+    if (bridge(i)) continue
     for (const s of [0, 2]) {
       const b = i * 4 + s
       vergeIdx.push(b, b + 1, b + 4, b + 1, b + 5, b + 4)
@@ -348,7 +395,7 @@ function buildChunk(
     for (let i = 0; i < n - 1; i++)
       for (const s of [0, 2]) {
         const b = i * 4 + s
-        bankIdx.push(b, b + 1, b + 4, b + 1, b + 5, b + 4)
+        if (!bridge(i)) bankIdx.push(b, b + 1, b + 4, b + 1, b + 5, b + 4)
       }
     const bankGeo = new THREE.BufferGeometry()
     bankGeo.setAttribute('position', new THREE.BufferAttribute(bank, 3))

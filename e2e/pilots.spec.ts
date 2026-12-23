@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 // Which regional assets each world loads: near fir and scanned rock in the mountains, broadleaf views below them.
-const ROUTES: [name: string, checkpoint: string, assets: { fir: boolean; rock: boolean; broadleaf: boolean }][] = [
+const ROUTES: [name: string, checkpoint: string, assets: { fir: boolean; rock: boolean; broadleaf: boolean }, pavingPreviewM?: number][] = [
   ["Alpe d'Huez", 'Preview lower switchbacks', { fir: true, rock: true, broadleaf: true }],
-  ['Flemish Ardennes', 'Preview kwaremont cobbles', { fir: false, rock: false, broadleaf: true }],
+  ['Flemish Ardennes', 'Preview kwaremont cobbles', { fir: false, rock: false, broadleaf: true }, 1700],
   ['Richmond Park', 'Preview woodland and verges', { fir: false, rock: false, broadleaf: true }],
   ['Monte Zoncolan', 'Preview forest walls', { fir: true, rock: true, broadleaf: false }],
   ['Col du Tourmalet', 'Preview barèges', { fir: true, rock: true, broadleaf: true }],
@@ -15,11 +15,11 @@ const ROUTES: [name: string, checkpoint: string, assets: { fir: boolean; rock: b
   ['Sa Calobra', 'Preview lower hairpins', { fir: false, rock: true, broadleaf: true }],
   ['Oosterscheldekering', 'Preview storm barrier', { fir: false, rock: false, broadleaf: true }],
   ['Nürburgring', 'Preview karussell', { fir: false, rock: false, broadleaf: true }],
-  ['Mosel Cycle Path', 'Preview cochem old town', { fir: false, rock: false, broadleaf: true }],
-  ['Paris–Roubaix Finale', 'Preview roubaix velodrome', { fir: false, rock: false, broadleaf: true }],
+  ['Mosel Cycle Path', 'Preview cochem old town', { fir: false, rock: false, broadleaf: true }, 31100],
+  ['Paris–Roubaix Finale', 'Preview roubaix velodrome', { fir: false, rock: false, broadleaf: true }, 15900],
 ]
 
-for (const [name, checkpoint, expected] of ROUTES) {
+for (const [name, checkpoint, expected, pavingPreviewM] of ROUTES) {
   test(`${name} loads enhanced scenery in a checkpoint ride`, async () => {
     test.setTimeout(90000)
     const profile = await mkdtemp(join(tmpdir(), 'switchback-pilot-'))
@@ -49,6 +49,31 @@ for (const [name, checkpoint, expected] of ROUTES) {
       await page.waitForTimeout(3000)
       await page.keyboard.press('d')
       await expect(page.locator('.debug-overlay')).toContainText(/m \/ \d+/)
+      const chunks = page.locator('.debug-overlay').getByText('regional paving chunks')
+      if (pavingPreviewM !== undefined) {
+        await expect(chunks.locator('..').locator('b')).toHaveText(/^[1-9]\d*$/)
+        const location = await page.locator('.debug-overlay').getByText('distance / index').locator('..').locator('b').innerText()
+        expect(parseFloat(location)).toBeGreaterThanOrEqual(pavingPreviewM)
+        expect(parseFloat(location)).toBeLessThan(pavingPreviewM + 180)
+      } else {
+        await expect(chunks).toHaveCount(0)
+      }
+      const venue = page.locator('.debug-overlay').getByText('gates / turbines / tracks / finishes')
+      if (name === 'Oosterscheldekering') {
+        await expect(venue.locator('..').locator('b')).toHaveText('62 / 22 / 0 / 1')
+        const location = await page.locator('.debug-overlay').getByText('distance / index').locator('..').locator('b').innerText()
+        expect(parseFloat(location)).toBeGreaterThanOrEqual(4200)
+        expect(parseFloat(location)).toBeLessThan(4380)
+      } else if (name === 'Paris–Roubaix Finale') {
+        await expect(venue.locator('..').locator('b')).toHaveText('0 / 0 / 1 / 1')
+        await expect(page.locator('.finish-card')).toHaveCount(0)
+        await expect(page.locator('.finish-card')).toHaveText(/Finish!/, { timeout: 40000 })
+        const location = page.locator('.debug-overlay').getByText('distance / index').locator('..').locator('b')
+        await expect.poll(async () => parseFloat(await location.innerText())).toBeLessThan(100)
+        await page.keyboard.press('Escape')
+        await page.keyboard.press('Enter')
+        await expect(page.getByRole('heading', { name: 'Ride complete' })).toBeVisible()
+      } else await expect(venue).toHaveCount(0)
       if (name === 'Nürburgring') {
         const overlay = page.locator('.debug-overlay')
         await expect(overlay.getByText('kerbs / fence panels / marshal posts').locator('..').locator('b'))
@@ -58,6 +83,9 @@ for (const [name, checkpoint, expected] of ROUTES) {
         expect(parseFloat(location)).toBeGreaterThanOrEqual(16860)
         expect(parseFloat(location)).toBeLessThan(17040)
       }
+      const vines = page.locator('.debug-overlay').getByText('vine pieces / posts')
+      // Only routes with staged vineyard parcels build vines. Counts depend on the checkpoint: Chianti 12 km has none within 110 m.
+      await expect(vines).toHaveCount(['Chiantigiana', 'Mosel Cycle Path'].includes(name) ? 1 : 0)
       expect(issues).toEqual([])
       expect(canopies.has('broadleaf')).toBe(expected.broadleaf)
       for (const asset of ['terrain-detail', 'terrain-chroma']) expect(assets.has(asset), asset).toBe(true)

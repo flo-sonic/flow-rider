@@ -3,6 +3,7 @@
   "styles": {
     "alpine": {
       "architecture": "alpine",
+      "geology": { "bakeFrom": 1650, "exposedFrom": 1760, "exposedFull": 2450, "screeLine": 2150 },
       "treeline": 2310,
       "treelineFade": 170,
       "broadleafBelow": 1140,
@@ -69,6 +70,7 @@
     },
     "pyrenean": {
       "architecture": "alpine",
+      "geology": { "bakeFrom": 1650, "exposedFrom": 1760, "exposedFull": 2450, "screeLine": 2000 },
       "treeline": 2150,
       "treelineFade": 170,
       "broadleafBelow": 1140,
@@ -135,6 +137,7 @@
     },
     "limestone": {
       "architecture": "mediterranean",
+      "geology": { "bakeFrom": 1000, "exposedFrom": 1150, "exposedFull": 1650, "screeLine": 1550 },
       "treeline": 1700,
       "treelineFade": 170,
       "broadleafBelow": 950,
@@ -201,6 +204,74 @@
     },
     "mediterranean": {
       "architecture": "mediterranean",
+      "geology": { "bakeFrom": 9000, "exposedFrom": 9000, "exposedFull": 10000, "screeLine": 9000 },
+      "treeline": 4000,
+      "treelineFade": 170,
+      "broadleafBelow": 4000,
+      "larchStart": 1600,
+      "larchSpan": 1700,
+      "larchThreshold": 2,
+      "scrubLimit": 4000,
+      "outcropStart": 250,
+      "fractureStart": 350,
+      "fractureFull": 650,
+      "bareStart": 4000,
+      "bareFull": 5000,
+      "snowStart": 10000,
+      "snowFull": 11000,
+      "dryStart": 0,
+      "dryFull": 450,
+      "lawnStart": 4000,
+      "lawnFull": 4500,
+      "rockColour": 10131600,
+      "grass": [
+        142,
+        133,
+        91
+      ],
+      "trees": [
+        69,
+        81,
+        62
+      ],
+      "stone": [
+        151,
+        141,
+        118
+      ],
+      "ice": [
+        231,
+        235,
+        239
+      ],
+      "snowAspect": 170,
+      "snowSlope": 390,
+      "snowBake": 10000,
+      "meadowColour": 11905908,
+      "nearRockColour": 10131600,
+      "faceDetail": 1,
+      "scatterRocks": true,
+      "surfaceReliefM": 0.022,
+      "assets": {
+        "coniferViews": false,
+        "broadleafViews": true,
+        "closeConiferM": 0,
+        "closeConiferFadeM": 12,
+        "scannedRocks": true,
+        "groundDetail": true,
+        "groundColour": true,
+        "shoulderBlend": 0.6
+      },
+      "coverCodes": [
+        10,
+        50,
+        60,
+        80
+      ]
+    },
+    "gorge": {
+      "architecture": "mediterranean",
+      "geology": { "bakeFrom": -100, "exposedFrom": 40, "exposedFull": 420, "screeLine": 260 },
       "treeline": 4000,
       "treelineFade": 170,
       "broadleafBelow": 4000,
@@ -267,6 +338,7 @@
     },
     "lowlands": {
       "architecture": "lowlands",
+      "geology": { "bakeFrom": 9000, "exposedFrom": 9000, "exposedFull": 10000, "screeLine": 9000 },
       "treeline": 9000,
       "treelineFade": 170,
       "broadleafBelow": 9000,
@@ -335,6 +407,7 @@
     },
     "english": {
       "architecture": "english",
+      "geology": { "bakeFrom": 9000, "exposedFrom": 9000, "exposedFull": 10000, "screeLine": 9000 },
       "treeline": 9000,
       "treelineFade": 170,
       "broadleafBelow": 9000,
@@ -401,6 +474,7 @@
     },
     "french-alps": {
       "architecture": "french-alpine",
+      "geology": { "bakeFrom": 1650, "exposedFrom": 1760, "exposedFull": 2450, "screeLine": 2150 },
       "treeline": 2310,
       "treelineFade": 170,
       "broadleafBelow": 1140,
@@ -543,7 +617,7 @@
       }
     },
     "sa-calobra": {
-      "style": "mediterranean",
+      "style": "gorge",
       "enabled": true,
       "hairpinLabel": null,
       "roadWidthM": 6,

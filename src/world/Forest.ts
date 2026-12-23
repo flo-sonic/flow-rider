@@ -31,7 +31,7 @@ const SLICE_MS = 2
 const HALF_DIAGONAL = CELL / Math.SQRT2
 const kinds = ['spruce', 'larch', 'broadleaf', 'scrub', 'stone', 'outcrop', 'log'] as const
 type Kind = typeof kinds[number]
-type Entry = { x: number; z: number; kind: Kind; matrix: THREE.Matrix4; tint: THREE.Color; shade?: THREE.Matrix4 }
+type Entry = { x: number; z: number; kind: Kind; matrix: THREE.Matrix4; tint: THREE.Color; shade?: THREE.Matrix4; reach?: number }
 /** A tree or shrub put there by people: fruit trees and hedges in the village gardens. */
 export type Planted = { x: number; z: number; kind: 'broadleaf' | 'scrub'; size: number }
 // Share of the near wood and foliage, by distance from the rider.
@@ -331,12 +331,15 @@ export class Forest {
   private cell(i: number, j: number) {
     const entries: Entry[] = []
     const geology = this.map.scenery?.features.geology
+    const stoneTint = this.map.stoneTint
     const up = new THREE.Vector3(0, 1, 0)
     for (let a = 0; a < GRID; a++) for (let b = 0; b < GRID; b++) {
       const random = rng(Math.floor(hash2(i * GRID + a, j * GRID + b, 41) * 4294967296))
       const x = (i + (a + random()) / GRID) * CELL
       const z = (j + (b + random()) / GRID) * CELL
       if (this.map.water(x, z) > 0.3) continue
+      // Staged parcels are cultivated: their own crowns and rows replace the mapped tree cover.
+      if ((this.map.parcels?.at(x, z)?.edge ?? 0) > 1) continue
       const h = this.map.elevation(x, z)
       const forest = this.map.forest(x, z) * edgeScale(h, this.map.style.treeline, this.map.style.treelineFade)
       const bare = this.map.bare(x, z)
@@ -359,7 +362,7 @@ export class Forest {
               new THREE.Quaternion().setFromAxisAngle(up, yaw),
               new THREE.Vector3(span, rise, span * (0.29 + random() * 0.32)),
             )
-            entries.push({ x, z, kind: 'outcrop', matrix, tint: new THREE.Color(geology ? 0xc3c2bf : 0xe4e1df).multiplyScalar(0.9 + random() * 0.38),
+            entries.push({ x, z, kind: 'outcrop', matrix, tint: (geology ? new THREE.Color(0xc3c2bf).multiply(stoneTint) : new THREE.Color(0xe4e1df)).multiplyScalar(0.9 + random() * 0.38),
               shade: this.shade(x, z, span * 0.95, 0.62, x * 0.7 + z * 1.3) })
             if (geology) {
               // Scatter some of the eroded rock down the fall line, leaving
@@ -381,7 +384,7 @@ export class Forest {
                   new THREE.Quaternion().setFromUnitVectors(up, slopeNormal)
                     .multiply(new THREE.Quaternion().setFromAxisAngle(up, yaw + roll() - 0.5)),
                   new THREE.Vector3(size * 1.25, size * 0.78, size))
-                entries.push({ x: u, z: w, kind: 'stone', matrix: rubble, tint: new THREE.Color(1.05, 1.32, 1.61),
+                entries.push({ x: u, z: w, kind: 'stone', matrix: rubble, tint: new THREE.Color(1.05, 1.32, 1.61).multiply(stoneTint),
                   shade: this.shade(u, w, size * 1.3, 0.61, yaw) })
               }
             }
@@ -410,27 +413,41 @@ export class Forest {
         if (random() < 0.68) kind = 'scrub'
       }
       if (this.map.built(x, z) > 0.35 || clearance < 7 || this.blocked?.(x, z, 2)) continue
-      const y = this.field.surfaceAt(x, z)
       const stone = kind === 'stone'
       const tree = !stone && kind !== 'scrub'
+      // Parkland: open wood pasture between clumps instead of continuous walls of crowns.
+      const park = tree && this.map.scenery?.features.parkland
+      if (park && forest < 0.85 && valueNoise(x / 57, z / 57, 131) < 0.4 * forest - 0.4) continue
+      const y = this.field.surfaceAt(x, z)
       const size = stone ? 0.5 + 1.9 * random() ** 2
         : (0.55 + 0.88 * random()) * (edge ? 0.61 : 1) * (tree ? 1 - 0.38 * young + 0.24 * mature : 1)
       // Smaller wind-exposed crowns through the last stands below the pass.
       const shelter = tree && this.map.scenery?.features.verge
         ? 1 - 0.32 * THREE.MathUtils.smoothstep(y + patch * 100, 1770, 2260) : 1
-      const aspect = (0.77 + random() * 0.48) * shelter
+      let aspect = (0.77 + random() * 0.48) * shelter
       // Broadleaf crowns spread unevenly; a hash keeps the random sequence unchanged.
-      const spread = kind === 'broadleaf' ? 0.24 * hash2(x * 10, z * 10, 11) - 0.12 : 0
+      let spread = kind === 'broadleaf' ? 0.24 * hash2(x * 10, z * 10, 11) - 0.12 : 0
+      let scale = 1
+      const species = hash2(x * 3, z * 3, 21)
+      if (park) {
+        // Broad veteran oaks out in the grass; mixed ages inside the woods.
+        const veteran = forest < 0.45 && species > 0.35
+        scale = veteran ? 1.2 + 0.4 * hash2(x, z, 22) : 0.7 + 0.6 * hash2(x, z, 23)
+        aspect *= veteran ? 0.78 : 1
+        spread *= veteran ? 1.8 : 1.3
+      }
       const yaw = random() * 6.28
       const slopeYaw = geology && stone ? Math.atan2(this.map.elevation(x+6,z) - this.map.elevation(x-6,z),
         this.map.elevation(x,z+6) - this.map.elevation(x,z-6)) + yaw * 0.09 : yaw
       const matrix = new THREE.Matrix4().compose(
         new THREE.Vector3(x, y - (stone ? (geology ? size * 0.24 : 0.12) : 0.06), z),
         new THREE.Quaternion().setFromAxisAngle(up, slopeYaw),
-        new THREE.Vector3(size * (1 + spread), size * (stone ? 0.63 : aspect), size * (1 - spread)),
+        new THREE.Vector3(size * scale * (1 + spread), size * scale * (stone ? 0.63 : aspect), size * scale * (1 - spread)),
       )
       const tint = new THREE.Color(1 + patch * 0.14, 1, 1 - patch * 0.12).multiplyScalar(0.55 + random() * 0.53)
-      if (stone && geology) tint.setRGB(1.05, 1.26, 1.48).multiplyScalar(0.82 + patch * 0.2)
+      // Oak, sweet chestnut and lighter birch and lime crowns.
+      if (park) tint.multiply(species < 0.55 ? new THREE.Color(0.9, 0.95, 0.82) : species < 0.8 ? new THREE.Color(1.02, 1, 0.78) : new THREE.Color(1.1, 1.12, 0.84))
+      if (stone && geology) tint.setRGB(1.05, 1.26, 1.48).multiply(stoneTint).multiplyScalar(0.82 + patch * 0.2)
       if (tree) {
         // Darker interiors and warmer, brighter trees at meadow boundaries.
         // Young stands are a lighter green, old ones darker.
@@ -492,6 +509,7 @@ export class Forest {
       }
     }
     if (this.map.scenery?.features.verge) this.woodlandEdge(entries, i, j, up)
+    if (this.map.parcels) this.groves(entries, i, j, up)
     for (const p of this.planted.get(i * 65536 + j) ?? []) {
       // Kept trees: brighter than the forest, pruned round; hedges a dense dark green.
       const tree = p.kind === 'broadleaf'
@@ -506,6 +524,45 @@ export class Forest {
         shade: this.shade(p.x, p.z, (tree ? 3.4 : 1.45) * p.size, tree ? 0.6 : 0.42, p.x * 0.7 + p.z * 1.3) })
     }
     return entries
+  }
+
+  // Olive and fruit trees on the parcel's own row lattice. Each has a horizon between 450 and
+  // 650 m, beyond which the relief carries the grove's averaged colour.
+  private groves(entries: Entry[], i: number, j: number, up: THREE.Vector3) {
+    const x0 = i * CELL, z0 = j * CELL
+    for (const p of this.map.parcels!.near(x0, z0, x0 + CELL, z0 + CELL)) {
+      if (p.kind !== 'olive' && p.kind !== 'orchard') continue
+      const olive = p.kind === 'olive'
+      const step = olive ? p.spacingM : p.spacingM * 0.8
+      const nx = -p.uz, nz = p.ux
+      const corners = [[x0, z0], [x0 + CELL, z0], [x0, z0 + CELL], [x0 + CELL, z0 + CELL]]
+      const along = corners.map(([x, z]) => x * p.ux + z * p.uz)
+      const across = corners.map(([x, z]) => x * nx + z * nz)
+      for (let k = Math.floor(Math.min(...across) / p.spacingM - 0.5); k <= Math.ceil(Math.max(...across) / p.spacingM); k++) {
+        // Alternate rows are offset by half a tree.
+        const shift = olive ? 0 : (k & 1) * 0.5
+        for (let m = Math.floor(Math.min(...along) / step) - 1; m <= Math.ceil(Math.max(...along) / step); m++) {
+          const n = hash2(k, m, p.seed)
+          const u = (m + 0.5 + shift) * step + (n - 0.5) * 0.6, v = (k + 0.5) * p.spacingM + (hash2(m, k, p.seed) - 0.5) * 0.5
+          const x = u * p.ux + v * nx, z = u * p.uz + v * nz
+          if (x < x0 || x >= x0 + CELL || z < z0 || z >= z0 + CELL) continue
+          const hit = this.map.parcels!.at(x, z)
+          if (hit?.parcel !== p || hit.edge < 1.6 || this.map.water(x, z) > 0.2 || this.map.built(x, z) > 0.35) continue
+          if (this.field.distanceToRoad(x, z, 12) < 7 || this.blocked?.(x, z, 2)) continue
+          // About a tenth of an old grove is missing or replanted.
+          if (n > 0.9) continue
+          const size = (olive ? 0.5 : 0.46) * (0.82 + 0.36 * hash2(m * 3, k, p.seed + 2)) * (n > 0.84 ? 0.55 : 1)
+          const matrix = new THREE.Matrix4().compose(
+            new THREE.Vector3(x, this.field.surfaceAt(x, z) - 0.06, z),
+            new THREE.Quaternion().setFromAxisAngle(up, n * 6.28),
+            new THREE.Vector3(size * 1.08, size * (olive ? 0.6 : 0.72), size * 0.94))
+          const light = 0.5 + 0.16 * hash2(k, m * 7, p.seed + 3)
+          const tint = olive ? new THREE.Color(0.8, 0.9, 0.84).multiplyScalar(light) : new THREE.Color(0.92, 1, 0.76).multiplyScalar(light)
+          entries.push({ x, z, kind: 'broadleaf', matrix, tint, reach: 450 + 200 * hash2(m, k, p.seed + 4),
+            shade: this.shade(x, z, 2.6 * size, 0.6, x * 0.7 + z * 1.3) })
+        }
+      }
+    }
   }
 
   // Thickets follow the woodland fringe, with a second seed independent
@@ -600,7 +657,7 @@ export class Forest {
         const low = e.kind === 'stone' || e.kind === 'scrub' || e.kind === 'outcrop' || e.kind === 'log'
         if (d > this.casterRange && horizontal && dx * this.view.x + dz * this.view.z < 0.24 * d) continue
         if (this.map.scenery?.features.geology && e.kind === 'stone' && d >= 115 + STEP + 4) continue
-        if (d >= (low ? ROCK_RANGE_M : RADIUS) + STEP + 4) continue
+        if (d >= (low ? ROCK_RANGE_M : RADIUS) + STEP + 4 || (e.reach && d > e.reach)) continue
         const far = d > 310 && this.distant.get(e.kind)
         const batch = far || this.meshes.get(e.kind)!
         if (batch.count >= batch.instanceMatrix.count) continue

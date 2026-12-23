@@ -1,5 +1,6 @@
 import { bakeGeology } from './geology'
 import { sceneryFor, type Scenery } from './environment/Scenery'
+import { loadParcels, type Parcels } from './parcels'
 import twigUrl from './assets/fir-twig.png?url'
 import firModelUrl from './assets/fir-near.glb?url'
 import type { FirModel } from './firModel'
@@ -9,6 +10,7 @@ import broadleafUrl from './assets/broadleaf-views.png?url'
 import groundUrl from './assets/terrain-detail.png?url'
 import chromaUrl from './assets/terrain-chroma.png?url'
 import { architecture, importedEnvironment, roadHalfWidth, routeEnvironment, styleOf, type RouteEnvironment } from './environment/Environment'
+import styleProfiles from './environment/profiles.json'
 import { assetPlan } from './environment/AssetPlan'
 import { faceRelief } from './alpineMaterials'
 import * as THREE from 'three'
@@ -63,11 +65,23 @@ export async function loadLandscape(id: string | undefined, route: RoutePoint[],
     if (file.routeHash && file.routeHash !== hash) return
     const mid = route[Math.floor(route.length / 2)]
     if (mid.lat !== file.lat || mid.lon !== file.lon) return
-    const landscape = await Landscape.decode(file, id)
-    landscape.scenery = sceneryFor(id ?? '', hash, route[route.length - 1].distanceFromStartM)
+    const scenery = sceneryFor(id ?? '', hash, route[route.length - 1].distanceFromStartM)
+    // Keep the shared profile untouched. Road, rider, shoulders and exclusions
+    // all consume the same tapered widths, including the run-out after Cochem.
+    const environment = routeEnvironment(id)!
+    const landscape = await Landscape.decode(file, id, scenery?.features.road && id === 'mosel' ? {
+      ...environment,
+      roadWidths: scenery.roads.filter(r => r.widthM !== environment.roadWidthM)
+        .map(r => [r.from, r.to === 'end' ? Infinity : r.to, r.widthM!]),
+    } : environment)
+    landscape.scenery = scenery
+    // Parcels bring their own relief so switching them off restores the original image too.
+    const staged = scenery?.features.parcels ? await loadParcels(id!, hash, route) : undefined
+    landscape.parcels = staged?.parcels
     if (typeof Image !== 'undefined') await loadLandscapeAssets(landscape)
     const photo = relief[`../route/presets/landscape/${id}.jpg`]
-    if (photo) await loadRelief(landscape, await photo())
+    if (staged) await loadRelief(landscape, staged.relief)
+    else if (photo) await loadRelief(landscape, await photo())
     return landscape
   } catch (error) {
     console.warn('Using procedural terrain for this ride', error)
@@ -188,6 +202,8 @@ const landscapeAssetLoaders = {
 /** World space metres, positive z south. Encoded by scripts/gen-landscape.py. */
 export class Landscape {
   scenery?: Scenery
+  /** Staged agricultural parcels (step 13), when the route's manifest enables them. */
+  parcels?: Parcels
   readonly environment
   readonly style
   readonly assets
@@ -205,7 +221,7 @@ export class Landscape {
   get geologyMap() {
     if (!this.geology) {
       const { cols, rows, step } = this.grid
-      const tex = new THREE.DataTexture(bakeGeology(this.heights, cols, rows, step), cols, rows, THREE.RedFormat)
+      const tex = new THREE.DataTexture(bakeGeology(this.heights, cols, rows, step, this.style.geology.bakeFrom), cols, rows, THREE.RedFormat)
       tex.magFilter = THREE.LinearFilter
       tex.minFilter = THREE.LinearMipmapLinearFilter
       tex.generateMipmaps = true
@@ -214,12 +230,18 @@ export class Landscape {
     }
     return this.geology
   }
+  get geologyExposure() { return new THREE.Vector2(this.style.geology.exposedFrom, this.style.geology.exposedFull) }
   get geologyBounds() {
     const { x, z, cols, rows, step } = this.grid
     return new THREE.Vector4(x - step / 2, z - step / 2, 1 / (cols * step), 1 / (rows * step))
   }
   private detail?: THREE.DataTexture
   get faceMap() { return this.detail ??= faceRelief() }
+  /** The style's baked stone over the alpine one: geology rocks match the distant relief (Stelvio 1). */
+  get stoneTint() {
+    const [r, g, b] = this.style.stone, [ar, ag, ab] = styleProfiles.styles.alpine.stone
+    return new THREE.Color(r / ar, g / ag, b / ab)
+  }
   private colourMap?: THREE.Texture
 
   // Terrain releases GPU resources. Keep source images/geometry available for
@@ -320,6 +342,10 @@ export class Landscape {
   bare(x: number, z: number) { return this.sample(x, z, 2) / 9 }
   /** Open water (WorldCover class 80), 0–1; packages baked without it have none. */
   water(x: number, z: number) {
+    // Skyline vertices extend well past the cover raster. Do not extrapolate
+    // the closest shore or river cell over the rest of the horizon.
+    const { x: left, z: top, cols, rows, step } = this.grid
+    if (x < left || z < top || x > left+(cols-1)*step || z > top+(rows-1)*step) return 0
     const channel = this.grid.coverCodes?.indexOf(80) ?? -1
     return channel < 0 ? 0 : this.sample(x, z, channel) / 9
   }

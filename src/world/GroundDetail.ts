@@ -306,7 +306,7 @@ export class GroundDetail {
           const forest = map?.forest(x, z) ?? forestDensity(x, z)
           if (map && (keep < map.built(x, z) * 0.9 || map.water(x, z) > 0.3)) continue
           // Crops grow in the fields; wild plants keep to the strip along the road.
-          if (map && off > near + 2.5 && keep < map.cropland(x, z) * 0.92) continue
+          if (map && off > near + 2.5 && keep < (map.parcels?.at(x, z) ? 1 : map.cropland(x, z)) * 0.92) continue
           const features = map?.scenery?.features
           const verge = features?.verge && off < near + 6
           const patch = verge ? valueNoise(x / 4, z / 4, 773) : 0
@@ -317,18 +317,20 @@ export class GroundDetail {
           const kind = map && map.bare(x, z) > hue
             ? (r < 0.46 ? 'boulder' : null)
             : this.pick(y, forest, r)
-          if (!kind || (map && kind === 'boulder' && (!map.style.scatterRocks || k >= (features?.geology && y > TREELINE_M ? 28 : CANDIDATES)))) continue
+          // Scree takes over above the style's scree line (Stelvio 2150 m).
+          const screeLine = map?.style.geology.screeLine ?? TREELINE_M
+          if (!kind || (map && kind === 'boulder' && (!map.style.scatterRocks || k >= (features?.geology && y > screeLine ? 28 : CANDIDATES)))) continue
 
           if (features?.verge && kind !== 'boulder' && (y > 2520 || map!.bare(x,z) > 0.6 ||
               this.field.distanceToEdge(x,z,12) < 1.3)) continue
           const scree = features?.geology && kind === 'boulder'
-          if (scree && (off > SCREE_EDGE_M - 0.4 || screePatch(x,z) < (y > TREELINE_M ? -0.19 : -0.02) || this.field.distanceToEdge(x,z,16) < 2.2)) continue
+          if (scree && (off > SCREE_EDGE_M - 0.4 || screePatch(x,z) < (y > screeLine ? -0.19 : -0.02) || this.field.distanceToEdge(x,z,16) < 2.2)) continue
           let color: THREE.Color
           let size: THREE.Vector3
           if (kind === 'boulder') {
             const big = scree
               ? Math.min((this.field.distanceToEdge(x, z, 16) - 0.5) * 0.85,
-                0.24 + scale ** 2 * (y > TREELINE_M ? 0.8 : 0.32))
+                0.24 + scale ** 2 * (y > screeLine ? 0.8 : 0.32))
               : (0.25 + scale * scale * 0.7) * (map ? 0.68 : 1)
             size = new THREE.Vector3(big * 1.3, big * 0.75, big)
             color = new THREE.Color(shade, shade * 0.98, shade * 0.94)
@@ -356,7 +358,7 @@ export class GroundDetail {
             const dz = this.field.surfaceAt(x,z+1) - this.field.surfaceAt(x,z-1)
             this.q.premultiply(new THREE.Quaternion().setFromUnitVectors(
               new THREE.Vector3(0,1,0), new THREE.Vector3(-dx,2,-dz).normalize()))
-            color.setRGB(shade * 0.57, shade * 0.56, shade * 0.59)
+            color.setRGB(shade * 0.57, shade * 0.56, shade * 0.59).multiply(map!.stoneTint)
             // Chips trail downhill. Reject the entire chip footprint on neighboring roads and paths.
             for (let i = 1; i <= 3; i++) {
               const u = x - dx * 0.3 * i + Math.cos(spin + i) * (0.38 + size.x * 0.47)
