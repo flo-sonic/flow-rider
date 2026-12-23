@@ -1,3 +1,7 @@
+import { fitVenueHeight, banking, trackEntry } from './venues/layout'
+import { Venue } from './venues/structure'
+import { buildCrossing, buildTurbines } from './venues/crossing'
+import { buildVelodrome } from './venues/velodrome'
 import { RouteFurniture } from './RouteFurniture'
 import { RideResolution } from './environment/Resolution'
 import { riderEnvironment } from './riderEnvironment'
@@ -13,6 +17,7 @@ import { type BuildingFile, decodeBuildings, regionAt } from './buildings'
 import { Confetti } from './Confetti'
 import { buildFinishLine } from './FinishLine'
 import { GroundDetail } from './GroundDetail'
+import { Vineyards } from './Vineyards'
 import { findBarriers, findHairpins, placePaint, placeSigns, signLanguage } from './roadside'
 import { buildRoadside, disposeRoadside } from './RoadsideMesh'
 import type { SkylineGrid } from './skyline'
@@ -143,12 +148,14 @@ export class WorldScene {
   private scenery: ScenerySpawner | Forest | null = null
   private road: THREE.Group | null = null
   private furniture?: RouteFurniture
+  private venue?: Venue
   private roadside: THREE.Group | null = null
   private buildings: THREE.Group | null = null
   private structureDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
   private animals: Animals | null = null
   private routePoints: RoutePoint[] = [] // as given: the frame buildings are projected into
   private ground: GroundDetail | null = null
+  private vines: Vineyards | null = null
   private resizeObserver: ResizeObserver | null = null
   private frameTimes: number[] = []
   private ambient = new THREE.AmbientLight(0xffffff, 0.2)
@@ -244,11 +251,19 @@ export class WorldScene {
     this.routePoints = points
     // The whole world (road, terrain, scenery, rider line) uses the same rounded geometry.
     this.points = roundRoadBends(new RoutePath(smoothRoutePoints(points)))
+    const features = landscape?.scenery?.features
+    fitVenueHeight(this.points, features)
     this.path = new RoutePath(this.points)
     this.camReady = false
     this.lastDistanceM = startM
     // Terrain follows the smooth path itself (not the 10 m chords), so it stays under the road.
     const field = new TerrainField(this.path.densify(TERRAIN_STEP_M, ROAD_EXTEND_M), landscape)
+    if (features?.crossing || features?.turbines || features?.velodrome) {
+      this.venue = new Venue()
+      if (features.crossing) buildCrossing(this.venue, this.path)
+      if (features.turbines) buildTurbines(this.venue, points, field)
+      if (features.velodrome) buildVelodrome(this.venue, this.path, field)
+    }
     this.terrain = new TerrainMesh(field)
     // After the terrain: the rider's lane narrows with the landscape's road.
     this.pacing = new LanePacing((p, out) => out.copy(this.lanePoint(p)), this.path.length)
@@ -262,7 +277,8 @@ export class WorldScene {
     this.ghostCornering = null
     this.scenery = landscape?.environment.features.vegetation ? new Forest(this.points, field, landscape, this.wind) : new ScenerySpawner(this.points, field, this.wind)
     if (this.scenery instanceof Forest) this.scenery.applyTextures()
-    this.road = buildRoadMesh(this.path.densify(ROAD_STEP_M, ROAD_EXTEND_M), info.surfaces, 1, landscape?.environment.features.road ? field : undefined)
+    const road = this.path.densify(ROAD_STEP_M, ROAD_EXTEND_M)
+    this.road = buildRoadMesh(features?.velodrome ? road.filter(p => p.distanceFromStartM <= trackEntry) : road, info.surfaces, 1, landscape?.environment.features.road ? field : undefined)
     // Roadside furniture from the route as given (the smoothing keeps distances, so it lines up).
     const lang = signLanguage(points[0].lat, points[0].lon)
     const hairpins = findHairpins(points, info.hairpins)
@@ -279,8 +295,14 @@ export class WorldScene {
       landscape?.environment.features.road ? field : undefined, this.furniture?.reserved,
     )
     // Shown and hidden with the roadside chunks near it, and disposed with them.
-    this.roadside.add(buildFinishLine(this.path, this.path.length, lang))
+    if (this.venue) this.roadside.add(...this.venue.chunks)
+    this.roadside.add(buildFinishLine(this.path, this.path.length, lang, features?.velodrome))
     this.ground = new GroundDetail(this.points, field, this.wind)
+    const parcels = landscape?.parcels
+    if (parcels?.list.some(p => p.kind === 'vineyard')) {
+      this.vines = new Vineyards(this.points, field, parcels)
+      this.world.add(this.vines.group)
+    }
     this.birds.reset()
     this.world.add(this.terrain.group, this.road, this.scenery.group, this.roadside, this.ground.group, this.birds.group)
     if (landscape) {
@@ -312,7 +334,12 @@ export class WorldScene {
     }
     if (this.lighting) this.applyLighting()
     else this.applyFog()
-    this.placeAnimals(null)
+    if (this.venue) {
+      this.scenery.setBuildings(this.venue.blocked, [])
+      this.ground.setBuildings(this.venue.blocked)
+      this.vines?.setBuildings(this.venue.blocked)
+    }
+    this.placeAnimals(this.venue?.blocked ?? null)
     // Build the tiles around the start up front so the first frame is complete.
     const start = this.lanePoint(this.pacing!.at(startM))
     this.terrain.update(start.x, start.z, 400) // ms budget
@@ -361,6 +388,7 @@ export class WorldScene {
     const still: WorldFrame = { distanceM: startM, speedMs: 0, cadence: 0 }
     this.tick(0, still)
     if (this.scenery instanceof Forest) this.scenery.update(startM, this.camera, Infinity)
+    this.vines?.update(startM, Infinity)
     progress('shaders', 0.94)
     await frame()
     if (!alive()) return
@@ -390,7 +418,7 @@ export class WorldScene {
     // Right of the direction of travel is (-tz, tx).
     return new THREE.Vector3(
       this.pos.x - (this.tan.z / len) * lane,
-      this.pos.y + lift,
+      this.pos.y + lift + (this.terrain?.field.landscape?.scenery?.features.velodrome ? banking(d)*lane : 0),
       this.pos.z + (this.tan.x / len) * lane,
     )
   }
@@ -486,6 +514,7 @@ export class WorldScene {
     this.celebrate = false
     this.confetti.update(dt, this.velocity)
     this.wind.update(dt)
+    this.venue?.update?.(dt)
     const field = terrain?.field
     if (field) this.birds.update(dt, riderPos, this.heading(d), frame.speedMs, (x, z) => field.heightAt(x, z))
     this.animals?.update(dt, riderPos)
@@ -494,6 +523,7 @@ export class WorldScene {
     if (nearFinish && frame.speedMs > 0) terrain?.preloadRestart(this.restartStart!.x, this.restartStart!.z)
     this.scenery?.update(d, this.camera)
     this.ground?.update(d)
+    this.vines?.update(d)
     this.furniture?.update(riderPos.x, riderPos.z, mode === 'flyover' ? Infinity : undefined)
     for (const chunk of [...(this.road?.children ?? []), ...(this.roadside?.children ?? []), ...(this.buildings?.children ?? []), ...(this.furniture?.group.children ?? [])]) {
       const c = chunk.userData.center as THREE.Vector3
@@ -588,7 +618,9 @@ export class WorldScene {
         return { x: p.x, z: -p.z }
       }),
     }))
-    const built = buildBuildings(decodeBuildings(file, this.routePoints), field,
+    const footprints = decodeBuildings(file, this.routePoints)
+    const venue = this.venue
+    const built = buildBuildings(venue ? footprints.filter(fp => !venue.replaces(fp)) : footprints, field,
       field.landscape ? field.landscape.architecture : regionAt(mid.lat, mid.lon), this.furniture?.reserved, walks)
     this.buildings = built.group
     if (field.landscape) this.useStructureDepth(built.group)
@@ -596,17 +628,22 @@ export class WorldScene {
     const occupied = (x: number, z: number, margin: number) => built.index.blocked(x, z, margin) ||
       built.yards.blocked(x, z, margin) || !!built.walks?.blocked(x, z, margin)
     this.furniture?.build(occupied)
-    const blocked = field.landscape?.scenery?.features.village || this.furniture
+    const occupiedByBuildings = field.landscape?.scenery?.features.village || this.furniture
       ? (x: number, z: number, margin: number) => occupied(x, z, margin) || !!this.furniture?.blocked(x, z, margin)
       : (x: number, z: number, margin: number) => built.index.blocked(x, z, margin)
+    const blocked = venue
+      ? (x: number, z: number, margin: number) => venue.blocked(x,z,margin) || occupiedByBuildings(x,z,margin)
+      : occupiedByBuildings
     const planting = built.gardens.flatMap((g) => [
       ...g.trees.map((t) => ({ ...t, kind: 'broadleaf' as const })),
       ...g.hedge.map((h) => ({ ...h, kind: 'scrub' as const })),
     ])
     if (this.furniture) planting.push(...this.furniture.hedge)
     const circuit = field.landscape?.scenery?.features.circuit
-    this.scenery?.setBuildings(blocked, circuit ? planting.filter(p => !this.furniture?.reserved.blocked(p.x,p.z,2)) : planting)
+    this.scenery?.setBuildings(blocked, circuit ? planting.filter(p => !this.furniture?.reserved.blocked(p.x,p.z,2)) :
+      venue ? planting.filter(p => !venue.blocked(p.x,p.z,2)) : planting)
     this.ground?.setBuildings(blocked)
+    this.vines?.setBuildings(blocked)
     // Herds stay out of the gardens too.
     this.placeAnimals((x, z, margin) => blocked(x, z, margin) || built.yards.blocked(x, z, margin))
   }
@@ -817,6 +854,25 @@ export class WorldScene {
     this.birds.setDaylight(l.skyDir.y > BIRDS_SUN_ELEVATION)
   }
 
+  get venueCounts() {
+    if (!this.venue || !this.roadside) return
+    const chunks = this.venue.chunks
+    return {
+      gates: chunks.reduce((n,c) => n + (c.userData.gates ?? 0), 0),
+      turbines: chunks.reduce((n,c) => n + (c.userData.turbines ?? 0), 0),
+      tracks: chunks.filter(c => c.getObjectByName('Roubaix track')).length,
+      finishes: this.roadside.children.filter(c => c.name === 'Finish').length,
+    }
+  }
+
+  get settChunks(): number | undefined {
+    return this.road?.userData.settChunks
+  }
+
+  get vineCounts() {
+    return this.vines?.counts
+  }
+
   get circuitCounts() {
     if (!this.terrain?.field.landscape?.scenery?.features.circuit) return
     const counts = this.roadside?.userData.circuit
@@ -854,8 +910,11 @@ export class WorldScene {
     this.scenery?.dispose()
     this.ground?.dispose()
     this.ground = null
+    this.vines?.dispose()
+    this.vines = null
     if (this.roadside) disposeRoadside(this.roadside)
     this.roadside = null
+    this.venue = undefined
     this.furniture?.dispose()
     this.furniture = undefined
     this.road?.traverse((o) => {

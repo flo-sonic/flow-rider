@@ -24,7 +24,7 @@ done
 node scripts/flagship/report.mjs "$out"
 ```
 
-- `shots` saves exact station JPEGs without a timed run. Only the two flagship entries in `src/world/environment/previews.json` are eligible. Use `ROUTE` and `STATIONS` to select a subset. Without `ROUTE`, 180 m selects a station on both routes.
+- `shots` saves exact station JPEGs without a timed run. The default queue in `src/world/environment/previews.json` covers the two flagships. Explicit `ROUTE` values also allow the [step 10 presets](#step-10-road-transfer) and Oosterschelde in shots, motion and bench modes. Use `ROUTE` and `STATIONS` to select a subset. Without `ROUTE`, 180 m selects a station on both routes.
 - `pairs` alternates three original and three candidate runs at each station. Default replay uses seed 30125, fixed daylight, 85 rpm, a 16 m approach, a stationary 10 s warm-up and 30 s at 8 m/s. The full queue takes roughly 45 minutes on the reference laptop. Set `BUILD=base` for individual baseline checks. Set `WARM`, `SPEED` and `SECONDS_TEST` only for exploratory runs.
 - `bench` runs one build at fixed resolution. The 1× result comes from the paired runs. The 1.25× buffer rounds down to 1800 × 1058 and the 2× buffer is 2880 × 1694. These use the fixed-size renderer so scaling never changes during the timed run.
 - `hud` measures live rendering from the app's preview shortcut. Use `AUTO=1` for the actual resolution policy or `SCALES=1` for a controlled run. Check actual start and end metres and pixel dimensions in the JSON. Scripted sensor speed and start distance differ from the fixed replay. HUD load duration includes UI navigation. Compare it only to other HUD runs.
@@ -32,7 +32,7 @@ node scripts/flagship/report.mjs "$out"
 - `sweep` submits a frame every 4 m by default, then the finish and restart. Missing tiles are logged at the rider's position. Use the records for coverage, draw counts and resource checks. Frame intervals from this mode are unsuitable for qualification.
 - `report.mjs` validates the six cameras, seeds, dimensions and timed distances per station and embeds the JPEG comparisons in `index.html`. It also writes `summary.json` with run paths, review triggers and stalls above 100 ms. Full raw timing rows stay in their individual files. Counters separate shadow-map triangles from other draws. GPU samples are asynchronous and sparse. A missing GPU value means no usable timing sample. Disjoint queries are discarded.
 
-Keep the joint route gate closed until all of the checks in [the plan](../../docs/world-quality-plan.md) have evidence on one candidate. A good isolated run does not qualify the live ride.
+The owner waived the rollout gate for steps 10–15. Flagship qualification still requires every check in [the plan](../../docs/world-quality-plan.md) on one candidate. A good isolated run does not qualify the live ride.
 
 ## Investigate a slow section
 
@@ -186,3 +186,55 @@ node scripts/flagship/report.mjs "$out"
 The lifecycle check needs the Stelvio road markings and furniture, so it runs on Stelvio only. The endurance fixture runs on either route. Stelvio changes rain to snow at 19 km. The Nürburgring keeps rain and adds fog from 13 km. `review.mjs` builds the timing page for either route. It reads the endurance record and the film from the route folder. With `FFMPEG` set, `WEATHER=1` also encodes each station's seven transitions as a labelled WebM at 10 fps, three times faster than real time.
 
 MediaRecorder skips frames under load. Approach clips can show gaps of several hundred milliseconds that the in-page frame record does not show. Use the JSON record for tile gaps and stalls, and use the clip only to judge what is visible. Check each clip's duration before review, and record any truncated clip again.
+
+## Step 10 road transfer
+
+Use the same fixed-size renderer on a single transfer route. The standard qualification queue remains limited to the two flagships. The extra Mosel views cover the width change at 1,072 m and both paved stretches before the final asphalt preview. Flanders adds the approach to the concrete lane.
+
+```sh
+out=reports/road-transfer/review
+ROUTE=mosel VIEWS=180,1072,8200,23000,26200,31000,31100 node scripts/flagship/run.mjs "$out/views" shots
+ROUTE=flanders VIEWS=180,1700,3535,4300,7000,8500 node scripts/flagship/run.mjs "$out/views" shots
+ROUTE=paris-roubaix VIEWS=180,2000,8900,15300,15900 node scripts/flagship/run.mjs "$out/views" shots
+ROUTE=mosel STATIONS=31100 SPEED=20 SECONDS_TEST=8 node scripts/flagship/run.mjs "$out/live" motion
+ROUTE=flanders STATIONS=1700 SPEED=3 SECONDS_TEST=6 node scripts/flagship/run.mjs "$out/live" motion
+ROUTE=paris-roubaix STATIONS=8900 SPEED=8 SECONDS_TEST=6 node scripts/flagship/run.mjs "$out/live" motion
+ROUTE=mosel STATIONS=31100 SPEED=20 CENTERED=1 SECONDS_TEST=8 BREAKDOWN=1 node scripts/flagship/run.mjs "$out/unrecorded" bench
+```
+
+For short clips with skipped frames, repeat the motion commands with `FIXED_MOTION=1` and a fresh output directory. Set `FFMPEG` to the encoder path if it isn't on PATH. This captures every 30 Hz simulation tick and encodes the frames offline. The JSON uses `fixedMotion` in place of live measurements. Use the original run to investigate stalls. Check relief and distant joints on the fixed recording.
+
+## Steps 11 and 12
+
+The two sun settings use 14° elevation and the local rider heading. Use separate directories for the two sets. The fixed replay renders every tick at 30 Hz, including a final sample clamped to the exact route endpoint. Set `FFMPEG` if the encoder is outside PATH.
+
+```sh
+out=reports/venues/final
+for sun in ahead behind; do
+  ROUTE=oosterschelde SUN=$sun VIEWS=3800,3995,4200,5800,8000,11000,11800 node scripts/flagship/run.mjs "$out/$sun" shots
+done
+ROUTE=mosel VIEWS=23000 node scripts/flagship/run.mjs "$out/mosel" shots
+ROUTE=paris-roubaix VIEWS=15290,15300,15650,15670,15695,15720,15770,15820,15880,15900,15975,15994 node scripts/flagship/run.mjs "$out/track" shots
+ROUTE=paris-roubaix FIXED_MOTION=1 FINISH_FROM_M=15280 SPEED=20 node scripts/flagship/run.mjs "$out/finish" motion
+```
+
+The preview tests in `e2e/pilots.spec.ts` exercise the app’s actual lap crossing and summary. The offline replay checks terrain coverage and context loss and does not measure live frame pacing.
+
+## Steps 13 and 14
+
+`shots` accepts any preset with explicit `VIEWS` and loads its scenery manifest. Render each set from the working tree and again with `BUILD=base BASELINE_DIR=<copy of the sources before the change>`, then compare the two directories.
+
+```sh
+out=reports/cultivated/cand
+for spec in chianti:180,5650,6000,12000,15150,18500 mosel:4500,8200,11700,23000,31100 flanders:4300,7000 \
+    richmond-park:4500,6500 mont-ventoux:15000,19500 tourmalet:7500,17500 sa-calobra:2500,6000 \
+    alpe-dhuez:2300,7000 zoncolan:6000,9000 paris-roubaix:15200 stelvio:180; do
+  ROUTE=${spec%%:*} VIEWS=${spec#*:} node scripts/flagship/run.mjs "$out/${spec%%:*}" shots
+done
+for build in base candidate; do
+  BUILD=$build BASELINE_DIR="$baseline" ROUTE=mosel STATIONS=31100 SCALES=1 node scripts/flagship/run.mjs reports/cultivated/cochem bench
+  BUILD=$build BASELINE_DIR="$baseline" ROUTE=mosel STATIONS=8200 SCALES=1 node scripts/flagship/run.mjs reports/cultivated/vines bench
+done
+```
+
+Mosel 4.5 and 11.7 km and Chianti 5.65 and 15.15 km are where vineyards and orchards reach the road. The Cochem bench reports draw calls in the densest family settlement, the 8.2 km bench those of the near vines. `STATIONS` selects preview stations only. Any other distance runs nothing.

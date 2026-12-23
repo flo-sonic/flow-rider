@@ -35,3 +35,45 @@ export function fieldTint(x: number, z: number, out: [number, number, number]): 
   for (let i = 0; i < 3; i++) out[i] = crop[i] + (MARGIN[i] - crop[i]) * m
   return out
 }
+
+// Step 13: staged parcels (scripts/gen-parcels.py), mirrored by world_inputs.py parcel_tint so
+// the offline relief and the near terrain agree. Rows and crowns add detail near the rider only.
+export type ParcelKind = 'vineyard' | 'olive' | 'orchard' | 'field'
+export const PARCEL_KINDS: readonly ParcelKind[] = ['vineyard', 'olive', 'orchard', 'field']
+/** Row-averaged colour factors over the meadow: vines over soil, olive crowns over dry grass, fruit trees. */
+const PARCEL_TINTS: [number, number, number][] = [[0.56, 0.66, 0.46], [1.02, 1, 0.8], [0.8, 0.92, 0.7]]
+const PARCEL_ROW_M = 110
+
+/** A stable 31-bit number per OSM element ('w123', 'r45'). */
+export function parcelSeed(osm: string) {
+  return Number(osm.slice(1)) + (osm[0] === 'r' ? 1 << 30 : 0)
+}
+
+/**
+ * Colour factor of a staged parcel at (x, z), `edge` metres inside its boundary. A mapped field
+ * keeps its verified boundary and splits into illustrative strips along its own `heading`
+ * (decidegrees), one crop each with a headland. Other kinds fade to meadow over the last 2 m.
+ */
+export function parcelTint(kind: ParcelKind, seed: number, heading: number, x: number, z: number, edge: number,
+  out: [number, number, number]): [number, number, number] {
+  if (kind === 'field') {
+    const a = heading * (Math.PI / 1800)
+    const u = x * Math.cos(a) + z * Math.sin(a)
+    const w = z * Math.cos(a) - x * Math.sin(a)
+    const row = Math.floor(w / PARCEL_ROW_M)
+    const len = 90 + 120 * hash2(row, seed, 6)
+    const along = u + 300 * hash2(row, seed, 7)
+    const col = Math.floor(along / len)
+    const inner = Math.min(w - row * PARCEL_ROW_M, (row + 1) * PARCEL_ROW_M - w, along - col * len, (col + 1) * len - along)
+    const r = hash2(row * 7919 + col, seed, 9)
+    let k = 0
+    while (k < SHARE.length && r >= SHARE[k]) k++
+    const m = Math.min(1, Math.max(0, (4 - Math.min(edge, inner)) / 2.5))
+    for (let i = 0; i < 3; i++) out[i] = CROPS[k][i] + (MARGIN[i] - CROPS[k][i]) * m
+    return out
+  }
+  const t = PARCEL_TINTS[PARCEL_KINDS.indexOf(kind)]
+  const m = Math.min(1, Math.max(0, (2 - edge) / 2))
+  for (let i = 0; i < 3; i++) out[i] = t[i] + (1 - t[i]) * m
+  return out
+}

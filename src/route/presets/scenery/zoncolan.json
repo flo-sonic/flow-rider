@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "zoncolan",
+  "routeHash": "c9f1c1d02238b5f456f8cd7842b2e89798ac886bf2bd236039589dbdc00f04c6",
+  "source": {
+    "id": "Fitted retaining walls and drainage on the preset barriers @ f993b10",
+    "retrieved": "2026-12-23",
+    "attribution": "No additional data; procedural variation only",
+    "confidence": "illustrative",
+    "assetVersion": 1
+  },
+  "features": {
+    "streaming": false,
+    "resolution": false,
+    "road": false,
+    "village": false,
+    "verge": false,
+    "geology": false,
+    "furniture": false,
+    "walls": true
+  },
+  "roads": [],
+  "lines": [],
+  "landmarks": []
+}

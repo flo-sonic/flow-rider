@@ -65,10 +65,11 @@ def elevation(lat, lon, zoom=ZOOM):
     return np.rint(top * (1-fy) + bottom * fy).astype('<i2')
 
 
-def cover(lat, lon, lon_scale):
+def cover(lat, lon, lon_scale, codes=None):
     # Sample each source tile separately, including all nine offsets. This
     # handles the prime meridian and land-cover boundaries without clamping.
-    codes = tuple(STYLE.get('coverCodes', [10, 50, 60]))
+    # A published package keeps its own channels; the relief follows them.
+    codes = tuple(codes or STYLE.get('coverCodes', [10, 50, 60]))
     counts = np.zeros((len(codes), len(lat), len(lon)), dtype='u1')
     for dy in (-8, 0, 8):
         ys = lat + dy / DEG

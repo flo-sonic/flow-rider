@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "richmond-park",
+  "routeHash": "339241d346444d66d14288ddea4054988aefffe4c789eeffe259c688f0eaf4f0",
+  "source": {
+    "id": "Procedural parkland variation over the existing landscape package @ f993b10",
+    "retrieved": "2026-12-23",
+    "attribution": "No additional data; procedural variation only",
+    "confidence": "illustrative",
+    "assetVersion": 1
+  },
+  "features": {
+    "streaming": false,
+    "resolution": false,
+    "road": false,
+    "village": false,
+    "verge": false,
+    "geology": false,
+    "furniture": false,
+    "parkland": true,
+    "families": true
+  },
+  "roads": [],
+  "lines": [],
+  "landmarks": []
+}

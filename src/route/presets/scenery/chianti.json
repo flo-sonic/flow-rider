@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "chianti",
+  "routeHash": "a33a7d3eabd7c596645928edb8afb076e10e72cead0ea8a321b809bb109b0dcd",
+  "source": {
+    "id": "OSM landuse parcels via scripts/gen-parcels.py @ f993b10",
+    "retrieved": "2026-12-23",
+    "attribution": "© OpenStreetMap contributors (ODbL)",
+    "confidence": "illustrative",
+    "assetVersion": 1
+  },
+  "features": {
+    "streaming": false,
+    "resolution": false,
+    "road": false,
+    "village": false,
+    "verge": false,
+    "geology": false,
+    "furniture": false,
+    "parcels": true,
+    "families": true
+  },
+  "roads": [],
+  "lines": [],
+  "landmarks": []
+}

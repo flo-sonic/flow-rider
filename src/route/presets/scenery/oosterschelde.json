@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "oosterschelde",
+  "routeHash": "b3c50193f7aafc8207cab0e128cb88d332c036c088e16e664dc702b134edb7b6",
+  "source": {
+    "id": "OSM N57 ways 758115485, 383122139, 854669601 and adjacent locks, service houses and wind generators",
+    "retrieved": "2026-12-23",
+    "attribution": "\u00a9 OpenStreetMap contributors (ODbL)",
+    "confidence": "illustrative",
+    "assetVersion": 1
+  },
+  "features": {
+    "streaming": false,
+    "resolution": false,
+    "road": false,
+    "village": false,
+    "verge": false,
+    "geology": false,
+    "furniture": false,
+    "crossing": true,
+    "turbines": true,
+    "water": true
+  },
+  "roads": [],
+  "lines": [],
+  "landmarks": []
+}

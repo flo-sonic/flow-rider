@@ -28,6 +28,12 @@ describe('preset road surfaces (OpenStreetMap)', () => {
     expect(flanders.surfaces.some((r) => r.surface === 'concrete')).toBe(true)
   })
 
+  it('keeps every Flanders sector at its original start and end metres', () => {
+    const bounds = [[102,184], [321,358], [358,444], [450,488], [843,900]]
+    expect(flanders.surfaces.map(s => [s.fromM, s.toM])).toEqual(
+      bounds.map(pair => pair.map(i => flanders.points[i].distanceFromStartM)))
+  })
+
   it('maps the Roubaix pavé, the Karussell concrete and the Mosel village paving', () => {
     const roubaix = PRESETS.find((p) => p.id === 'paris-roubaix')!
     const ring = PRESETS.find((p) => p.id === 'nurburgring')!

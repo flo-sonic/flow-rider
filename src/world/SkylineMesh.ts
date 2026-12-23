@@ -1,3 +1,4 @@
+import { waterShader } from './water'
 import { applyGeology } from './geology'
 import * as THREE from 'three'
 import type { RoutePoint } from '../route/RouteBuilder'
@@ -51,7 +52,8 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
   const heights = landscape?.ridges ?? grid.heights
   const pos = new Float32Array(rows * cols * 3)
   const col = new Float32Array(rows * cols * 3)
-  const water = new Uint8Array(rows * cols)
+  const detail = !!landscape?.scenery?.features.water
+  const water = new Float32Array(rows * cols)
 
   for (let r = 0; r < rows; r++) {
     const lat = grid.south + ((grid.north - grid.south) * r) / (rows - 1)
@@ -66,6 +68,10 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
       if (h < SEA_BELOW_M) {
         water[i] = 1 // sea (the tiles carry the sea floor): a flat surface at sea level
         h = 0
+      } else if (detail && landscape) {
+        const mapped = landscape.water(east, -north)
+        water[i] = smoothstep(0.25, 0.75, mapped)
+        if (h < 10) h *= 1 - smoothstep(0.2, 0.6, mapped)
       }
       let near = Infinity
       for (const p of coarse) near = Math.min(near, (p.x - east) ** 2 + (p.z - north) ** 2)
@@ -98,7 +104,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
   const c = new THREE.Color()
   for (let i = 0; i < rows * cols; i++) {
     const y = landscape ? pos[i * 3 + 1] : heights[i]
-    if (water[i]) {
+    if (water[i] === 1) {
       c.copy(WATER)
     } else {
       c.copy(LOW).lerp(FOREST, smoothstep(400, 900, y)).lerp(ALPINE, smoothstep(1800, 2150, y))
@@ -109,8 +115,10 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
         c.lerp(RIDGE, 0.14)
       } else c.lerp(SNOW, smoothstep(2550, 2850, y) * smoothstep(0.55, 0.75, normals.getY(i)))
     }
+    if (water[i] > 0 && water[i] < 1) c.lerp(WATER, water[i])
     col.set([c.r, c.g, c.b], i * 3)
   }
+  if (detail) geo.setAttribute('waterWeight', new THREE.BufferAttribute(water, 1))
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
   geo.computeBoundingSphere()
 
@@ -127,7 +135,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     mat.map = landscape.reliefMap
   }
-  mat.customProgramCacheKey = () => landscape?.scenery?.features.lighting ? 'layered-ridges' : landscape ? 'mapped-ridges' : 'skyline'
+  mat.customProgramCacheKey = () => detail ? 'water-ridges' : landscape?.scenery?.features.lighting ? 'layered-ridges' : landscape ? 'mapped-ridges' : 'skyline'
   mat.onBeforeCompile = (shader) => {
     if (landscape) {
       // Linear distance in the reserved depth band, about 0.72 m per step at 24 bits.
@@ -155,6 +163,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
           diffuseColor.rgb *= 1.0 + faceStrength * (1.0 - 0.7 * green) * (1.5 * texture2D(faceMap, vFace).r - 0.75);
         `)
     }
+    if (detail) waterShader(shader, true)
     Object.assign(shader.uniforms, haze)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 hazeColor;\nuniform float hazeDensity;\nuniform float hazeBase;')
@@ -170,7 +179,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
         gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, clamp(hazeAmount, 0.0, 1.0));`)
   }
   if (landscape) {
-    if (landscape.scenery?.features.geology && mat.map) applyGeology(mat, landscape.geologyMap, landscape.geologyBounds)
+    if (landscape.scenery?.features.geology && mat.map) applyGeology(mat, landscape.geologyMap, landscape.geologyBounds, landscape.geologyExposure)
     // Shared vertex buffers and normals. Separate indices and bounds let Three
     // skip entire ridges behind the camera without duplicating edge samples.
     const group = new THREE.Group()

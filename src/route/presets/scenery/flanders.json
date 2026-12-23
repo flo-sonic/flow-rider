@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "flanders",
+  "routeHash": "f6ba1e82dcfc320d91e611045547b314e41debec120a85af5b410f226054ba19",
+  "source": {
+    "id": "OSM flanders preset surface runs @ f993b10",
+    "retrieved": "2026-12-23",
+    "attribution": "© OpenStreetMap contributors (ODbL)",
+    "confidence": "illustrative",
+    "assetVersion": 1
+  },
+  "features": {
+    "streaming": false,
+    "resolution": false,
+    "road": false,
+    "village": false,
+    "verge": false,
+    "geology": false,
+    "furniture": false,
+    "setts": true,
+    "parcels": true,
+    "families": true
+  },
+  "roads": [],
+  "lines": [],
+  "landmarks": []
+}

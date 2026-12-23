@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "alpe-dhuez",
+  "routeHash": "a6071e94cc6d12509f3c71acfc0346f528e0400012f4de3db2847f4e220b5745",
+  "source": {
+    "id": "Fitted retaining walls and drainage on the preset barriers @ f993b10",
+    "retrieved": "2026-12-23",
+    "attribution": "No additional data; procedural variation only",
+    "confidence": "illustrative",
+    "assetVersion": 1
+  },
+  "features": {
+    "streaming": false,
+    "resolution": false,
+    "road": false,
+    "village": false,
+    "verge": false,
+    "geology": false,
+    "furniture": false,
+    "walls": true
+  },
+  "roads": [],
+  "lines": [],
+  "landmarks": []
+}

@@ -16,7 +16,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 import json
 
-from world_inputs import field_tint, tile_name
+from world_inputs import field_tint, parcel_tint, tile_name
 
 class CoverageTests(unittest.TestCase):
     def test_signed_tile_names(self):
@@ -52,6 +52,13 @@ class ParcelTests(unittest.TestCase):
         fixture = json.loads((SCRIPTS.parent / 'tests/world/field-tints.json').read_text())
         for x, z, *tint in fixture:
             got = field_tint(np.array([[x]], 'f8'), np.array([[z]], 'f8'))[0, 0]
+            np.testing.assert_allclose(got, tint, atol=1e-9)
+
+    def test_parcel_tint_matches_the_runtime_fixture(self):
+        # tests/world/fields.test.ts checks src/world/fields.ts parcelTint against the same file.
+        fixture = json.loads((SCRIPTS.parent / 'tests/world/parcel-tints.json').read_text())
+        for kind, osm, heading, x, z, edge, *tint in fixture:
+            got = parcel_tint(kind, osm, heading, np.array([[x]], 'f8'), np.array([[z]], 'f8'), np.array([[edge]], 'f8'))[0, 0]
             np.testing.assert_allclose(got, tint, atol=1e-9)
 
 if __name__ == '__main__':
