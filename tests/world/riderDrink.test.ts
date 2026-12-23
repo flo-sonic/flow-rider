@@ -39,7 +39,7 @@ describe('rider avatar drinking', () => {
     expect(inside(r).bottle.position.distanceTo(cage)).toBeLessThan(1e-9)
     expect(head.rotation.x).toBeGreaterThan(-0.1) // no longer tipped back
     expect(rightHand(r).distanceTo(new THREE.Vector3(-0.185, 0.987, 0.575))).toBeLessThan(0.01) // back on the hood
-  })
+  }, 15_000) // ~1.5 s alone (the first avatar sculpts the bike and hands); past the 5 s default when every core is busy
 
   it('drinks on its own every few minutes of riding, but not when stopped', () => {
     const stopped = new RiderAvatar()

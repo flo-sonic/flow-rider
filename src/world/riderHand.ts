@@ -182,37 +182,51 @@ function handSdf(x: number, y: number, z: number, p: Pose): number {
 }
 
 /** Surface nets over a box: one vertex per cell the surface crosses, one quad per crossed edge. */
-function surfaceNets(f: (x: number, y: number, z: number) => number, min: T3, max: T3, cell: number) {
-  const n = [0, 1, 2].map(k => Math.ceil((max[k] - min[k]) / cell) + 1)
-  const [nx, ny, nz] = n, at = (i: number, j: number, k: number) => i + nx * (j + ny * k)
+export function surfaceNets(f: (x: number, y: number, z: number) => number, min: T3, max: T3, cell: number) {
+  const [nx, ny, nz] = [0, 1, 2].map(k => Math.ceil((max[k] - min[k]) / cell) + 1)
+  const sy = nx, sz = nx * ny // index strides: i + sy * j + sz * k
   // The field on every fourth sample first; samples far from the surface there keep that value
   // (only their sign matters), so the full field is evaluated in a band round the surface.
-  const values = new Float32Array(nx * ny * nz), S = 4, snap = (i: number, n: number) => Math.min(n - 1, Math.round(i / S) * S)
+  const values = new Float32Array(nx * ny * nz), S = 4, far = 4.5 * cell
   for (let k = 0; k < nz; k = k === nz - 1 ? nz : Math.min(nz - 1, k + S)) for (let j = 0; j < ny; j = j === ny - 1 ? ny : Math.min(ny - 1, j + S))
-    for (let i = 0; i < nx; i = i === nx - 1 ? nx : Math.min(nx - 1, i + S)) values[at(i, j, k)] = f(min[0] + i * cell, min[1] + j * cell, min[2] + k * cell)
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const coarse = values[at(snap(i, nx), snap(j, ny), snap(k, nz))]
-    values[at(i, j, k)] = Math.abs(coarse) > 4.5 * cell ? coarse : f(min[0] + i * cell, min[1] + j * cell, min[2] + k * cell)
+    for (let i = 0; i < nx; i = i === nx - 1 ? nx : Math.min(nx - 1, i + S)) values[i + sy * j + sz * k] = f(min[0] + i * cell, min[1] + j * cell, min[2] + k * cell)
+  // The coarse sample nearest each sample, along each axis.
+  const snap = (n: number) => Int32Array.from({ length: n }, (_, i) => Math.min(n - 1, Math.round(i / S) * S))
+  const snapX = snap(nx), snapY = snap(ny), snapZ = snap(nz)
+  for (let k = 0; k < nz; k++) {
+    const z = min[2] + k * cell, coarseK = sz * snapZ[k]
+    for (let j = 0; j < ny; j++) {
+      const y = min[1] + j * cell, coarseJ = coarseK + sy * snapY[j], row = sy * j + sz * k
+      for (let i = 0; i < nx; i++) {
+        const coarse = values[coarseJ + snapX[i]]
+        values[row + i] = coarse > far || coarse < -far ? coarse : f(min[0] + i * cell, y, z)
+      }
+    }
   }
   const pos: number[] = [], vertexOf = new Int32Array(nx * ny * nz).fill(-1)
   const corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]]
+  const offsets = Int32Array.from(corners, ([a, b, c]) => a + sy * b + sz * c)
   const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]
+  // Which samples are inside, as bytes, so cells away from the surface are skipped cheaply.
+  const neg = new Uint8Array(values.length)
+  for (let n = 0; n < values.length; n++) neg[n] = values[n] < 0 ? 1 : 0
   const v = new Float32Array(8)
-  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-    let inside = 0
-    for (let c = 0; c < 8; c++) { v[c] = values[at(i + corners[c][0], j + corners[c][1], k + corners[c][2])]; if (v[c] < 0) inside++ }
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0, base = sy * j + sz * k; i < nx - 1; i++, base++) {
+    const inside = neg[base] + neg[base + 1] + neg[base + sy] + neg[base + sy + 1]
+      + neg[base + sz] + neg[base + sz + 1] + neg[base + sz + sy] + neg[base + sz + sy + 1]
     if (inside === 0 || inside === 8) continue
-    let sx = 0, sy = 0, sz = 0, m = 0
+    for (let c = 0; c < 8; c++) v[c] = values[base + offsets[c]]
+    let px = 0, py = 0, pz = 0, m = 0
     for (const [a, b] of edges) {
       if ((v[a] < 0) === (v[b] < 0)) continue
       const t = v[a] / (v[a] - v[b])
-      sx += corners[a][0] + (corners[b][0] - corners[a][0]) * t
-      sy += corners[a][1] + (corners[b][1] - corners[a][1]) * t
-      sz += corners[a][2] + (corners[b][2] - corners[a][2]) * t
+      px += corners[a][0] + (corners[b][0] - corners[a][0]) * t
+      py += corners[a][1] + (corners[b][1] - corners[a][1]) * t
+      pz += corners[a][2] + (corners[b][2] - corners[a][2]) * t
       m++
     }
-    vertexOf[at(i, j, k)] = pos.length / 3
-    pos.push(min[0] + (i + sx / m) * cell, min[1] + (j + sy / m) * cell, min[2] + (k + sz / m) * cell)
+    vertexOf[base] = pos.length / 3
+    pos.push(min[0] + (i + px / m) * cell, min[1] + (j + py / m) * cell, min[2] + (k + pz / m) * cell)
   }
   // Each crossed grid edge joins the four cells around it; wound so the face looks outwards.
   const index: number[] = []
@@ -221,14 +235,11 @@ function surfaceNets(f: (x: number, y: number, z: number) => number, min: T3, ma
     if (flip) index.push(a, d, c, a, c, b)
     else index.push(a, b, c, a, c, d)
   }
-  for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
-    const v0 = values[at(i, j, k)] < 0
-    if (v0 !== values[at(i + 1, j, k)] < 0)
-      quad(vertexOf[at(i, j - 1, k - 1)], vertexOf[at(i, j, k - 1)], vertexOf[at(i, j, k)], vertexOf[at(i, j - 1, k)], !v0)
-    if (v0 !== values[at(i, j + 1, k)] < 0)
-      quad(vertexOf[at(i - 1, j, k - 1)], vertexOf[at(i - 1, j, k)], vertexOf[at(i, j, k)], vertexOf[at(i, j, k - 1)], !v0)
-    if (v0 !== values[at(i, j, k + 1)] < 0)
-      quad(vertexOf[at(i - 1, j - 1, k)], vertexOf[at(i, j - 1, k)], vertexOf[at(i, j, k)], vertexOf[at(i - 1, j, k)], !v0)
+  for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1, c = 1 + sy * j + sz * k; i < nx - 1; i++, c++) {
+    const n0 = neg[c]
+    if (n0 !== neg[c + 1]) quad(vertexOf[c - sy - sz], vertexOf[c - sz], vertexOf[c], vertexOf[c - sy], n0 === 0)
+    if (n0 !== neg[c + sy]) quad(vertexOf[c - 1 - sz], vertexOf[c - 1], vertexOf[c], vertexOf[c - sz], n0 === 0)
+    if (n0 !== neg[c + sz]) quad(vertexOf[c - 1 - sy], vertexOf[c - sy], vertexOf[c], vertexOf[c - 1], n0 === 0)
   }
   return { pos, index }
 }

@@ -23,7 +23,7 @@ describe('rider visual detail', () => {
       rider.group.traverse(o => expect(o.matrixWorld.elements.every(Number.isFinite)).toBe(true))
     }
     rider.dispose()
-  })
+  }, 15_000) // ~1.7 s alone (the first avatar sculpts the bike and hands); past the 5 s default when every core is busy
   it('keeps the compact helmet close to head width while retaining shell clearance', () => {
     const rider = new RiderAvatar()
     rider.group.updateMatrixWorld(true)

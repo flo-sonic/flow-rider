@@ -50,7 +50,7 @@ describe('rider avatar motion', () => {
         expect(bones[0].position.distanceTo(bones[1].position)).toBeCloseTo(UPPER_ARM, 3)
       }
     })
-  })
+  }, 15_000) // ~1.5 s alone (the first avatar sculpts the bike and hands); past the 5 s default when every core is busy
 
   it('out of the saddle, rocks the bike away from the pushing leg under a steady body', () => {
     const r = new RiderAvatar()
