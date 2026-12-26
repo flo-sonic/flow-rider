@@ -12,6 +12,7 @@ import { getActiveSource } from '../sensors/activeSource'
 import {
   SettingsStore, distanceUnit, elevationUnit, fmtDistance, fmtDuration, fmtElevation, fmtSpeed, speedUnit,
 } from '../settings/SettingsStore'
+import type { HudField } from '../settings/hudFields'
 import { metricsBuffer } from '../ride/MetricsBuffer'
 import { caloriesFromWork } from '../ride/summary'
 import { zoneSplit } from '../ride/weeklyGoal'
@@ -24,6 +25,12 @@ import { EffortBars } from './TrainingResultTable'
 
 // Every value is its own Zustand subscription with a rounded selector, so a component
 // only re-renders when its displayed number changes.
+
+/** Whether the rider wants to see a part of the HUD (Settings, Ride display). */
+function useShown(): (field: HudField) => boolean {
+  const hidden = SettingsStore((s) => s.hudHidden)
+  return (field) => !hidden.includes(field)
+}
 
 export function ElapsedTime() {
   const practice = RouteStore((state) => !!state.meta.practice)
@@ -74,6 +81,7 @@ export function ElevationGain() {
 }
 
 function PowerPanel() {
+  const shown = useShown()
   const powerMissing = RideStore((s) => s.powerMissing)
   const powerSource = RideStore((s) => s.powerSource)
   const trainerControl = RideStore((s) => s.trainerControl)
@@ -101,25 +109,25 @@ function PowerPanel() {
           </span>}
         </div>
       </div>
-      <div className="hud-row">
+      {shown('powerZone') && <div className="hud-row">
         <span className="hud-label">Zone</span>
         <b className={pz ? `zone-text z${pz}` : 'na'} title={`Power zone from your 3 s power and FTP (${ftpW} W)`}>
           {pz ? `Z${pz} ${POWER_ZONE_NAMES[pz - 1]}` : '--'}
         </b>
-      </div>
-      <ZoneTimeBar current={pz} />
-      <div className="hud-row"><span className="hud-label">3s avg</span><b>{power3s} W</b></div>
-      <div className="hud-row"><span className="hud-label">Ride avg</span><b>{avgPower} W</b></div>
-      <div className="hud-row"><span className="hud-label">W/kg</span><b>{(power3s / massKg).toFixed(1)}</b></div>
-      <div className="hud-row"><span className="hud-label">Cadence</span><b className={cadence ? '' : 'na'}>{cadence} rpm</b></div>
-      <div className="hud-row">
+      </div>}
+      {shown('zoneTime') && <ZoneTimeBar current={pz} />}
+      {shown('power3s') && <div className="hud-row"><span className="hud-label">3s avg</span><b>{power3s} W</b></div>}
+      {shown('powerAvg') && <div className="hud-row"><span className="hud-label">Ride avg</span><b>{avgPower} W</b></div>}
+      {shown('wattsPerKg') && <div className="hud-row"><span className="hud-label">W/kg</span><b>{(power3s / massKg).toFixed(1)}</b></div>}
+      {shown('cadence') && <div className="hud-row"><span className="hud-label">Cadence</span><b className={cadence ? '' : 'na'}>{cadence} rpm</b></div>}
+      {shown('heartRate') && <div className="hud-row">
         <span className="hud-label">Heart rate</span>
         <b className={hr ? 'hr' : 'na'}>
           {hr ? `${hr} bpm` : '-- bpm'}
           {zone && <span className={`hr-zone hz${zone}`}>Z{zone}</span>}
         </b>
-      </div>
-      <div className="hud-row"><span className="hud-label">Calories</span><b>{kcal} kcal</b></div>
+      </div>}
+      {shown('calories') && <div className="hud-row"><span className="hud-label">Calories</span><b>{kcal} kcal</b></div>}
       {interactive && <div className="hud-hint">↑ / ↓ power · Shift ×5</div>}
     </div>
   )
@@ -152,6 +160,7 @@ function ZoneTimeBar({ current }: { current: number | null }) {
 }
 
 function SpeedPanel() {
+  const shown = useShown()
   const units = SettingsStore((s) => s.units)
   const speed = RideStore((s) => Math.round(fmtSpeed(s.speedMs, units) * 10) / 10)
   const gradient = RideStore((s) => Math.round(s.gradient * 10) / 10)
@@ -161,14 +170,14 @@ function SpeedPanel() {
   return (
     <div className="hud-panel right">
       <div className="hud-big">{speed.toFixed(1)}<small>{speedUnit(units)}</small></div>
-      <div className="hud-row">
+      {shown('gradient') && <div className="hud-row">
         <span className="hud-label">Gradient</span>
         <b className={climbing ? 'climb' : descending ? 'descent' : ''}>
           {climbing ? '▲' : descending ? '▼' : '▶'} {gradient.toFixed(1)} %
         </b>
-      </div>
-      <div className="hud-row"><span className="hud-label">Distance</span><b>{distance.toFixed(2)} {distanceUnit(units)}</b></div>
-      <WindRow />
+      </div>}
+      {shown('distance') && <div className="hud-row"><span className="hud-label">Distance</span><b>{distance.toFixed(2)} {distanceUnit(units)}</b></div>}
+      {shown('wind') && <WindRow />}
     </div>
   )
 }
@@ -572,16 +581,16 @@ function IntervalResults({ workout, current }: { workout: Workout; current: Step
  * top left beside the clock, where no panel can grow into it.
  */
 export default function HUD({ children, controls }: { children?: ReactNode; controls?: ReactNode }) {
-  const hideClock = SettingsStore((s) => s.hideClock)
+  const shown = useShown()
   return (
     <div className="hud">
       <div className="hud-top">
         <div className="hud-top-left">
-          {!hideClock && <ElapsedTime />}
+          {shown('clock') && <ElapsedTime />}
           {controls}
         </div>
-        <RouteProgress />
-        <ElevationGain />
+        {shown('routeProgress') && <RouteProgress />}
+        {shown('climbed') && <ElevationGain />}
       </div>
       <div className="hud-center">
         <WorkoutPanel />
@@ -590,11 +599,11 @@ export default function HUD({ children, controls }: { children?: ReactNode; cont
       </div>
       <StepList />
       <div className="hud-side">
-        <GhostPanel />
-        <SegmentPanel />
+        {shown('ghost') && <GhostPanel />}
+        {shown('segments') && <SegmentPanel />}
       </div>
       <PowerPanel />
-      <MiniProfile />
+      {shown('profile') && <MiniProfile />}
       <SpeedPanel />
     </div>
   )

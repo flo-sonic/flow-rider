@@ -15,6 +15,7 @@ import { DeviceStore, resolveReading, type DeviceType } from '../sensors/DeviceS
 import { MockSensorSource } from '../sensors/MockSensorSource'
 import { getActiveSource } from '../sensors/activeSource'
 import { SettingsStore, fmtDuration } from '../settings/SettingsStore'
+import { toggleField } from '../settings/hudFields'
 import {
   INTENSITY_STEP, WorkoutStore, endRampTest, nudgeIntensity, resetTrainingSession, skipStep,
 } from '../workout/WorkoutStore'
@@ -106,7 +107,7 @@ function Ride({ landscape }: { landscape?: Landscape }) {
   const ergMode = SettingsStore((s) => s.ergMode)
   const radioOn = RadioStore((s) => s.on)
   const finish = useFinishCard()
-  const hideClock = SettingsStore((s) => s.hideClock)
+  const hideClock = SettingsStore((s) => s.hudHidden.includes('clock'))
   // Automatic screenshots wait while the end-ride prompt or the controls panel covers the ride.
   const covered = useRef(false)
   covered.current = confirmEnd || panelOpen
@@ -204,7 +205,7 @@ function Ride({ landscape }: { landscape?: Landscape }) {
     if (fromPanel) setPanelOpen(false)
     setTimeout(() => void takeScreenshot(false).then((ok) => ok && toast('Screenshot taken')), fromPanel ? PANEL_CLOSE_MS : 0)
   }
-  const toggleClock = () => SettingsStore.getState().update({ hideClock: !SettingsStore.getState().hideClock })
+  const toggleClock = () => SettingsStore.getState().update({ hudHidden: toggleField(SettingsStore.getState().hudHidden, 'clock') })
   // Ramp test: "next" ends the test (straight to the cool-down) instead of skipping one step.
   const nextStep = () => (WorkoutStore.getState().workout?.test ? endRampTest() : skipStep())
   // Keyboard handlers read the latest closures through a ref.

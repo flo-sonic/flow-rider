@@ -94,8 +94,10 @@ starts at the line with you each time you go round.
 ## The ride
 
 The clock starts with your first pedal stroke and pauses itself when you stop; it shows top left
-(`T` hides it). Move the mouse for the **Controls** button beside it, or use `Space` pause ·
-`Esc` end · `F` fullscreen · `D` debug overlay (raw readings, physics, commanded grade, fps).
+(`T` hides it). Settings → **Ride display** picks what else shows: **Minimal** (power, speed, gradient
+and heart rate), **Standard** (everything), or any mix of the single fields.
+Move the mouse for the **Controls** button beside the time, or use `Space` pause · `Esc` end ·
+`F` fullscreen · `D` debug overlay (raw readings, physics, commanded grade, fps).
 Paused, the screen shows a map of the whole route, north up, with the part you've ridden in
 orange and the hairpins numbered as on the signs.
 
