@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { bridge } from '../bridge'
 import type { PhysicsConfig } from '../physics/SpeedModel'
 import type { WeeklyGoal } from '../ride/weeklyGoal'
+import type { HudField } from './hudFields'
 
 export const CDA_PRESETS = { upright: 0.4, hoods: 0.32, drops: 0.28, tt: 0.23 } as const
 export type CdaPreset = keyof typeof CDA_PRESETS
@@ -19,14 +20,14 @@ export interface Settings {
   firstRunDone: boolean // the welcome flow has been completed or skipped
   raceRadio: boolean // a team director's announcements during rides
   radioVoice: string // speech voice for the race radio; '' = the most natural one installed
-  hideClock: boolean // rides: the HUD leaves out the time ridden (top left)
+  hudHidden: HudField[] // rides: the parts of the HUD the rider has switched off
   ridePlanPowerW: number | null
   weeklyGoal: WeeklyGoal | null
   trainingIntensity: Record<string, number> // per training id: the intensity the next one starts at (absent = 100 %)
 }
 
 const DEFAULTS: Settings = {
-  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', theme: 'dark', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false, raceRadio: true, radioVoice: '', hideClock: false, ridePlanPowerW: null, weeklyGoal: null, trainingIntensity: {},
+  riderMassKg: 75, bikeMassKg: 8, cdaPreset: 'hoods', units: 'metric', theme: 'dark', ftpW: 200, ergMode: true, maxHrBpm: 0, liveWorld: true, firstRunDone: false, raceRadio: true, radioVoice: '', hudHidden: [], ridePlanPowerW: null, weeklyGoal: null, trainingIntensity: {},
 }
 const LOCAL_KEY = 'spinroad.settings'
 
@@ -55,7 +56,11 @@ export const SettingsStore = create<SettingsState>((set, get) => ({
   load: async () => {
     try {
       const saved = bridge ? await bridge.loadSettings() : JSON.parse(localStorage.getItem(LOCAL_KEY) ?? 'null')
-      if (saved && typeof saved === 'object') set({ ...DEFAULTS, ...(saved as Partial<Settings>) })
+      if (saved && typeof saved === 'object') {
+        // Until the ride display settings, only the clock could be hidden, with its own setting.
+        const { hideClock, ...rest } = saved as Partial<Settings> & { hideClock?: boolean }
+        set({ ...DEFAULTS, ...(hideClock && { hudHidden: ['clock'] }), ...rest })
+      }
     } catch {
       // unreadable settings: start from the defaults
     }

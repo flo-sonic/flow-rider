@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { radioVoices, speak, voiceIsBasic } from '../radio/RaceRadio'
 import type { Voice } from '../radio/voices'
 import { CDA_PRESETS, SettingsStore, type CdaPreset } from '../settings/SettingsStore'
+import { HUD_GROUPS, HUD_PRESETS, sameFields, toggleField, type HudField } from '../settings/hudFields'
 import { diagnosticsReport } from '../support/diagnostics'
 import AppHeader from './AppHeader'
 import PhoneConnect from './PhoneConnect'
@@ -108,6 +109,7 @@ export default function SettingsScreen() {
             <small className="muted">Rides always use the dark theme, so the dashboard stays readable over the road.</small>
           </div>
         </section>
+        <RideDisplaySettings />
         <RaceRadioSettings />
         <section className="settings-section">
           <h2>Strava</h2>
@@ -136,6 +138,41 @@ export default function SettingsScreen() {
         </section>
       </main>
     </div>
+  )
+}
+
+function RideDisplaySettings() {
+  const hidden = SettingsStore((s) => s.hudHidden)
+  const update = SettingsStore((s) => s.update)
+  return (
+    <section className="settings-section">
+      <h2>Ride display</h2>
+      <p className="muted">What you see during a ride. Power, speed and your training or target-time panel always show.</p>
+      <div className="segmented" role="group" aria-label="Ride display preset">
+        {HUD_PRESETS.map((p) => {
+          const active = sameFields(p.hidden, hidden)
+          return (
+            <button key={p.label} className={active ? 'active' : ''} aria-pressed={active} onClick={() => update({ hudHidden: p.hidden })}>
+              {p.label}
+            </button>
+          )
+        })}
+      </div>
+      <div className="hud-fields">
+        {HUD_GROUPS.map((g) => (
+          <fieldset key={g.label}>
+            <legend>{g.label}</legend>
+            {(Object.entries(g.fields) as [HudField, string][]).map(([field, label]) => (
+              <label key={field}>
+                <input type="checkbox" checked={!hidden.includes(field)} onChange={() => update({ hudHidden: toggleField(hidden, field) })} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+        ))}
+      </div>
+      <small className="muted">Wind needs live time and weather. Press T during a ride to show or hide the ride time.</small>
+    </section>
   )
 }
 
