@@ -92,7 +92,7 @@ test('browse the catalogue and pair into private Mac history on a phone-sized sc
     const rampColors = await ramp.locator('polygon').evaluateAll((bars) => bars.map((bar) => getComputedStyle(bar).fill))
     expect(new Set(rampColors).size).toBeGreaterThan(3)
     await ramp.click()
-    await expect(phone.getByRole('heading', { name: 'Intervals' })).toBeVisible()
+    await expect(phone.getByRole('heading', { name: 'Intervals', exact: true })).toBeVisible()
     expect(await phone.locator('.interval-zone').evaluateAll((dots) =>
       dots.map((dot) => getComputedStyle(dot).backgroundColor))).toEqual(rampColors)
     expect(await phone.locator('.workout-chart polygon').evaluateAll((bars) =>
