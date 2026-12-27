@@ -43,9 +43,17 @@ export function useRouteProgress(routes: ProgressRoute[]): ReadonlyMap<string, S
   return progress
 }
 
-export function validPlannerInputs({ minutes, power, reserve }: PlannerInputs) {
-  return Number.isInteger(Number(minutes)) && Number(minutes) >= 5 && Number(minutes) <= 360 &&
-    Number(minutes) > reserve && validPlanningPower(Number(power))
+const TIME_PRESETS = [30, 45, 60, 90]
+const RESERVES = [0, 5, 10, 15]
+
+function minutesError({ minutes, reserve }: PlannerInputs) {
+  const value = Number(minutes)
+  if (!Number.isInteger(value) || value < 5 || value > 360) return 'Enter a time from 5 to 360 min.'
+  return value <= reserve ? `Enter more time than the ${reserve} min in reserve.` : null
+}
+
+export function validPlannerInputs(inputs: PlannerInputs) {
+  return !minutesError(inputs) && validPlanningPower(Number(inputs.power))
 }
 
 function validPlanningPower(power: number) {
@@ -64,47 +72,78 @@ export default function RidePlanner({ open, onOpen, inputs, onChange, hasBookmar
   onChange: (inputs: PlannerInputs) => void
   hasBookmarks: boolean
 }) {
+  const ftpW = SettingsStore((s) => s.ftpW)
+  const timeError = minutesError(inputs)
+  const powerError = validPlanningPower(Number(inputs.power)) ? null : `Enter a power from 1 to ${MAX_POWER_W} W.`
+  const error = open ? timeError ?? powerError : null
+  const starts: [PlannerInputs['start'], string][] = [['bottom', 'From the start'], ['finish', 'To the finish']]
+  if (hasBookmarks) starts.push(['resume', 'Saved position'])
   return (
     <details className="ride-planner" open={open} onToggle={(event) => onOpen(event.currentTarget.open)}>
-      <summary>Plan a ride by time</summary>
-      {open && <>
+      <summary>
+        <span className="ride-planner-title">Plan a ride by time</span>
+        <span id="ride-planner-status" className={`ride-planner-status ${error ? 'invalid' : ''}`}>
+          {!open ? 'See how far you’d get on each route in the time you have.'
+            : error ?? `${Number(inputs.minutes) - inputs.reserve} min of riding at ${Number(inputs.power)} W${inputs.reserve ? `, with ${inputs.reserve} min in reserve` : ''}.`}
+        </span>
+      </summary>
+      {open && (
         <div className="ride-plan-fields">
-          <label className="field">
-            <span>Time available (min)</span>
-            <input className="text-input" type="number" min={5} max={360} value={inputs.minutes}
-              onChange={(e) => onChange({ ...inputs, minutes: e.target.value })} />
-          </label>
-          <label className="field">
-            <span>Steady power (W)</span>
-            <input className="text-input" type="number" min={1} max={MAX_POWER_W} value={inputs.power}
-              onChange={(e) => onChange({ ...inputs, power: e.target.value })}
-              onBlur={() => {
-                const power = Number(inputs.power)
-                if (validPlanningPower(power) && power !== SettingsStore.getState().ridePlanPowerW) {
-                  SettingsStore.getState().update({ ridePlanPowerW: power })
-                }
-              }} />
-          </label>
-          <label className="field">
+          <div className="field">
+            <span>Time available</span>
+            <div className="ride-plan-row">
+              <label className="unit-input">
+                <input className="text-input" type="number" min={5} max={360} value={inputs.minutes}
+                  aria-label="Time available (min)" aria-invalid={!!timeError} aria-describedby="ride-planner-status"
+                  onChange={(e) => onChange({ ...inputs, minutes: e.target.value })} />
+                <span aria-hidden="true">min</span>
+              </label>
+              <Choice label="Common ride times" options={TIME_PRESETS.map((m) => [m, String(m)])} value={Number(inputs.minutes)}
+                onPick={(m) => onChange({ ...inputs, minutes: String(m) })} />
+            </div>
+          </div>
+          <div className="field">
+            <span>Steady power</span>
+            <div className="ride-plan-row">
+              <label className="unit-input">
+                <input className="text-input" type="number" min={1} max={MAX_POWER_W} value={inputs.power}
+                  aria-label="Steady power (W)" aria-invalid={!!powerError} aria-describedby="ride-planner-status"
+                  onChange={(e) => onChange({ ...inputs, power: e.target.value })}
+                  onBlur={() => {
+                    const power = Number(inputs.power)
+                    if (validPlanningPower(power) && power !== SettingsStore.getState().ridePlanPowerW) {
+                      SettingsStore.getState().update({ ridePlanPowerW: power })
+                    }
+                  }} />
+                <span aria-hidden="true">W</span>
+              </label>
+              {!powerError && <small className="muted">{Math.round((Number(inputs.power) / ftpW) * 100)}% of your {ftpW} W FTP</small>}
+            </div>
+          </div>
+          <div className="field">
+            <span>Part of the route</span>
+            <Choice label="Part of the route" options={starts} value={inputs.start} onPick={(start) => onChange({ ...inputs, start })} />
+          </div>
+          <div className="field">
             <span>Time in reserve</span>
-            <select className="text-input" value={inputs.reserve} onChange={(e) => onChange({ ...inputs, reserve: Number(e.target.value) })}>
-              {[0, 5, 10, 15].map((m) => <option key={m} value={m}>{m} min</option>)}
-            </select>
-          </label>
-          <label className="field">
-            <span>Plan around</span>
-            <select className="text-input" value={inputs.start} onChange={(e) => onChange({ ...inputs, start: e.target.value as PlannerInputs['start'] })}>
-              <option value="bottom">Start of the route</option>
-              <option value="finish">Finish of the route</option>
-              <option value="resume" disabled={!hasBookmarks}>Saved position</option>
-            </select>
-          </label>
+            <Choice label="Time in reserve" options={RESERVES.map((m) => [m, m ? `${m} min` : 'None'])} value={inputs.reserve}
+              onPick={(reserve) => onChange({ ...inputs, reserve })} />
+          </div>
         </div>
-        {!validPlannerInputs(inputs) && (
-          <p className="error-text">Enter a time from 5 to 360 min, a smaller reserve, and a steady power from 1 to {MAX_POWER_W} W.</p>
-        )}
-      </>}
+      )}
     </details>
+  )
+}
+
+function Choice<T extends string | number>({ label, options, value, onPick }: {
+  label: string; options: [T, string][]; value: T; onPick: (value: T) => void
+}) {
+  return (
+    <div className="segmented" role="group" aria-label={label}>
+      {options.map(([option, text]) => (
+        <button key={option} className={option === value ? 'active' : ''} aria-pressed={option === value} onClick={() => onPick(option)}>{text}</button>
+      ))}
+    </div>
   )
 }
 
