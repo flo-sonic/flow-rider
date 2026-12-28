@@ -6,7 +6,7 @@ import type { RoutePoint } from '../route/RouteBuilder'
 export type Side = 1 | -1
 export interface Hairpin { distanceM: number; outside: Side; number: number }
 export interface Barrier { fromM: number; toM: number; side: Side; kind: 'rail' | 'wall' }
-export interface Sign { distanceM: number; side: Side; kind: 'km' | 'climb-km' | 'hairpin' | 'summit' | 'town'; lines: string[] }
+export interface Sign { distanceM: number; side: Side; kind: 'km' | 'climb-km' | 'hairpin' | 'summit' | 'town'; lines: string[]; language?: Language }
 export interface Paint { distanceM: number; text: string }
 export type Language = 'fr' | 'it' | 'other'
 
@@ -202,8 +202,8 @@ export function placeSigns(points: RoutePoint[], hairpins: Hairpin[], routeName:
   if (climb) signs.push({ distanceM: Math.max(0, topM - 15), side: 1, kind: 'summit', lines: [routeName, `${t.alt} ${Math.round(elevationM)} m`] })
 
   const [from, to] = endTowns(subtitle, routeName)
-  if (from) signs.push({ distanceM: 40, side: 1, kind: 'town', lines: [from] })
-  if (to && end > 600) signs.push({ distanceM: end - 120, side: 1, kind: 'town', lines: [to] })
+  if (from) signs.push({ distanceM: 40, side: 1, kind: 'town', language: lang, lines: [from] })
+  if (to && end > 600) signs.push({ distanceM: end - 120, side: 1, kind: 'town', language: lang, lines: [to] })
   return signs.sort((a, b) => a.distanceM - b.distanceM)
 }
 

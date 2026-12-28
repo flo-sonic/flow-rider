@@ -3,6 +3,10 @@ import { routeFingerprint } from '../route/fingerprint'
 import { bakeGeology } from './geology'
 import { sceneryFor, type Scenery } from './environment/Scenery'
 import { loadParcels, type Parcels } from './parcels'
+import masonryHouseUrl from './assets/brick-slate.jpg?url'
+import joineryUrl from './assets/alpine-joinery.jpg?url'
+import homeUrl from './assets/alpine-house.jpg?url'
+import windowUrl from './assets/alpine-windows.jpg?url'
 import asphaltUrl from './assets/pass-asphalt.jpg?url'
 import cliffUrl from './assets/pass-rock.jpg?url'
 import stoneUrl from './assets/pass-stone.jpg?url'
@@ -190,6 +194,14 @@ export async function loadLandscapeAssets(landscape: Landscape, loaders = landsc
   optional(a.closeConiferM > 0, 'closeConifer', value => { landscape.firModel = value })
   optional(a.scannedRocks, 'rocks', value => { landscape.rock = value })
   optional(a.broadleafViews, 'broadleafViews', value => { landscape.broadleafViews = value })
+  // House materials are independent of the village paths and planting
+  // switch. Imported landscapes have no scenery manifest.
+  const houses = landscape.environment.features.buildings
+  optional(houses, 'houseWindows', value => { landscape.houseWindows = value })
+  optional(houses, 'houseSurfaces', value => { landscape.houseSurfaces = value })
+  optional(houses, 'joinery', value => { landscape.joinery = value })
+  optional(houses && landscape.architecture !== 'mediterranean' && !landscape.scenery?.features.village,
+    'brickSlate', value => { landscape.brickSlate = value })
   await Promise.all(jobs)
 }
 
@@ -205,6 +217,10 @@ async function groundTexture(url: string, colour = false) {
   return texture
 }
 const landscapeAssetLoaders = {
+  houseWindows: () => assetImage(windowUrl),
+  houseSurfaces: () => assetImage(homeUrl),
+  joinery: () => assetImage(joineryUrl),
+  brickSlate: () => assetImage(masonryHouseUrl),
   asphalt: () => groundTexture(asphaltUrl, true),
   cliff: () => groundTexture(cliffUrl, true),
   masonry: () => groundTexture(stoneUrl, true),
@@ -247,6 +263,10 @@ export class Landscape {
   readonly assets
   readonly meadowColour
   readonly rockColour
+  houseSurfaces?: HTMLImageElement
+  brickSlate?: HTMLImageElement
+  houseWindows?: HTMLImageElement
+  joinery?: HTMLImageElement
   firViews?: HTMLImageElement
   firTwig?: HTMLImageElement
   firModel?: FirModel

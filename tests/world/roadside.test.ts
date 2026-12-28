@@ -86,6 +86,14 @@ describe('signs and paint', () => {
     expect(signs.filter((s) => s.kind === 'town').map((s) => s.lines[0])).toEqual(['Le Bourg-d’Oisans'])
   })
 
+  it('keeps the regional town sign style independent of the hairpin translation', () => {
+    const pass = preset('stelvio')
+    const local = placeSigns(pass.points, findHairpins(pass.points, 48), pass.name, pass.subtitle, 'it', 'Kehre / Tornante')
+    expect(local.find(s => s.kind === 'town')).toMatchObject({ language: 'it', lines: ['Prato allo Stelvio'] })
+    expect(local.find(s => s.kind === 'hairpin')?.lines).toEqual(['Kehre / Tornante', '48'])
+    expect(signs.find(s => s.kind === 'town')?.language).toBe('fr')
+  })
+
   it('flat roads get plain kilometre posts and towns at both ends', () => {
     const o = preset('oosterschelde')
     const s = placeSigns(o.points, [], o.name, o.subtitle, 'other')

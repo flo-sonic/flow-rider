@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { assetPlan, type EnvironmentAssets } from '../../src/world/environment/AssetPlan'
-import { environmentStyle } from '../../src/world/environment/Environment'
+import { environmentStyle, importedEnvironment } from '../../src/world/environment/Environment'
 import { loadLandscapeAssets, loadLandscape } from '../../src/world/Landscape'
 import { PRESETS } from '../../src/route/presets'
 
@@ -10,6 +10,8 @@ const off: EnvironmentAssets = { coniferViews: false, broadleafViews: false, clo
 const image = {} as HTMLImageElement
 function loaders() {
   return {
+    houseWindows: vi.fn(async () => image), houseSurfaces: vi.fn(async () => image),
+    joinery: vi.fn(async () => image), brickSlate: vi.fn(async () => image),
     cliff: vi.fn(async () => new THREE.Texture()),
     asphalt: vi.fn(async () => new THREE.Texture()), masonry: vi.fn(async () => new THREE.Texture()),
     groundDetail: vi.fn(async () => new THREE.Texture()), groundColour: vi.fn(async () => new THREE.Texture()),
@@ -39,6 +41,8 @@ describe('independent landscape assets', () => {
     const map = (await loadLandscape(route.id, route.points))!
     const load = loaders()
     await loadLandscapeAssets(map, load)
+    expect(map.houseWindows).toBe(image)
+    expect(map.brickSlate).toBe(image)
     expect(map.metricRoad).toBe(true)
     expect(map.enhancedLighting).toBe(true)
     expect(load.asphalt).toHaveBeenCalledOnce()
@@ -51,10 +55,27 @@ describe('independent landscape assets', () => {
     const map = await landscape({ ...off, scannedRocks: true, shoulderBlend: .6 }), load = loaders()
     await loadLandscapeAssets(map, load)
     expect(load.rocks).toHaveBeenCalledTimes(1)
-    for (const [name, loader] of Object.entries(load)) if (name !== 'rocks') expect(loader).not.toHaveBeenCalled()
+    for (const [name, loader] of Object.entries(load)) {
+      if (!['rocks', 'houseWindows', 'houseSurfaces', 'joinery'].includes(name)) expect(loader).not.toHaveBeenCalled()
+    }
     expect(map.rock).toBeDefined()
     map.disposeRelief()
   })
+  it('loads house sheets independently on imported routes without a village manifest', async () => {
+    const map = await landscape(off)
+    const environment = importedEnvironment([{ lat: 50.8, lon: 3.6, elevationM: 100 }])
+    Object.assign(map, { scenery: undefined, environment })
+    const load = loaders(), warn = vi.fn()
+    load.houseSurfaces.mockRejectedValue(Error('decode'))
+    await loadLandscapeAssets(map, load, warn)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(map.houseSurfaces).toBeUndefined()
+    expect(map.houseWindows).toBe(image)
+    expect(map.joinery).toBe(image)
+    expect(map.brickSlate).toBe(image)
+    map.disposeRelief()
+  })
+
   it('resolves actual dependencies without mutating configuration', () => {
     const config = { ...off, closeConiferM: 36, groundColour: true }
     expect(assetPlan(config)).toMatchObject({ coniferViews: true, groundDetail: true, scannedRocks: false })

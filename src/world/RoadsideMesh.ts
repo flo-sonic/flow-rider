@@ -220,9 +220,9 @@ function signStyle(sign: Sign): SignStyle {
   switch (sign.kind) {
     case 'km': return { w: 0.4, h: 0.45, bg: '#f4f4f0', fg: '#1b1b1b', height: 0.75, stripe: '#e8c21a' }
     case 'climb-km': return { w: 1.0, h: 0.7, bg: '#f4f4f0', fg: '#1b1b1b', height: 1.7, border: '#1b1b1b' }
-    case 'hairpin': return { w: 0.8, h: 0.6, bg: '#f4f4f0', fg: '#163d7a', height: 1.6, border: '#163d7a' }
+    case 'hairpin': return { w: 0.82, h: 0.74, bg: '#f4f4f0', fg: '#182126', height: 1.6, border: '#182126' }
     case 'summit': return { w: 2.0, h: 0.8, bg: '#6b3f22', fg: '#f4efe6', height: 2.0, border: '#f4efe6' }
-    case 'town': return { w: 1.9, h: 0.55, bg: '#f4f4f0', fg: '#1b1b1b', height: 1.9, border: '#c8241c' }
+    case 'town': return { w: 2.3, h: 0.62, bg: '#f4f4f0', fg: '#1b1b1b', height: 1.9, border: sign.language === 'fr' ? '#b12820' : '#202422' }
   }
 }
 
@@ -244,8 +244,11 @@ function signTexture(sign: Sign, st: SignStyle): THREE.CanvasTexture {
   g.fillRect(0, 0, W, H)
   if (st.border) {
     g.strokeStyle = st.border
-    g.lineWidth = H * 0.07
-    g.strokeRect(H * 0.06, H * 0.06, W - H * 0.12, H - H * 0.12)
+    g.lineWidth = H * (sign.kind === 'town' ? 0.055 : 0.034)
+    const inset = H * 0.055
+    g.beginPath()
+    g.roundRect(inset, inset, W - 2 * inset, H - 2 * inset, H * 0.055)
+    g.stroke()
   }
   if (st.stripe) {
     g.fillStyle = st.stripe
@@ -256,27 +259,51 @@ function signTexture(sign: Sign, st: SignStyle): THREE.CanvasTexture {
   g.textBaseline = 'middle'
   const [first, second] = sign.lines
   if (sign.kind === 'climb-km') {
-    // Distance to the summit on top, the next kilometre's gradient in a coloured box below.
-    fitFont(g, first, H * 0.26, W * 0.84)
-    g.fillText(first, W / 2, H * 0.32)
+    fitFont(g, first, H * 0.29, W * 0.83)
+    g.fillText(first, W / 2, H * 0.29)
     const pct = parseFloat(second)
     g.fillStyle = GRADE_COLOURS.find(([max]) => pct < max)![1]
-    g.fillRect(W * 0.2, H * 0.52, W * 0.6, H * 0.34)
-    g.fillStyle = '#ffffff'
-    fitFont(g, second, H * 0.26, W * 0.55)
-    g.fillText(second, W / 2, H * 0.7)
+    g.fillRect(W * 0.10, H * 0.47, W * 0.80, H * 0.42)
+    g.fillStyle = '#fff'
+    // Slope pictogram in the lower band.
+    g.beginPath()
+    g.moveTo(W * 0.15, H * 0.79)
+    g.lineTo(W * 0.34, H * 0.79)
+    g.lineTo(W * (pct < 0 ? 0.15 : 0.34), H * 0.57)
+    g.fill()
+    fitFont(g, second, H * 0.28, W * 0.46)
+    g.fillText(second, W * 0.61, H * 0.70)
   } else if (sign.kind === 'km') {
-    fitFont(g, first, H * 0.45, W * 0.8)
+    fitFont(g, first, H * 0.48, W * 0.8)
     g.fillText(first, W / 2, H * 0.66)
-  } else if (second !== undefined) {
-    fitFont(g, first, H * 0.3, W * 0.85)
-    g.fillText(first, W / 2, H * 0.36)
-    fitFont(g, second, sign.kind === 'hairpin' ? H * 0.38 : H * 0.24, W * 0.85)
-    g.fillText(second, W / 2, H * 0.7)
+  } else if (sign.kind === 'hairpin') {
+    const labels = first.toUpperCase().split(' / ')
+    const bilingual = labels.length === 2
+    for (const [i, label] of labels.entries()) {
+      fitFont(g, label, H * (bilingual ? 0.15 : 0.19), W * 0.85)
+      g.fillText(label, W / 2, H * (bilingual ? 0.18 + i * 0.155 : 0.23))
+    }
+    fitFont(g, second, H * (bilingual ? 0.55 : 0.61), W * 0.8)
+    g.fillText(second, W / 2, H * (bilingual ? 0.69 : 0.65))
   } else {
-    fitFont(g, first, H * 0.42, W * 0.86)
-    g.fillText(first, W / 2, H * 0.52)
+    // Tall condensed capitals keep long place names readable on approach.
+    const name = first.toUpperCase()
+    fitFont(g, name, H * (second ? 0.36 : 0.52), W * 1.22)
+    g.fillText(name, W / 2, H * (second ? 0.36 : 0.54), W * 0.89)
+    if (second) {
+      fitFont(g, second, H * 0.26, W * 0.85)
+      g.fillText(second, W / 2, H * 0.71)
+    }
   }
+  // Folded rim and dirt collecting on the lower edge.
+  const wash = g.createLinearGradient(0, 0, 0, H)
+  wash.addColorStop(0, '#ffffffaa')
+  wash.addColorStop(0.018, '#ffffff10')
+  wash.addColorStop(0.73, '#52432d00')
+  wash.addColorStop(0.98, '#52432d23')
+  wash.addColorStop(1, '#201e19aa')
+  g.fillStyle = wash
+  g.fillRect(0, 0, W, H)
   const tex = new THREE.CanvasTexture(cv)
   tex.colorSpace = THREE.SRGBColorSpace
   tex.anisotropy = 4
@@ -292,20 +319,39 @@ function signObject(path: RoutePath, sign: Sign, postMat: THREE.Material, field?
   const group = new THREE.Group()
   group.position.copy(at)
   group.lookAt(at.clone().sub(f.fwd)) // +z faces the oncoming rider
-  const face = new THREE.MeshLambertMaterial({ map: signTexture(sign, st) })
-  const back = new THREE.MeshLambertMaterial({ color: 0x9a9da2 })
-  const board = new THREE.Mesh(new THREE.BoxGeometry(st.w, st.h, 0.04), [back, back, back, back, face, back])
-  board.position.y = st.height
-  const posts = st.w > 1.2 ? [-st.w * 0.35, st.w * 0.35] : [0]
+  const { w, h, height } = st
+  const r = Math.min(0.065, h * 0.1)
+  const outline = new THREE.Shape()
+  outline.moveTo(r, 0)
+  outline.lineTo(w - r, 0)
+  outline.quadraticCurveTo(w, 0, w, r)
+  outline.lineTo(w, h - r)
+  outline.quadraticCurveTo(w, h, w - r, h)
+  outline.lineTo(r, h)
+  outline.quadraticCurveTo(0, h, 0, h - r)
+  outline.lineTo(0, r)
+  outline.quadraticCurveTo(0, 0, r, 0)
+  // ShapeGeometry UVs are in metres. Only the front carries reflective sheeting.
+  const map = signTexture(sign, st)
+  map.repeat.set(1 / w, 1 / h)
+  const face = new THREE.Mesh(new THREE.ShapeGeometry(outline, 4), new THREE.MeshLambertMaterial({ map, polygonOffset: true, polygonOffsetUnits: -2 }))
+  face.position.set(-w / 2, height - h / 2, 0.003)
+  face.receiveShadow = true
+  const metal: THREE.BufferGeometry[] = [new THREE.ExtrudeGeometry(outline, { depth: 0.032, bevelEnabled: false, curveSegments: 4 })
+    .translate(-w / 2, height - h / 2, -0.032)]
+  const posts = w > 1.2 ? [-w * 0.32, w * 0.32] : [0]
+  for (const y of [height - h * 0.29, height + h * 0.29]) {
+    metal.push(new THREE.BoxGeometry(w * 0.88, 0.046, 0.028).translate(0, y, -0.046).toNonIndexed())
+    for (const x of posts) metal.push(new THREE.CylinderGeometry(0.046, 0.046, 0.055, 10).translate(x, y, -0.095).toNonIndexed())
+  }
   for (const x of posts) {
     const foot = field && !deck ? Math.min(-0.3, field.surfaceAt(at.x + x * f.right.x, at.z + x * f.right.z) - at.y - 0.2) : -0.3
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, st.height - foot, 6), postMat)
-    post.position.set(x, (st.height + foot) / 2, -0.04)
-    post.castShadow = true
-    group.add(post)
+    const top = height + h * 0.39
+    metal.push(new THREE.CylinderGeometry(0.035, 0.035, top - foot, 12).translate(x, (top + foot) / 2, -0.095).toNonIndexed())
   }
-  board.castShadow = true
-  group.add(board)
+  const frame = new THREE.Mesh(mergeGeometries(metal), postMat)
+  frame.castShadow = frame.receiveShadow = true
+  group.add(frame, face)
   return group
 }
 
@@ -454,7 +500,7 @@ export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[
         `)
     }
   }
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x8e9297, metalness: 0.5, roughness: 0.5 })
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xb3b6b5, metalness: 0.27, roughness: 0.56 })
 
   const scenery = field?.landscape?.scenery
   if (field && reserved && scenery?.features.circuit) {
