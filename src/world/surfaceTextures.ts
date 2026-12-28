@@ -181,14 +181,14 @@ export function masonry(varied = false) {
   })
 }
 
-// One atlas and one draw per building cell. White border texels leave the
-// existing plaster, roof and plinth vertex colours intact.
+// Keep the gutters close to the average frame colour. White padding bled
+// into narrow panes as filtering switched mip levels at oblique angles.
 export function openings() {
   const map = surface(512, 256, (g, rand) => {
-    g.fillStyle = '#ffffff'
-    g.fillRect(0, 0, 512, 256)
     for (let i = 0; i < 4; i++) {
       const door = i === 3
+      g.fillStyle = door ? '#4c3627' : '#736d61'
+      g.fillRect(i * 128, 0, 128, 256)
       g.save()
       g.translate(i * 128 + 8, 24)
       if (door) {
@@ -330,7 +330,7 @@ export function crown(species: 'spruce' | 'larch' | 'broadleaf') {
   return map
 }
 
-export function meadow() {
+export function meadow(pass = false) {
   const map = surface(512, 128, (g, rand) => {
     for (let i = 0; i < 480; i++) {
       const x = rand() * 512
@@ -341,7 +341,15 @@ export function meadow() {
       g.fillStyle = `rgb(${165*k},${168*k},${102*k})`
       g.beginPath()
       g.moveTo(x, 128)
-      g.lineTo(x + 65 * (rand() - 0.5), y)
+      if (pass) {
+        const lean = 28 * Math.sin(x * .042) + 60 * (rand() - .5)
+        g.quadraticCurveTo(x + lean * .12, (128 + y) * .5, x + lean, y)
+        if (i % 11 === 0) {
+          g.lineTo(x + lean + 2.3, y + 7)
+          g.lineTo(x + lean * .78, y + 11)
+        }
+        g.quadraticCurveTo(x + 3 + lean * .12, (128 + y) * .5, x + 3, 128)
+      } else g.lineTo(x + 65 * (rand() - 0.5), y)
       g.lineTo(x + rand() * 4, 128)
       g.fill()
     }

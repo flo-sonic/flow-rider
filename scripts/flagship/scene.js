@@ -162,6 +162,10 @@ window.weatherViews = async (m, clip) => {
   const original = sky.uniforms.clouds.value
   const version = sky.version
   const results = []
+  // JPEG capture flattens the canvas and can hide holes that expose a white
+  // page underneath. Inspect the resolved framebuffer before encoding.
+  const gl = w.renderer.getContext()
+  const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4)
   const every = clip ? 3 : 15
   const view = clip && Object.assign(document.createElement('canvas'), { width: 960, height: 564 }).getContext('2d', { alpha: false })
   const still = text => {
@@ -195,7 +199,10 @@ window.weatherViews = async (m, clip) => {
     }
     if (Math.abs(last - cloudCover) > 0.001 || (label === 'night') !== (w.lights.level > 0) ||
         w.precipitation.kind !== precipitation) throw Error('Weather mismatch at ' + label)
-    results.push({ label, elevation, azimuth, weather, cover:last, lamps:w.lights.level,
+    gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    let translucentPixels = 0
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] < 255) translucentPixels++
+    results.push({ label, elevation, azimuth, weather, cover:last, lamps:w.lights.level, translucentPixels,
       programs:w.renderer.info.programs.length, jpg:canvas.toDataURL('image/jpeg',0.93).split(',')[1], frames })
   }
   return results

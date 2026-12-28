@@ -28,9 +28,9 @@ export function screePatch(x: number, z: number) {
 }
 
 /** A smaller projection of the same mineral grain used on the exposed terrain. */
-export function grainScree(material: THREE.Material, grain: THREE.Texture) {
+export function grainScree(material: THREE.Material, grain: THREE.Texture, scanned = false) {
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey()
-  material.customProgramCacheKey = () => 'scree-' + key
+  material.customProgramCacheKey = () => (scanned ? 'mineral-' : 'scree-') + key
   material.onBeforeCompile = function (shader, renderer) {
     previous.call(this, shader, renderer)
     shader.uniforms.mineralGrain = { value: grain }
@@ -41,7 +41,8 @@ export function grainScree(material: THREE.Material, grain: THREE.Texture) {
     shader.fragmentShader = 'varying vec2 vMineral; uniform sampler2D mineralGrain;\n' +
       shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
-        float stone = 0.77 + texture2D(mineralGrain, vMineral).r * 0.46;
+        float stone = ${scanned ? 'clamp(0.26 + texture2D(mineralGrain, vMineral).g * 4.1, .32, 1.75)'
+          : '0.77 + texture2D(mineralGrain, vMineral).r * 0.46'};
         diffuseColor.rgb *= stone * vec3(0.94, 0.99, 1.08);
       `)
   }
@@ -125,4 +126,44 @@ export function fracturedShelf() {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   geo.computeVertexNormals()
   return geo
+}
+
+// Share the same world-space strata across the terrain handoff. The first
+// octave follows bedding, the second cuts across it to break up long seams.
+export function mountainFaces(material: THREE.Material, cliff: THREE.Texture, rockBand: THREE.Vector2) {
+  const prior = material.onBeforeCompile, key = material.customProgramCacheKey()
+  material.customProgramCacheKey = () => 'mountain-faces-' + key
+  material.onBeforeCompile = function (shader, renderer) {
+    prior.call(this, shader, renderer)
+    shader.uniforms.cliff = { value: cliff }
+    shader.uniforms.rockBand = { value: rockBand }
+    shader.vertexShader = 'varying vec4 vHillside;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vHillside = vec4(position, normal.y);
+    `)
+    shader.fragmentShader = 'varying vec4 vHillside; uniform sampler2D cliff; uniform vec2 rockBand;\n' +
+      shader.fragmentShader.replace('#include <normal_fragment_begin>', `
+        vec3 p = vHillside.xyz;
+        vec2 face = vec2(dot(p.xz, vec2(.81,.57)), p.y + dot(p.xz,vec2(-.18,.09)));
+        float beddingTone = texture2D(cliff, face / vec2(278., 180.)).g;
+        float joint = texture2D(cliff, (p.xz + p.y * vec2(.27,-.8)) / 62.).g;
+        float slopes = 1. - smoothstep(.59,.96, vHillside.w);
+        float crag = max(slopes, smoothstep(rockBand.x, rockBand.y, p.y));
+        crag *= faceStrength * smoothstep(6., 55., p.y) * (1. - .67 * green);
+        // Keep snow and pasture quiet and cool deep fissures on exposed slopes.
+        crag *= 1. - smoothstep(.34,.66,diffuseColor.g);
+        // Dark, forested slopes carry fine crown shadows across the
+        // handoff to the relief map. No extra sample is needed here.
+        float woods = green * (1. - smoothstep(.07,.17,diffuseColor.g));
+        float distanceFade = smoothstep(365., 690., length(vViewPosition));
+        diffuseColor.rgb *= 1. + woods * distanceFade * clamp((joint - .20) * 2.25, -.32, .32);
+        // Break up broad faces with a second, oblique set of ledges.
+        float ledge = texture2D(cliff, vec2(p.x - .37*p.z, p.y + .16*p.x + .21*p.z) / vec2(116.,49.)).g;
+        float strata = clamp((ledge - .20) * 2.7, -.36, .34);
+        diffuseColor.rgb *= 1. + strata * crag * smoothstep(22., 126., length(vViewPosition));
+        float tone = clamp((beddingTone - .20) * 3.35 + (joint - .20) * 2.15, -.64, .62);
+        diffuseColor.rgb *= 1. + tone * crag * vec3(1., .96, .88);
+        #include <normal_fragment_begin>
+      `)
+  }
 }

@@ -236,8 +236,8 @@ export class WorldScene {
     Object.assign(camera, { left: -h, right: h, top: h, bottom: -h, near: 10, far: 400 })
     camera.updateProjectionMatrix()
     this.renderer.toneMappingExposure = 1.05 * (mapped ? DAYLIGHT_EXPOSURE : 1)
-    this.weatherField = !!landscape?.scenery?.features.lighting
-    setClouds(this.sky, !!landscape?.environment.features.atmosphere, this.weatherField)
+    this.weatherField = !!landscape?.enhancedLighting
+    setClouds(this.sky, !!landscape?.environment.features.atmosphere, this.weatherField, landscape?.detailed)
     if (!this.lighting) {
       this.hemi.intensity = landscape?.environment.features.atmosphere ? 1.52 : 1.1
       this.ambient.intensity = landscape?.environment.features.atmosphere ? 0.32 : 0.2
@@ -516,6 +516,7 @@ export class WorldScene {
     this.wind.update(dt)
     this.venue?.update?.(dt)
     const field = terrain?.field
+    if (field?.landscape) field.landscape.waveTime.value += dt
     if (field) this.birds.update(dt, riderPos, this.heading(d), frame.speedMs, (x, z) => field.heightAt(x, z))
     this.animals?.update(dt, riderPos)
 
@@ -701,7 +702,8 @@ export class WorldScene {
 
   private applyFog() {
     const mapped = !!this.terrain?.field.landscape
-    const rawDensity = (this.lighting?.fogDensity ?? BASE_FOG) * (mapped ? MAPPED_FOG : this.skyline ? FOG_WITH_SKYLINE : 1)
+    const pass = this.terrain?.field.landscape?.mountainPass
+    const rawDensity = (this.lighting?.fogDensity ?? BASE_FOG) * (pass ? 0.395 : mapped ? MAPPED_FOG : this.skyline ? FOG_WITH_SKYLINE : 1)
     // Heavy weather previously saturated local hills to the bright horizon
     // colour before the more distant skyline even began to fade.
     const extra = Math.max(0, rawDensity - 0.001)
@@ -711,6 +713,7 @@ export class WorldScene {
     this.fog.color.copy(this.lighting?.skyHorizon ?? HORIZON_COLOR)
     if (mapped) this.fog.color.lerp(this.lighting?.skyTop ?? (this.sky.material as THREE.ShaderMaterial).uniforms.top.value, 0.35).multiplyScalar(0.78)
     if (this.weatherField) this.fog.color.multiplyScalar(0.92)
+    if (pass) this.fog.color.lerp(this.lighting?.skyTop ?? (this.sky.material as THREE.ShaderMaterial).uniforms.top.value, .23)
     // Fog is pale and even, where rain cloud is dark overhead.
     if (mist) this.fog.color.lerp(this.lighting!.skyHorizon, 0.5 * mist)
     // Mapped ranges continue the near fog from the edge of the local tiles,
@@ -840,7 +843,7 @@ export class WorldScene {
     this.sun.intensity = light * (1 - 0.08 * fill)
     if (this.scenery instanceof Forest) {
       const level = Math.min(1.15, 0.25 * light + 0.3 * hemi + 0.4 * ambient)
-      this.scenery.setLight(level, night > 0 ? this.canopyTint.setScalar(1).lerp(NIGHT_CANOPY, night) : undefined)
+      this.scenery.setLight(level, night > 0 ? this.canopyTint.setScalar(1).lerp(NIGHT_CANOPY, night) : undefined, l.lightDir)
     }
     this.hemi.color.copy(l.hemiSky)
     this.hemi.groundColor.copy(l.hemiGround)

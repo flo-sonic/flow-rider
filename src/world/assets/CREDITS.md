@@ -45,3 +45,14 @@ rather than scans of individual rocks on Stelvio.
 `terrain-chroma.png` uses the Aerial Grass Rock source credited above to preserve
 restrained small-scale colour variation. The route's regional palette still
 supplies the overall ground colour. Its derivation is in `gen-material-detail.py`.
+
+# Road and mountain surfaces
+
+All 13 presets use Poly Haven's CC0 1k diffuse JPEG
+[Asphalt 02](https://polyhaven.com/a/asphalt_02) (`pass-asphalt.jpg`).
+The six mountain passes also use
+[Stone Wall 04](https://polyhaven.com/a/stone_wall_04) (`pass-stone.jpg`)
+for masonry. Both files are bundled unmodified. Local shading adds wear,
+paint, stone colour and scale. The textures are representative materials.
+[Rock Face 03](https://polyhaven.com/a/rock_face_03) supplies the CC0 1k
+diffuse JPEG for exposed cuts, scree and mountain faces (`pass-rock.jpg`).

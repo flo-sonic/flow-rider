@@ -2,12 +2,12 @@ import { waterShader } from './water'
 import { channels } from './venues/layout'
 import * as THREE from 'three'
 import type { RoutePoint } from '../route/RouteBuilder'
-import { applyGeology } from './geology'
+import { applyGeology, mountainFaces } from './geology'
 import { groundGrain } from './surfaceTextures'
 import { filterShadows } from './alpineMaterials'
 import type { Landscape } from './Landscape'
 import { fbm, valueNoise } from './noise'
-import { fieldTint, parcelTint } from './fields'
+import { FIELD_ANGLE, fieldTint, parcelTint } from './fields'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
 import { forestDensity } from './ScenerySpawner'
 
@@ -192,7 +192,9 @@ export class TerrainField {
       // surface sampled by rocks and plants, leaving the road bench intact.
       if (dem > this.landscape.style.fractureStart && nearDist > 13) {
         const bare = this.landscape.bare(x, z)
-        const exposure = Math.max(bare, smoothstep(this.landscape.style.fractureFull, this.landscape.style.bareFull, dem))
+        const exposure = this.landscape.karst
+          ? Math.max(bare, 1 - this.landscape.forest(x, z))
+          : Math.max(bare, smoothstep(this.landscape.style.fractureFull, this.landscape.style.bareFull, dem))
         if (exposure > 0) {
           const east = this.landscape.elevation(x + 12, z) - this.landscape.elevation(x - 12, z)
           const south = this.landscape.elevation(x, z + 12) - this.landscape.elevation(x, z - 12)
@@ -201,6 +203,12 @@ export class TerrainField {
           const bed = (dem - x * 0.22 + z * 0.09 + 9 * fracture) / 18
           const t = bed - Math.floor(bed)
           const ledge = smoothstep(0.39, 0.61, t) - t
+          if (this.landscape.mountainPass) {
+            // Smaller ridges below the DEM sample spacing. Fade at the
+            // skyline handoff is handled with the rest of each local tile.
+            const ribs = .33 - Math.abs(valueNoise(x / 17, z / 17, 522))
+            dem += slope * smoothstep(19, 52, nearDist) * exposure * (ribs * 6 + fracture * 5)
+          }
           dem += slope * exposure * smoothstep(13, 35, nearDist) * smoothstep(this.landscape.style.fractureStart, this.landscape.style.fractureFull, dem)
             * (ledge * 5 + fracture * 4)
         }
@@ -256,6 +264,12 @@ const smoothstep = (a: number, b: number, v: number) => {
 }
 
 const TILE = 200 // m
+const FADE_START_M = 650
+// Skyline and sky draw at 10 and 20. Keep opaque foreground tiles early
+// for depth rejection. Allow for a tile corner and the 4 m streaming step.
+function terrainOrder(distance: number) {
+  return distance + TILE / Math.SQRT2 + 5 >= FADE_START_M ? 21 : 2
+}
 const RES = 5 // m between vertices
 // Fully build tiles before even their nearest corner enters the visible transition.
 const LOAD_RADIUS = 1150
@@ -274,14 +288,19 @@ function newTile(i: number, j: number, parcels: boolean): TileRows {
 /** Strength of the filtered row pattern by parcel kind: vines, olives (crowns only), orchards, field drills. */
 const ROW_STRENGTH = { vineyard: 1, olive: 0, orchard: 0.55, field: 0.2 }
 
+const LIMESTONE = new THREE.Color(0xada18d)
 const PASTURE = new THREE.Color(0xb9a870)
 const TIMBER = new THREE.Color(0x858448)
 const STREET = new THREE.Color(0x9e978a)
 const LAWN = new THREE.Color(0x82934e)
+const SALT_GRASS = new THREE.Color(0xc8bc86)
+const LEY = new THREE.Color(0x788749)
+const OCHRE = new THREE.Color(0xba8956)
 const HAY = new THREE.Color(0xb7a36c)
 const GRASS = new THREE.Color(0x5f8f3e)
 const GRASS_DARK = new THREE.Color(0x3f6b2c)
 const GRASS_DRY = new THREE.Color(0x8c9150)
+const NEEDLES = new THREE.Color(0x5b4e35)
 const FOREST_FLOOR = new THREE.Color(0x2f4a24)
 const ROCK = new THREE.Color(0x8a8378)
 const SNOW = new THREE.Color(0xf1f4f7)
@@ -310,6 +329,7 @@ export class TerrainMesh {
       const relief = field.landscape.reliefMap
       if (relief) {
         this.material.onBeforeCompile = shader => {
+          shader.uniforms.stoneBand = { value: field.landscape!.limestone ? field.landscape!.rockBand : new THREE.Vector2(2100, 2460) }
           shader.uniforms.scannedSurface = { value: Number(!!field.landscape!.surfaceMap) }
           shader.uniforms.surfaceRelief = { value: field.landscape!.style.surfaceReliefM }
           shader.uniforms.surfaceColour = { value: field.landscape!.surfaceColour ?? this.material.map }
@@ -338,7 +358,7 @@ export class TerrainMesh {
                 vColor.rgb = mix(vColor.rgb, textureLod(reliefMap, vec2(uvRegion.x, 1.0 - uvRegion.y), 0.0).rgb, region);
               }
             `)
-          shader.fragmentShader = '#ifdef PARCEL_ROWS\nvarying vec4 vParcelRow; varying vec2 vParcelPos;\n#endif\nuniform float shoulderBlend; uniform sampler2D surfaceColour; uniform float hasSurfaceColour; varying float vRoadDistance; uniform float scannedSurface; uniform float surfaceRelief; uniform float faceStrength; uniform sampler2D faceMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
+          shader.fragmentShader = '#ifdef PARCEL_ROWS\nvarying vec4 vParcelRow; varying vec2 vParcelPos;\n#endif\nuniform float shoulderBlend; uniform sampler2D surfaceColour; uniform float hasSurfaceColour; varying float vRoadDistance; uniform vec2 stoneBand; uniform float scannedSurface; uniform float surfaceRelief; uniform float faceStrength; uniform sampler2D faceMap; varying vec4 vFace; varying vec3 vSide; varying vec3 vSideNormal;\n' +
             shader.fragmentShader.replace('#include <map_fragment>', `
               // The grain is projected from above; on cut faces and cliffs that
               // stretches it into streaks. Project it from the side there instead.
@@ -349,7 +369,12 @@ export class TerrainMesh {
               vec2 gxX = dFdx(sideX), gyX = dFdy(sideX), gxZ = dFdx(sideZ), gyZ = dFdy(sideZ);
               vec2 gx = dFdx(vMapUv), gy = dFdy(vMapUv);
               vec3 n = normalize(vSideNormal);
-              float wall = smoothstep(0.78, 0.5, n.y);
+              #ifdef KARST
+              float wall = 1.0 - smoothstep(.68, .94, n.y);
+              wall = max(wall, smoothstep(160., 690., vSide.y * 13.) * smoothstep(5., 17., vRoadDistance));
+              #else
+              float wall = 1.0 - smoothstep(.5, .78, n.y);
+              #endif
               float shoulder = (1.0 - smoothstep(4.4, 8.5, vRoadDistance)) * (1.0 - vFace.z) * (1.0 - waterMask);
               // At full regional blend colour_fragment replaces this albedo
               // entirely. Skip those discarded lookups on distant terrain.
@@ -361,8 +386,18 @@ export class TerrainMesh {
                 sampledDiffuseColor = mix(sampledDiffuseColor, side, wall);
               }
               if (scannedSurface > 0.5) {
-                float stone = max(wall, smoothstep(2100.0 / 13.0, 2460.0 / 13.0, vSide.y));
+                float stone = max(wall, smoothstep(stoneBand.x, stoneBand.y, vSide.y * 13.0));
+                // Pale scree reflects diffuse light between the stones. Reduce
+                // contrast on broad aprons while retaining angular cliff detail.
                 float albedo = mix(sampledDiffuseColor.r, sampledDiffuseColor.g, stone);
+                albedo = mix(.55, albedo, 1. - stone * (1. - faceStrength));
+                #ifdef DETAILED_GROUND
+                // A second grain at blade and pebble scale breaks up the
+                // stretched aerial scan at the edge of the road.
+                vec2 micro = textureGrad(map, vMapUv.yx * 4.3, gx.yx * 4.3, gy.yx * 4.3).rg;
+                albedo *= clamp(.53 + .85 * mix(micro.r, micro.g, max(stone, shoulder)), .58, 1.45);
+                shoulder *= smoothstep(.05, .69, micro.g);
+                #endif
                 sampledDiffuseColor = vec4(vec3(albedo), 1.0);
                 if (hasSurfaceColour > 0.5) {
                   vec3 chroma = textureGrad(surfaceColour, vMapUv, gx, gy).rgb;
@@ -409,27 +444,42 @@ export class TerrainMesh {
       if (field.landscape.scenery?.features.geology && field.landscape.reliefMap) {
         applyGeology(this.material, field.landscape.geologyMap, field.landscape.geologyBounds, field.landscape.geologyExposure)
       }
+      if (field.landscape.cliff && relief) {
+        mountainFaces(this.material, field.landscape.cliff, field.landscape.rockBand)
+      }
       filterShadows(this.material)
       // Reveal local relief gradually over the permanent skyline. The world is
       // translated by -riderPos, so this follows the rider on every draw.
-      const detail = !!field.landscape.scenery?.features.water
+      const detail = !!field.landscape.scenery?.features.water || field.landscape.karst
+      if (field.landscape.detailed) this.material.defines = { ...this.material.defines, DETAILED_GROUND: 1 }
+      if (field.landscape.karst) this.material.defines = { ...this.material.defines, KARST: 1 }
       if (detail) this.material.defines = { ...this.material.defines, WATER_DETAIL: 1 }
       // Material defines are part of the program cache key; routes without parcels keep theirs.
-      if (field.landscape.parcels && field.landscape.reliefMap) this.material.defines = { ...this.material.defines, PARCEL_ROWS: 1 }
+      if (this.rows && field.landscape.reliefMap) this.material.defines = { ...this.material.defines, PARCEL_ROWS: 1 }
+      // Blend the outer tiles into the already drawn range. Coverage only
+      // weights RGB. The canvas must remain opaque over a light page at night.
+      this.material.blending = THREE.CustomBlending
+      this.material.blendSrc = THREE.SrcAlphaFactor
+      this.material.blendDst = THREE.OneMinusSrcAlphaFactor
+      this.material.blendSrcAlpha = THREE.OneFactor
+      this.material.blendDstAlpha = THREE.OneMinusSrcAlphaFactor
+      if (detail && field.landscape.region) this.material.defines = { ...this.material.defines, REGIONAL_WATER: 1 }
       const surface = this.material.onBeforeCompile
       this.material.onBeforeCompile = function (shader, renderer) {
         surface.call(this, shader, renderer)
-        waterShader(shader, detail)
+        waterShader(shader, detail, field.landscape)
+        shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+          #include <opaque_fragment>
+          gl_FragColor.a = coverage;
+        `)
         shader.vertexShader = 'varying vec2 vTerrainRange;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
           #include <begin_vertex>
           vTerrainRange = position.xz + modelMatrix[3].xz;
         `)
         shader.fragmentShader = 'varying vec2 vTerrainRange;\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
           #include <clipping_planes_fragment>
-          float coverage = 1.0 - smoothstep(650.0, 900.0, length(vTerrainRange));
-          // Ordered coverage keeps depth writes and avoids transparent tile sorting.
-          float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          if (coverage <= dither) discard;
+          float coverage = 1.0 - smoothstep(${FADE_START_M}.0, 900.0, length(vTerrainRange));
+          if (coverage <= 0.) discard;
         `)
       }
     }
@@ -444,7 +494,9 @@ export class TerrainMesh {
     const deadline = performance.now() + (stream && budgetMs === 1.5 ? 0.9 : budgetMs)
     for (const [key, mesh] of this.tiles) {
       const [i, j] = key.split(',').map(Number)
-      if (Math.hypot((i + 0.5) * TILE - x, (j + 0.5) * TILE - z) > UNLOAD_RADIUS) {
+      const distance = Math.hypot((i + 0.5) * TILE - x, (j + 0.5) * TILE - z)
+      if (this.field.landscape) mesh.renderOrder = terrainOrder(distance)
+      if (distance > UNLOAD_RADIUS) {
         this.group.remove(mesh)
         mesh.geometry.dispose()
         this.tiles.delete(key)
@@ -458,11 +510,14 @@ export class TerrainMesh {
           this.checkedZ = z
           return
         }
-        this.pending = newTile(...next, !!this.field.landscape?.parcels)
+        this.pending = newTile(...next, this.rows)
       }
       this.buildRow(this.pending)
       if (this.pending.row === TILE / RES + 1) {
         const mesh = this.finish(this.pending)
+        if (this.field.landscape) {
+          mesh.renderOrder = terrainOrder(Math.hypot((this.pending.i + .5) * TILE - x, (this.pending.j + .5) * TILE - z))
+        }
         this.tiles.set(this.pending.i + ',' + this.pending.j, mesh)
         this.group.add(mesh)
         this.pending = null
@@ -487,7 +542,7 @@ export class TerrainMesh {
     }
     const restart = this.restart
     while ((restart.pending || restart.queue.length) && performance.now() < deadline) {
-      const tile = restart.pending ??= newTile(...restart.queue.pop()!, !!this.field.landscape?.parcels)
+      const tile = restart.pending ??= newTile(...restart.queue.pop()!, this.rows)
       this.buildRow(tile)
       if (tile.row === TILE / RES + 1) {
         const mesh = this.finish(tile)
@@ -510,6 +565,7 @@ export class TerrainMesh {
     const restart = this.restart
     if (!restart) return false
     this.restart = undefined
+    this.checkedX = this.checkedZ = Infinity
     this.pending = null
     for (const [key, mesh] of restart.tiles) {
       this.restoreTileDraw(mesh)
@@ -565,6 +621,11 @@ export class TerrainMesh {
     return best
   }
 
+  private get rows() {
+    const map = this.field.landscape
+    return !!map?.parcels || map?.region === 'paris-roubaix'
+  }
+
   private buildRow(p: TileRows) {
     const n = TILE / RES + 1
     const c = new THREE.Color()
@@ -590,9 +651,26 @@ export class TerrainMesh {
         // Shade the forest floor progressively beyond the visible crowns.
         const woods = cultivated ? 0 : map.forest(x, z)
         const clearance = sample.clearance
+        const karst = map.karst
         c.copy(map.meadowColour).lerp(PASTURE, dry).lerp(TIMBER, woods)
+        if (map.region && !cultivated) {
+          const open = (1 - woods) * smoothstep(3, 10, clearance)
+          const straw = smoothstep(-.36, .51, v + .57 * band)
+          if (map.region === 'chianti') c.lerp(OCHRE, open * straw * .48)
+          else if (map.region === 'oosterschelde') c.lerp(SALT_GRASS, open * straw * .64)
+          else c.lerp(LEY, open * (1 - straw) * .53)
+        }
+        if (karst) {
+          const exposure = smoothstep(130, 680, y + 145 * v + 105 * band)
+          c.lerp(LIMESTONE, exposure * (1 - woods) * smoothstep(4, 17, clearance))
+        }
         c.lerp(FOREST_FLOOR, woods * smoothstep(8, 36, clearance) * 0.96)
-        if (map.scenery?.features.verge && clearance < 18) {
+        if (map.detailed) {
+          // Patches of old needles and warm earth under the live canopy.
+          const litter = smoothstep(-.46, .38, band + .55 * v)
+          c.lerp(NEEDLES, woods * (.17 + .53 * litter) * smoothstep(5, 23, clearance))
+        }
+        if ((map.scenery?.features.verge || map.region) && clearance < 18) {
           const patch = valueNoise(x / 4, z / 4, 773)
           c.multiplyScalar(1 - (0.08 + 0.19 * patch) * (1 - smoothstep(7, 18, clearance)))
         }
@@ -633,6 +711,13 @@ export class TerrainMesh {
           p.rows[(a * n + b) * 4] = amp
           p.rows[(a * n + b) * 4 + 1] = -hit.parcel.uz / hit.parcel.spacingM
           p.rows[(a * n + b) * 4 + 2] = hit.parcel.ux / hit.parcel.spacingM
+        }
+        if (p.rows && !hit && crop > 0 && (map.region === 'paris-roubaix' || map.region === 'flanders')) {
+          // Unsurveyed rows follow the same strip direction as fieldTint.
+          const index = (a * n + b) * 4
+          p.rows[index] = .83 * crop * smoothstep(4, 9, clearance) * (1 - built) * (1 - water)
+          p.rows[index + 1] = -Math.sin(FIELD_ANGLE) / .86
+          p.rows[index + 2] = Math.cos(FIELD_ANGLE) / .86
         }
         if (water > 0) c.lerp(WATER, water)
         c.toArray(p.col, k)
@@ -686,7 +771,8 @@ export class TerrainMesh {
     const normals = geo.getAttribute('normal')
     const c = new THREE.Color()
     for (let v = 0; v < normals.count; v++) {
-      let rock = smoothstep(0.7, 0.5, normals.getY(v))
+      const karst = this.field.landscape?.karst
+      let rock = karst ? smoothstep(.96, .72, normals.getY(v)) : smoothstep(0.7, 0.5, normals.getY(v))
       if (rock <= 0) continue
       c.fromArray(p.col, v * 3)
       if (this.field.landscape) {
@@ -694,7 +780,7 @@ export class TerrainMesh {
         rock *= 1 - 0.85 * this.field.landscape.forest(p.pos[v * 3], p.pos[v * 3 + 2]) * smoothstep(0.3, 0.5, normals.getY(v))
         // Preserve the larger bands of lighter stone even on a sheer face.
         const band = fbm(p.pos[v * 3] / 31, (p.pos[v * 3 + 1] + p.pos[v * 3 + 2] * 0.09) / 9, 49)
-        c.lerp(ROCK, 0.68 * rock).multiplyScalar(1 + rock * band * 0.72)
+        c.lerp(karst ? LIMESTONE : ROCK, 0.68 * rock).multiplyScalar(1 + rock * band * 0.72)
       } else c.lerp(ROCK, rock)
       c.toArray(p.col, v * 3)
     }

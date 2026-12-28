@@ -1,5 +1,5 @@
 import { waterShader } from './water'
-import { applyGeology } from './geology'
+import { applyGeology, mountainFaces } from './geology'
 import * as THREE from 'three'
 import type { RoutePoint } from '../route/RouteBuilder'
 import type { Landscape } from './Landscape'
@@ -46,13 +46,16 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
   // buildRoute anchors x/z at the middle waypoint.
   const mid = route[Math.floor(route.length / 2)]
   const cosLat0 = Math.cos(toRad(mid.lat))
-  const coarse = route.filter((_, i) => i % 20 === 0) // ~200 m apart
+  // Sink the regional backdrop only under the rider. A fixed trough along
+  // the entire route exposes sky above distant bends as near tiles fade.
+  const localSink = !!landscape?.region
+  const coarse = localSink ? [] : route.filter((_, i) => i % 20 === 0) // ~200 m apart
   const rows = landscape?.south.length ?? grid.rows
   const cols = landscape?.east.length ?? grid.cols
   const heights = landscape?.ridges ?? grid.heights
   const pos = new Float32Array(rows * cols * 3)
   const col = new Float32Array(rows * cols * 3)
-  const detail = !!landscape?.scenery?.features.water
+  const detail = !!landscape?.scenery?.features.water || landscape?.karst
   const water = new Float32Array(rows * cols)
 
   for (let r = 0; r < rows; r++) {
@@ -75,7 +78,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
       }
       let near = Infinity
       for (const p of coarse) near = Math.min(near, (p.x - east) ** 2 + (p.z - north) ** 2)
-      h -= landscape
+      if (!localSink) h -= landscape
         ? 38 * (1 - smoothstep(230, 660, Math.sqrt(near)))
         : SINK_M * (1 - smoothstep(NEAR_ROUTE_M * 0.5, NEAR_ROUTE_M, Math.sqrt(near)))
       pos.set([east, h, -north], i * 3)
@@ -135,18 +138,22 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     mat.map = landscape.reliefMap
   }
-  mat.customProgramCacheKey = () => detail ? 'water-ridges' : landscape?.scenery?.features.lighting ? 'layered-ridges' : landscape ? 'mapped-ridges' : 'skyline'
+  if (localSink) mat.defines = { ...mat.defines, LOCAL_SINK: 1 }
+  mat.customProgramCacheKey = () => detail ? 'water-ridges-' + landscape?.region : landscape?.enhancedLighting ? 'layered-ridges' : landscape ? 'mapped-ridges' : 'skyline'
   mat.onBeforeCompile = (shader) => {
     if (landscape) {
       // Linear distance in the reserved depth band, about 0.72 m per step at 24 bits.
       shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
+        #ifdef LOCAL_SINK
+          transformed.y -= 38. * (1. - smoothstep(210., 575., length(position.xz + modelMatrix[3].xz)));
+        #endif
         #include <project_vertex>
         gl_Position.z = gl_Position.w * (0.98001 + gl_Position.w * (0.01998 / 120000.0));
       `)
     }
     if (mat.map && landscape) {
       shader.uniforms.faceMap = { value: landscape.faceMap }
-          shader.uniforms.faceStrength = { value: landscape.style.faceDetail }
+      shader.uniforms.faceStrength = { value: landscape.style.faceDetail }
       shader.vertexShader = 'varying vec2 vFace;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
         vFace = (position.xz + position.y * vec2(0.31, -0.46)) / 345.0;
@@ -163,7 +170,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
           diffuseColor.rgb *= 1.0 + faceStrength * (1.0 - 0.7 * green) * (1.5 * texture2D(faceMap, vFace).r - 0.75);
         `)
     }
-    if (detail) waterShader(shader, true)
+    if (detail) waterShader(shader, true, landscape)
     Object.assign(shader.uniforms, haze)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 hazeColor;\nuniform float hazeDensity;\nuniform float hazeBase;')
@@ -172,7 +179,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
         // even the farthest ridges keep a faint silhouette.
         float hazeAmount = hazeBase + (0.78 - hazeBase) * (1.0 - exp(-max(length(vViewPosition) - 700.0, 0.0) * hazeDensity));
         float luma = dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(luma), ${landscape.scenery?.features.lighting
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(luma), ${landscape.enhancedLighting
           ? 'smoothstep(hazeBase, 0.78, hazeAmount) * 0.48' : '0.06 + hazeAmount * 0.52'});
         gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, clamp(hazeAmount, 0.0, 1.0));` : `#include <fog_fragment>
         float hazeAmount = hazeBase + (1.0 - hazeBase) * (1.0 - exp(-length(vViewPosition) * hazeDensity));
@@ -180,6 +187,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
   }
   if (landscape) {
     if (landscape.scenery?.features.geology && mat.map) applyGeology(mat, landscape.geologyMap, landscape.geologyBounds, landscape.geologyExposure)
+    if (landscape.cliff && mat.map) mountainFaces(mat, landscape.cliff, landscape.rockBand)
     // Shared vertex buffers and normals. Separate indices and bounds let Three
     // skip entire ridges behind the camera without duplicating edge samples.
     const group = new THREE.Group()
@@ -201,6 +209,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
         faces.set(idx.subarray(start, start + (endC - c) * 6), (j - r) * (endC - c) * 6)
       }
       block.setIndex(new THREE.BufferAttribute(faces, 1))
+      if (localSink) box.min.y -= 38
       block.boundingSphere = box.getBoundingSphere(new THREE.Sphere())
       group.add(new THREE.Mesh(block, mat))
     }

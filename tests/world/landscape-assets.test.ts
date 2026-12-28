@@ -10,6 +10,8 @@ const off: EnvironmentAssets = { coniferViews: false, broadleafViews: false, clo
 const image = {} as HTMLImageElement
 function loaders() {
   return {
+    cliff: vi.fn(async () => new THREE.Texture()),
+    asphalt: vi.fn(async () => new THREE.Texture()), masonry: vi.fn(async () => new THREE.Texture()),
     groundDetail: vi.fn(async () => new THREE.Texture()), groundColour: vi.fn(async () => new THREE.Texture()),
     coniferViews: vi.fn(async () => image), coniferTwig: vi.fn(async () => image),
     broadleafViews: vi.fn(async () => image),
@@ -32,6 +34,19 @@ describe('independent landscape assets', () => {
       .toMatchObject({ broadleafViews: true, coniferViews: false, scannedRocks: false, closeConiferM: 0,
         groundColour: true, groundDetail: true, shoulderBlend: .45 })
   })
+  it('uses the shared asphalt and lighting in parkland without loading alpine cuts or masonry', async () => {
+    const route = PRESETS.find(p => p.id === 'richmond-park')!
+    const map = (await loadLandscape(route.id, route.points))!
+    const load = loaders()
+    await loadLandscapeAssets(map, load)
+    expect(map.metricRoad).toBe(true)
+    expect(map.enhancedLighting).toBe(true)
+    expect(load.asphalt).toHaveBeenCalledOnce()
+    expect(load.cliff).not.toHaveBeenCalled()
+    expect(load.masonry).not.toHaveBeenCalled()
+    map.disposeRelief()
+  })
+
   it('loads rocks and shoulder settings with every tree and ground asset disabled', async () => {
     const map = await landscape({ ...off, scannedRocks: true, shoulderBlend: .6 }), load = loaders()
     await loadLandscapeAssets(map, load)
@@ -66,9 +81,11 @@ describe('independent landscape assets', () => {
     await loadLandscapeAssets(map, load)
     const surface = map.surfaceMap!, colour = map.surfaceColour!, model = map.firModel!, rock = map.rock!
     const disposed = vi.fn()
+    map.cliff!.addEventListener('dispose', disposed)
+    map.asphalt!.addEventListener('dispose', disposed); map.masonry!.addEventListener('dispose', disposed)
     surface.addEventListener('dispose', disposed); colour.addEventListener('dispose', disposed)
     map.disposeRelief()
-    expect(disposed).toHaveBeenCalledTimes(2)
+    expect(disposed).toHaveBeenCalledTimes(5)
     expect(model.dispose).toHaveBeenCalledOnce(); expect(rock.dispose).toHaveBeenCalledOnce()
     expect(map.surfaceMap).toBe(surface); expect(map.surfaceColour).toBe(colour)
     expect(map.firModel).toBe(model); expect(map.rock).toBe(rock)

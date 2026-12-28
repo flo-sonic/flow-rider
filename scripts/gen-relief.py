@@ -17,7 +17,7 @@ folder = geo['ARGS'].output_dir
 route = geo['ARGS'].route
 style = geo['STYLE']
 profile = json.loads((folder / f'{route}.json').read_text())
-size = geo['CONFIG']['routes'][route].get('reliefSize', 2048)
+size = geo['PROFILE'].get('reliefSize', 2048)
 if size not in (2048, 3072):
     raise ValueError('Unsupported relief texture size')
 axis = lambda key: np.linspace(profile[key][48], profile[key][-49], size)
@@ -79,6 +79,46 @@ cliff = np.clip((steep - 0.56 + rough * 0.055) / 0.45, 0, 1) * (1 - 0.85 * fores
 rock = np.maximum(np.clip((h - (style['bareStart'] - 210) + steep * 340 * (1 - 0.6 * forest) + rough * 36) / 430, 0, 1), cliff)
 wood = forest * np.clip((style['treeline'] - 40 - h)/200, 0, 1) * (1 - 0.75 * rock)
 grain = np.clip(1 + 0.11 * fine + 0.07 * rough, 0.65, 1.26)
+
+if style['mountainPass'] or geo['PROFILE'].get('ridgeStepM') == 60:
+    # Measure how much sky is blocked by higher terrain along eight rays.
+    # Broad basins receive less fill. Retain the live sun's direction at runtime.
+    visibility = np.zeros_like(h)
+    sx, sz = x[1] - x[0], z[1] - z[0]
+    for di, dj in ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)):
+        horizon = np.zeros_like(h)
+        stride = float(np.hypot(sx * di, sz * dj))
+        for r in (4, 9, 18, 38, 80, 155):
+            ii = np.clip(np.arange(size) + r * di, 0, size - 1)
+            jj = np.clip(np.arange(size) + r * dj, 0, size - 1)
+            rise = h[jj[:, None], ii] - h
+            np.maximum(horizon, rise / (stride * r), out=horizon)
+        visibility += 0.125 / (1 + horizon * horizon)
+
+    # Separate spurs, gullies and talus by local curvature at physical scales.
+    # A single cell of the runtime mesh can span several of these channels.
+    curvature = np.zeros_like(h)
+    for metres in (36, 92, 245):
+        radius = round(metres / sx)
+        curvature += np.clip((h - neighbourhood(h, radius)) / (metres * .14), -1, 1)
+    shade = np.clip((1.02 + .12 * curvature + .28 * micro) * (.48 + .55 * visibility), .36, 1.32)
+    if not style['mountainPass']:
+        # Softer relief in the vineyards and wooded foothills. Preserve field tones.
+        shade = np.clip((.97 + .08 * curvature + .22 * micro) * (.56 + .44 * visibility), .56, 1.18)
+    elif geo['PROFILE']['style'] == 'gorge':
+        # Thin soil on the karst. Pale exposures break through even low on the climb.
+        rock = np.maximum(rock, np.clip((steep + h / 2000 + .14 * rough - .38) * 2.1, 0, 1) * (1 - forest))
+    elif geo['PROFILE']['style'] == 'limestone':
+        # Wind-scoured rubble spreads down from the summit in broken tongues.
+        debris = np.clip((h - style['bareStart'] + rough * 44 - curvature * 37) /
+                         (style['bareFull'] - style['bareStart']), 0, 1)
+        rock = np.maximum(rock, debris)
+    else:
+        # Snow survives longest in shady hollows, broken by ribs and steep faces.
+        snow = np.clip((h - style['snowBake'] + 100 - dz * 205 - steep * 340
+                        + rough * 48 - curvature * 92) / 135, 0, 1)
+    stone_detail = np.clip(1 + .12 * joint + .105 * rough + .07 * fine, .48, 1.35)
+    wood = forest * np.clip((style['treeline'] - h) / 155, 0, 1) * (1 - .75 * rock)
 # Staged parcels (gen-parcels.py) replace the generic crop strips inside their verified
 # boundaries. Vines, olives and orchards also replace mapped tree cover, as Forest does.
 parcels = []
