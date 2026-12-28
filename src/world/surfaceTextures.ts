@@ -183,7 +183,7 @@ export function masonry(varied = false) {
 
 // Keep the gutters close to the average frame colour. White padding bled
 // into narrow panes as filtering switched mip levels at oblique angles.
-export function openings() {
+export function openings(windows?: HTMLImageElement, joinery?: HTMLImageElement, northernWindows?: HTMLImageElement) {
   const map = surface(512, 256, (g, rand) => {
     for (let i = 0; i < 4; i++) {
       const door = i === 3
@@ -191,7 +191,9 @@ export function openings() {
       g.fillRect(i * 128, 0, 128, 256)
       g.save()
       g.translate(i * 128 + 8, 24)
-      if (door) {
+      if (door && joinery) {
+        g.drawImage(joinery, 0, 0, joinery.width / 2 - 3, joinery.height, 0, 0, 112, 208)
+      } else if (door) {
         // 112 × 208 px for a 1.04 × 2.1 m door: a jamb round the top and sides only, so it
         // meets the step; a panelled leaf with a small glazed light, a handle and a kick plate.
         // (Drawn on past the foot, so filtering never bleeds the white page into it.)
@@ -235,6 +237,21 @@ export function openings() {
         // Shadow under the head of the jamb.
         g.fillStyle = '#00000040'
         g.fillRect(8, 8, 96, 6)
+      } else if (windows || northernWindows) {
+        // Northern routes replace the two timber variants with a painted
+        // sash and transom casement. Keep the centre white casement.
+        const northern = northernWindows && (i !== 1 || !windows)
+        const sheet = northern ? northernWindows : windows!
+        const tile = northern ? (i === 0 ? 2 : 3) : i
+        const half = sheet.width / 2
+        g.drawImage(sheet, (tile % 2) * half + 4, Math.floor(tile / 2) * half + 4,
+          half - 8, half - 8, 0, 0, 112, 208)
+        const shadow = g.createLinearGradient(0, 0, 0, 208)
+        shadow.addColorStop(0, '#170f0ac0')
+        shadow.addColorStop(0.24, '#170f0a25')
+        shadow.addColorStop(1, '#170f0a00')
+        g.fillStyle = shadow
+        g.fillRect(0, 0, 112, 208)
       } else {
         g.fillStyle = '#b7ac95'
         g.fillRect(0, 0, 112, 208)
@@ -253,21 +270,24 @@ export function openings() {
         for (let x = 11; x <= 101; x += 2) g.lineTo(x, 94 + i * 7 + Math.sin(x / 16) * 13 + rand() * 11)
         g.lineTo(101, 194)
         g.fill()
+        // Soft folds seen through the glazing. Keep the sash in front of the fabric.
+        if (i !== 0) {
+          for (let x = 11; x < 101; x += 2) {
+            const edge = Math.min(x - 11, 101 - x)
+            const length = i === 1 ? 64 + Math.sin(x) * 2 : 184
+            if (i === 2 && edge > 20) continue
+            g.fillStyle = `rgba(232,222,199,${0.46 + 0.18 * Math.sin(x * 0.77)})`
+            g.fillRect(x, 10, 2, length)
+          }
+        }
         g.fillStyle = '#17151090'
         g.fillRect(10, 9, 8, 184)
         g.fillRect(11, 9, 91, 13)
         g.fillStyle = '#d1c5aa'
-        g.fillRect(54, 8, 5, 190)
+        g.fillRect(53, 8, 6, 190)
         g.fillRect(10, 74, 92, 6)
         g.fillStyle = '#32282255'
-        g.fillRect(7, 5, 97, 23 + i * 27)
-        if (i === 1) {
-          g.fillStyle = '#c9c4a8'
-          for (let x = 17; x < 97; x += 5) {
-            g.fillStyle = x % 2 ? '#c3b59899' : '#f5ead299'
-            g.fillRect(x, 19, 5, 65)
-          }
-        }
+        g.fillRect(7, 5, 97, 23 + i * 12)
         g.fillStyle = '#938573'
         g.fillRect(0, 198, 112, 9)
       }
@@ -516,11 +536,11 @@ export function nearAtlas(species: 'spruce' | 'larch' | 'broadleaf', canopy?: HT
   return map
 }
 
-/** Building surfaces: ten periodic 256 px layers of an array texture, so the
+/** Building surfaces: eleven periodic 256 px layers of an array texture, so the
  * GPU repeats and mipmaps them. Grey layers hold a brightness factor (×1.6 in
  * the shader); the flower and vegetable-bed layers hold colour. Layer order and sizes match
  * Pattern and TILE_M in BuildingMesh. */
-export function buildingSurfaces(weathered = false) {
+export function buildingSurfaces(weathered = false, finishes?: HTMLImageElement, joinery?: HTMLImageElement, brickSlate?: HTMLImageElement) {
   const T = 240, LAYER = 256
   const layer = document.createElement('canvas')
   layer.width = layer.height = LAYER
@@ -553,19 +573,38 @@ export function buildingSurfaces(weathered = false) {
     },
     // 2 stone, 2.4 × 1.92 m: six uneven courses of rubble in pale mortar.
     (g, rand, wrap) => {
-      g.fillStyle = grey(182); g.fillRect(0, 0, T, T)
+      // Stagger the joints, wrapping the last stone of each course across the seam.
+      g.fillStyle = grey(125); g.fillRect(0, 0, T, T)
       for (let row = 0; row < 6; row++) {
-        let x = rand() * 40
-        const y = row * 40
-        while (x < T + 40) {
-          const w = 34 + rand() * 46, h = 32 + rand() * 6, tone = 95 + rand() * 85
-          const sx = x, sy = y + 2 + rand() * 3
+        const start = rand() * 45, count = 4 + Math.floor(rand() * 3)
+        let x = start
+        for (let i = 1; i <= count; i++) {
+          const end = start + i * T / count + (i === count ? 0 : rand() * 16 - 8)
+          const w = end - x, y = row * 40, tone = 117 + rand() * 64
+          const points = [[1, 6], [6, 2], [w * 0.6, 1], [w - 5, 2], [w - 1, 7],
+            [w - 2, 35], [w - 7, 38], [w * 0.35, 39], [4, 37], [1, 31]]
+            .map(([u, v]) => [x + u + rand() * 2 - 1, y + v + rand() * 2 - 1])
           wrap((dx, dy) => {
-            g.fillStyle = grey(tone * 0.72); g.beginPath(); g.roundRect(sx + dx + 1, sy + dy, w - 4, h - 3, 7); g.fill()
-            g.fillStyle = grey(tone); g.beginPath(); g.roundRect(sx + dx + 2, sy + dy, w - 7, h - 7, 6); g.fill()
+            g.beginPath()
+            for (const [u, v] of points) g.lineTo(u + dx, v + dy)
+            g.closePath()
+            const relief = g.createLinearGradient(0, y + dy, 0, y + dy + 40)
+            relief.addColorStop(0, grey(tone * 0.58))
+            relief.addColorStop(0.14, grey(tone * 0.88))
+            relief.addColorStop(0.91, grey(tone))
+            relief.addColorStop(1, grey(tone * 1.23))
+            g.fillStyle = relief
+            g.fill()
           })
-          x += w
+          x = end
         }
+      }
+      for (let i = 0; i < 1600; i++) {
+        const x = rand() * T, y = rand() * T, radius = 0.4 + rand() ** 3 * 5
+        g.fillStyle = grey(rand() < 0.5 ? 220 : 46, 0.13)
+        wrap((dx, dy) => {
+          g.beginPath(); g.ellipse(x + dx, y + dy, radius, radius * 0.55, -0.3, 0, Math.PI * 2); g.fill()
+        })
       }
     },
     // 3 shingles, 1.04 × 1.52 m: eight staggered rows, a shadow under each row's edge.
@@ -645,14 +684,79 @@ export function buildingSurfaces(weathered = false) {
   // The added layer shares the existing material and draw batches.
   tiles.push((g, rand) => {
     g.fillStyle = grey(91); g.fillRect(0, 0, T, T)
-    const w = T / 6, h = T / 8
-    for (let row = 0; row < 8; row++) for (let col = -1; col <= 6; col++) {
+    const w = T / 6, h = T / 20
+    for (let row = 0; row < 20; row++) for (let col = -1; col <= 6; col++) {
       const x = col * w + (row % 2) * w * 0.5, y = row * h
       g.fillStyle = grey(139 + rand() * 33)
       g.fillRect(x + 1.3, y + 1, w - 2.6, h - 2)
       g.fillStyle = grey(110, 0.3); g.fillRect(x + 1.3, y + 1, w - 2.6, 1)
     }
   })
+  // A pair of framed louvred panels. U runs from the hinge to the free edge.
+  tiles.push((g, rand) => {
+    g.fillStyle = grey(91); g.fillRect(0, 0, T, T)
+    g.fillStyle = grey(181); g.fillRect(4, 2, T - 8, T - 4)
+    for (const y of [14, 127]) {
+      g.fillStyle = grey(48); g.fillRect(28, y, 184, 99)
+      for (let j = 0; j < 11; j++) {
+        g.fillStyle = grey(136 + rand() * 26); g.fillRect(32, y + j * 9, 176, 7)
+        g.fillStyle = grey(235); g.fillRect(32, y + j * 9 + 5, 176, 2)
+      }
+    }
+    for (const y of [19, 215]) {
+      g.fillStyle = grey(38); g.fillRect(0, y, 49, 6)
+      g.fillStyle = grey(170); g.fillRect(34, y + 2, 6, 2)
+    }
+  })
+  if (joinery) {
+    // Preserve the existing layer indices for the railing and flower boxes.
+    for (const index of [5, 6]) {
+      tiles[index] = g => {
+        const half = joinery.width / 2
+        g.save()
+        g.translate(0, T)
+        g.scale(1, -1)
+        g.drawImage(joinery, half + 3, index === 5 ? 3 : half + 3, half - 6, half - 6, 0, 0, T, T)
+        g.restore()
+        const pixels = g.getImageData(0, 0, T, T)
+        const data = pixels.data
+        for (let i = 0; i < data.length; i += 4) {
+          if (index === 5) {
+            data[i] = data[i + 1] = data[i + 2] = 1.36 * data[i + 1]
+          } else {
+            for (let j = i; j < i + 3; j++) data[j] = 235 * (data[j] / 255) ** 2.2
+          }
+        }
+        g.putImageData(pixels, 0, 0)
+      }
+    }
+  }
+  // House-only layers. Convert the sheet to relative brightness so the
+  // seeded plaster, timber, stone and tile colours still differ by property.
+  const finish = (sheet: HTMLImageElement, col: number, row: number, mean: number, contrast: number, roof = false) =>
+    (g: CanvasRenderingContext2D) => {
+      const half = sheet.width / 2
+      g.save()
+      // The first scanline maps to the base of walls, or to the ridge on roofs.
+      if (!roof) { g.translate(0, T); g.scale(1, -1) }
+      g.drawImage(sheet, half * col + 3, half * row + 3, half - 6, half - 6, 0, 0, T, T)
+      g.restore()
+      const pixels = g.getImageData(0, 0, T, T)
+      const data = pixels.data
+      for (let i = 0; i < data.length; i += 4) {
+        const tone = (data[i] + 2 * data[i + 1] + data[i + 2]) / 4
+        data[i] = data[i + 1] = data[i + 2] = 155 + (tone - mean) * contrast
+      }
+      g.putImageData(pixels, 0, 0)
+    }
+  if (finishes) tiles.push(
+    finish(finishes, 1, 0, 217, 1.15), finish(finishes, 0, 0, 110, 1.65),
+    finish(finishes, 0, 1, 137, 1.55), finish(finishes, 1, 1, 125, 1.65, true),
+  )
+  if (brickSlate) {
+    tiles[9] = finish(brickSlate, 0, 0, 110, 1.85)
+    tiles[4] = finish(brickSlate, 1, 0, 91, 1.75, true)
+  }
   const data = new Uint8Array(LAYER * LAYER * 4 * tiles.length)
   tiles.forEach((draw, i) => {
     const c = document.createElement('canvas')

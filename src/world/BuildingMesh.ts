@@ -1,6 +1,6 @@
 import { PIER_ABOVE_M, PIER_BELOW_M, PIER_GROW_M, PIER_TIDE_M, CONCRETE, WEATHERED } from './piers'
 import * as THREE from 'three'
-import { BuildingIndex, FAMILIES, type Footprint, type Plan, type Region, type XZ, footprintShape, paddockPlan, planBuilding, planEntrance, ringArea, styleAt } from './buildings'
+import { BuildingIndex, FAMILIES, type Footprint, type Plan, type Region, type XZ, footprintShape, paddockPlan, planBuilding, planEntrance, residentialTag, ringArea, styleAt } from './buildings'
 import { buildingSurfaces, openings } from './surfaceTextures'
 import { filterShadows } from './alpineMaterials'
 import { ROAD_HALF_WIDTH } from './RoadMesh'
@@ -38,13 +38,13 @@ const CHURCH_WINDOW = 0x3a3f52
 
 /** Pattern drawn by the mapped-route shader (see SURFACE_GLSL) in metres along `u` and `v` from `o`. */
 interface Surface { id: number; o: THREE.Vector3; u: THREE.Vector3; v: THREE.Vector3 }
-const enum Pattern { None = 0, Plaster = 1, Boards = 2, Stone = 3, Shingles = 4, Slate = 5, Railing = 6, Flowers = 7, Gravel = 8, Beds = 9, Brick = 10 }
+const enum Pattern { None = 0, Plaster = 1, Boards = 2, Stone = 3, Shingles = 4, Slate = 5, Railing = 6, Flowers = 7, Gravel = 8, Beds = 9, Brick = 10, Shutter = 11, Stucco = 12, Larch = 13, Rubble = 14, Tile = 15 }
 /** Physical size (m) of each pattern's texture tile, by pattern id: the vertex carries tile coordinates. */
-const TILE_M: [number, number][] = [[1, 1], [3, 3], [1.6, 1.6], [2.4, 1.92], [1.04, 1.52], [2.4, 1.68], [1.2, 1], [0.8, 0.8], [2, 2], [1.2, 1.2], [1.32, 0.6]]
+const TILE_M: [number, number][] = [[1, 1], [3, 3], [1.6, 1.6], [2.4, 1.92], [1.04, 1.52], [2.4, 1.68], [1.2, 1], [0.8, 0.8], [2, 2], [1.2, 1.2], [1.32, 1.5], [0.45, WINDOW_H], [3, 3], [2.4, 3], [2.5, 2.2], [1.65, 2.24]]
 
 class Builder {
   readonly doors: (XZ & { nx: number; nz: number })[] = []
-  readonly entrances: (XZ & { nx: number; nz: number; floor: number; draw: (level: number) => void })[] = []
+  readonly entrances: (XZ & { nx: number; nz: number; floor: number; draw: (level?: number) => void })[] = []
   private uv: number[] = []
   private surf: number[] = []
   private layer: number[] = []
@@ -362,7 +362,7 @@ function bed(b: Builder, field: TerrainField, ring: XZ[]) {
 }
 
 /** Wooden balconies with flower boxes across a gable, one per upper floor. */
-function balconies(b: Builder, p: XZ, ex: number, ez: number, out: THREE.Vector3, len: number, floor: number, levelM: number, plan: Plan, shade: number, dress: Dress) {
+function balconies(b: Builder, fine: Builder, p: XZ, ex: number, ez: number, out: THREE.Vector3, len: number, floor: number, levelM: number, plan: Plan, shade: number, dress: Dress) {
   const depth = 1.05, from = 0.45, to = len - 0.45
   if (to - from < 2) return
   const wood = plan.upper ?? 0x7d5434
@@ -385,14 +385,41 @@ function balconies(b: Builder, p: XZ, ex: number, ez: number, out: THREE.Vector3
     // A projecting handrail catches direct light even on a shaded balcony.
     b.quad(at(from, depth - 0.07, rail), at(to, depth - 0.07, rail),
       at(to, depth + 0.07, rail), at(from, depth + 0.07, rail), 0xb18a61, shade, UP)
-    if (dress.flowers) {
-      // Geraniums in a box along the front rail.
-      const f0 = from + 0.15, f1 = to - 0.15
-      b.quad(at(f0, depth + 0.05, rail - 0.2), at(f1, depth + 0.05, rail - 0.2), at(f1, depth + 0.05, rail + 0.16), at(f0, depth + 0.05, rail + 0.16),
-        0x4c6a2c, shade, out, { id: Pattern.Flowers, ...along })
-      b.quad(at(f0, depth - 0.1, rail + 0.16), at(f1, depth - 0.1, rail + 0.16), at(f1, depth + 0.05, rail + 0.16), at(f0, depth + 0.05, rail + 0.16),
-        0x4c6a2c, shade, UP, { id: Pattern.Flowers, ...along })
+    // Timber uprights and the exposed ends of the joists supporting each bay.
+    const bays = Math.ceil((to - from) / 2.4)
+    for (let j = 0; j <= bays; j++) {
+      const t = from + (to - from) * j / bays
+      const corners = (d0: number, d1: number, r: number) =>
+        [at(t - r, d0, y), at(t + r, d0, y), at(t + r, d1, y), at(t - r, d1, y)]
+      fine.box(corners(depth - 0.055, depth + 0.055, 0.055), y - 0.12, rail + 0.075, wood, shade * 0.8)
+      fine.box(corners(0, depth + 0.09, 0.085), y - 0.32, y - 0.16, wood, shade * 0.85)
+      if (!dress.flowers || j === bays || (j + k) % 4 === 0) continue
+      const centre = t + (to - from) / bays / 2
+      const half = Math.min(0.68, (to - from) / bays * 0.38)
+      const l = centre - half, r = centre + half
+      fine.box([at(l, depth, y), at(r, depth, y), at(r, depth + 0.23, y), at(l, depth + 0.23, y)],
+        rail - 0.23, rail - 0.045, 0x78442f, shade)
+      geraniums(fine, (x, h, d) => at(x, depth + d, rail - 0.045 + h), l, r, out, along.u, shade)
     }
+  }
+}
+
+// A broken crest and overhanging leaves along the lip of a planter.
+function geraniums(b: Builder, at: (x: number, h: number, d: number) => THREE.Vector3,
+  left: number, right: number, out: THREE.Vector3, along: THREE.Vector3, shade: number) {
+  const count = Math.ceil((right - left) / 0.15)
+  const flowers = { id: Pattern.Flowers, o: at(0, 0, 0), u: along, v: UP }
+  const knot = (i: number) => {
+    const x = left + (right - left) * i / count
+    const h = i === 0 || i === count ? 0.045 : 0.13 + 0.032 * Math.sin(x * 13 + Math.cos(x * 7))
+    return [at(x, -0.06 + 0.035 * Math.sin(x * 17), 0.26), at(x, h, 0.18), at(x, 0, 0.05)]
+  }
+  let prev = knot(0)
+  for (let i = 1; i <= count; i++) {
+    const next = knot(i)
+    b.quad(prev[0], next[0], next[1], prev[1], 0xffffff, shade, out, flowers)
+    b.quad(prev[1], next[1], next[2], prev[2], 0xffffff, shade, UP, flowers)
+    prev = next
   }
 }
 
@@ -456,10 +483,57 @@ function doorway(b: Builder, fine: Builder, at: (dx: number, y: number, depth?: 
 }
 
 /** Per-building details on mapped routes. */
-interface Dress { shutter: number; rand: () => number; field: TerrainField; deck?: number; siteAccess?: boolean; surround: number | null; balconies: Set<number>; flowers: boolean; brick: boolean; stone?: boolean; shutters: boolean }
+interface Dress { residential?: boolean; shutter: number; rand: () => number; field: TerrainField; deck?: number; siteAccess?: boolean; surround: number | null; balconies: Set<number>; flowers: boolean; brick: boolean; stone?: boolean; shutters: boolean }
 
 const wallSurface = (p: XZ, ex: number, ez: number, floor: number, id: Pattern): Surface =>
   ({ id, o: v(p.x, floor, p.z), u: v(ex, 0, ez), v: UP })
+
+// A dormer intersects the main roof at the exact rise of each cheek and ridge.
+// Local x runs along the eave and d runs back up the slope in horizontal metres.
+function dormer(b: Builder, at: (x: number, d: number, h: number) => THREE.Vector3,
+  out: THREE.Vector3, along: THREE.Vector3, slope: number, roof: Surface, plan: Plan, shade: number, boards: Pattern, tile: number) {
+  const peak = 1.65, head = 1.18
+  const timber = boards === Pattern.Boards || boards === Pattern.Larch ? plan.upper ?? 0x70513b : plan.wall
+  const siding = { id: boards, o: at(0, 0, 0), u: along, v: UP }
+  b.quad(at(-0.83, 0, 0), at(0.83, 0, 0), at(0.83, 0, head), at(-0.83, 0, head), timber, shade, out, siding)
+  b.tri(at(-0.83, 0, head), at(0.83, 0, head), at(0, 0, peak), timber, shade * 0.7, out, siding)
+  b.opening([at(-0.56, -0.02, 0.16), at(0.56, -0.02, 0.16), at(0.56, -0.02, 1.02), at(-0.56, -0.02, 1.02)], out, tile)
+  for (const sign of [-1, 1]) {
+    const x = sign * 0.83, side = along.clone().multiplyScalar(sign)
+    b.tri(at(x, 0, 0), at(x, head / slope, head), at(x, 0, head), timber, shade, side, { ...siding, u: out })
+    const edge = at(sign, -0.22, head), ridge = at(0, -0.22, peak + 0.1)
+    b.quad(edge, at(sign, head / slope, head), at(0, (peak + 0.1) / slope, peak + 0.1), ridge,
+      plan.roofColor, shade, UP, { id: roof.id, o: ridge, u: out, v: edge.clone().sub(ridge).normalize() })
+    b.quad(edge, ridge, ridge.clone().setY(ridge.y - 0.12), edge.clone().setY(edge.y - 0.12), 0x513725, shade, out)
+  }
+}
+
+// A three-sided projecting upper window with a copper cap and tapered corbel.
+function oriel(b: Builder, at: (x: number, y: number, d: number) => THREE.Vector3,
+  bottom: number, top: number, tile: number, plan: Plan, shade: number, finish: Pattern) {
+  const edge = [[-1.08, -0.04], [-0.65, 0.62], [0.65, 0.62], [1.08, -0.04]]
+  const wood = plan.upper ?? 0x68432e
+  for (let i = 0; i < 3; i++) {
+    const [x0, d0] = edge[i], [x1, d1] = edge[i + 1]
+    const point = (t: number, y: number, scale = 1) =>
+      at((x0 + t * (x1 - x0)) * scale, y, (d0 + 0.04 + t * (d1 - d0)) * scale - 0.04)
+    const out = point(0.5, 0).sub(at(0, 0, -0.04)).normalize()
+    const surface = { id: finish, o: point(0, bottom), u: point(1, 0).sub(point(0, 0)).normalize(), v: UP }
+    const band = (y0: number, y1: number, s0: number, s1: number, color: number) =>
+      b.quad(point(0, y0, s0), point(1, y0, s0), point(1, y1, s1), point(0, y1, s1), color, shade, out, surface)
+    band(bottom - 0.95, bottom - 0.65, 0.64, 1, plan.wall)
+    band(bottom - 0.65, bottom - 0.61, 1, 1, wood)
+    b.tri(at(0, bottom - 0.95, -0.04), point(0, bottom - 0.95, 0.64), point(1, bottom - 0.95, 0.64),
+      plan.wall, shade * 0.7, v(0, -1, 0))
+    band(bottom - 0.61, bottom - 0.1, 1, 1, plan.wall)
+    band(bottom - 0.1, bottom, 1, 1, wood)
+    for (const t of [0, 0.92]) b.quad(point(t, bottom), point(t + 0.08, bottom),
+      point(t + 0.08, top), point(t, top), wood, shade, out)
+    b.opening([point(0.08, bottom), point(0.92, bottom), point(0.92, top), point(0.08, top)], out, tile)
+    band(top, top + 0.13, 1, 1.12, wood)
+    b.tri(point(0, top + 0.13, 1.12), point(1, top + 0.13, 1.12), at(0, top + 0.56, -0.04), 0x565956, shade, UP)
+  }
+}
 
 /** `fine` takes the dressing too small to see or to cast a shadow from afar. */
 function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintShape>, plan: Plan, ground: { min: number; mean: number }, shade: number, dress?: Dress, fine = b) {
@@ -469,12 +543,42 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
   const ccw = ringArea(ring) > 0
   const levelM = plan.kind === 'church' ? plan.wallM : (plan.wallM - 0.3) / plan.levels
 
+  // Keep the variation independent of the random sequence for doors and gardens.
+  const windowStyle = rng(Math.round(shape.centre.x * 103 + shape.centre.z * 503))
+  const frameStyle = Math.floor(windowStyle() * 3)
+  const frameTint = [0xffffff, 0xe7d6ba, 0xe3e6e5][frameStyle]
+  const landscape = dress?.field.landscape
+  const region = landscape?.architecture
+  const home = dress?.residential && dress.deck === undefined
+  const village = home && landscape?.scenery?.features.village
+  const chalet = region === 'alpine' && landscape?.environment.style !== 'pyrenean'
+  const mountain = region === 'alpine' || region === 'french-alpine'
+  const northern = region === 'english' || region === 'lowlands'
+  const finishes = home && landscape?.houseSurfaces
+  // Only spend vertices on the reveals and rafters visible from the route.
+  // Keep the same material, spacing and silhouette on the houses behind them.
+  const close = home && (village || dress.field.distanceToEdge(shape.centre.x, shape.centre.z, 65 + shape.halfLong) < 55 + shape.halfLong)
+  const overhang = !home ? OVERHANG_M : chalet ? 0.76 : mountain ? 0.52 : northern ? 0.29 : 0.42
+  const spacing = home ? 2.38 + windowStyle() * 0.64 : WINDOW_GAP
+  const windowWidth = home ? (northern ? 0.94 : 1.08) + windowStyle() * 0.23 : WINDOW_W
+  const plaster = finishes ? Pattern.Stucco : Pattern.Plaster
+  const boards = finishes ? Pattern.Larch : Pattern.Boards
+  const stonework = finishes ? Pattern.Rubble : Pattern.Stone
+  const masonry = dress?.brick ? Pattern.Brick : dress?.stone ? stonework : plaster
+  const painted = region === 'english' ? 0 : region === 'lowlands' ? 2 : 1
+  const frame = (variant: number) => {
+    if (!home) return variant
+    if (northern) return frameStyle === 1 && region === 'lowlands' ? 1 : painted
+    if (region === 'french-alpine' || landscape?.environment.style === 'pyrenean') return 1
+    return frameStyle === 2 ? 1 : variant === 2 ? 2 : 0
+  }
   // Walls, in bands: stone base, ground floor, wooden upper floors.
   const bands: [number, number, number][] = []
   const plinth = plan.plinth ?? (floor - ground.min > 1 ? BASEMENT : null)
   const plinthTop = plinth !== null ? Math.min(eave, floor + (plan.plinth !== null ? PLINTH_M : 0)) : base
   if (plinth !== null) bands.push([base, plinthTop, plinth])
-  const upperFrom = plan.upper !== null ? Math.min(eave, floor + levelM + 0.3) : eave
+  const timberFloor = home && plan.levels > 2 ? plan.levels - 1 : 1
+  const upperFrom = plan.upper !== null ? Math.min(eave, floor + timberFloor * levelM + 0.3) : eave
   bands.push([plinthTop, upperFrom, plan.wall])
   if (plan.upper !== null) bands.push([upperFrom, eave, plan.upper])
   for (let i = 0; i < ring.length; i++) {
@@ -487,6 +591,21 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
     const nz = ((ccw ? -1 : 1) * (q.x - p.x)) / len
     const out = v(nx, 0, nz)
     const ex = (q.x - p.x) / len, ez = (q.z - p.z) / len
+    const mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2
+    const frontage = village && len > 4 && dress.field.distanceToEdge(mx + 2 * nx, mz + 2 * nz, 24) <
+      dress.field.distanceToEdge(mx, mz, 24) - 0.9
+    if (frontage && plan.levels > 1 && len < 25 && !dress.balconies.has(i) &&
+      (plan.upper || Math.sin(mx * 43 + mz) > 0) && [0, 0.5, 1].every(t =>
+        dress.field.distanceToEdge(p.x + ex * len * t + nx * 1.3, p.z + ez * len * t + nz * 1.3, 10) > 0.95)) {
+      dress.balconies.add(i)
+    }
+    const n = Math.max(1, Math.floor((len - 1.2) / spacing))
+    const bay = close && (chalet || region === 'english' || landscape?.scenery?.id === 'mosel') && plan.roof !== 'flat' && !dress.balconies.has(i) && n >= 3 &&
+      levelM >= 2.85 && (frontage || Math.cos(mx * 37 + mz) > 0.35)
+    const recessed = close && len >= 2.2 && levelM > 2.45
+    const widthM = recessed ? Math.min(windowWidth, len / n - 1.1) : WINDOW_W
+    const centre = (column: number) => len * (column + 0.5) / n
+    const sill = (row: number) => floor + 0.9 + row * levelM
     for (const [y0, y1, color] of bands) {
       if (y1 - y0 < 0.01) continue
       if (!dress) {
@@ -494,13 +613,46 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
         continue
       }
       const stone = color === plinth && y0 === base
-      const id = stone ? Pattern.Stone : color === plan.upper || plan.kind === 'barn' ? Pattern.Boards : dress?.brick ? Pattern.Brick : dress?.stone ? Pattern.Stone : Pattern.Plaster
+      const id = stone ? (northern && home ? plaster : stonework)
+        : color === plan.upper || plan.kind === 'barn' ? boards : masonry
       // The stone base stands 6 cm proud of the wall, with a ledge on top.
       const o = stone ? 0.06 : 0
       const P = { x: p.x + nx * o - ex * o, z: p.z + nz * o - ez * o }, Q = { x: q.x + nx * o + ex * o, z: q.z + nz * o + ez * o }
+      if (recessed && !stone) {
+        // Leave real holes for the windows. Full-width spandrels above and
+        // below each row share their texture origin with the intervening piers.
+        const wall = wallSurface(p, ex, ez, floor, id)
+        const point = (t: number, y: number) => v(p.x + ex * t, y, p.z + ez * t)
+        const panel = (l: number, r: number, low: number, high: number, below = 1, above = 1) => {
+          if (high <= low) return
+          b.quad(point(l, low), point(r, low), point(r, high), point(l, high), color, shade, out, wall, [below, below, above, above])
+        }
+        let bottom = y0
+        for (let row = 0; row < plan.levels; row++) {
+          const low = sill(row), high = low + WINDOW_H
+          if (low < y0 || high > y1 || high > eave - 0.25) continue
+          const balcony = row > 0 && dress.balconies.has(i)
+          panel(0, len, bottom, low, bottom === y0 ? 0.74 : 1, balcony ? 0.55 : 0.94)
+          for (let column = 0; column <= n; column++) {
+            panel(column ? centre(column - 1) + widthM / 2 : 0, column < n ? centre(column) - widthM / 2 : len,
+              low, high, balcony ? 0.55 : 0.96, 1)
+          }
+          bottom = high
+        }
+        panel(0, len, bottom, y1, 1, y1 === eave ? 0.4 : 0.63)
+        continue
+      }
       b.quad(v(P.x, y0, P.z), v(Q.x, y0, Q.z), v(Q.x, y1, Q.z), v(P.x, y1, P.z), color, shade, out, wallSurface(P, ex, ez, floor, id),
         y1 === eave ? [1, 1, 0.68, 0.68] : stone ? [0.55, 0.55, 1, 1] : undefined)
       if (stone) b.quad(v(p.x, y1, p.z), v(q.x, y1, q.z), v(Q.x, y1, Q.z), v(P.x, y1, P.z), color, shade * 1.08, UP)
+    }
+    if (dress && plan.upper !== null && upperFrom < eave) {
+      // The bottom of the boarded storey terminates in a projecting timber beam.
+      const edge = (t: number, y: number, d: number) => v(p.x + ex * t + nx * d, upperFrom + y, p.z + ez * t + nz * d)
+      fine.quad(edge(-0.09, -0.12, 0.09), edge(len + 0.09, -0.12, 0.09), edge(len + 0.09, 0.06, 0.09),
+        edge(-0.09, 0.06, 0.09), plan.upper, shade * 0.78, out, undefined, [0.6, 0.6, 1, 1])
+      fine.quad(edge(0, -0.12, 0), edge(len, -0.12, 0), edge(len + 0.09, -0.12, 0.09),
+        edge(-0.09, -0.12, 0.09), plan.upper, shade * 0.5, v(0, -1, 0))
     }
     if (dress && dress.deck === undefined) apron(fine, dress.field, p, nx, nz, ex, ez, len, shape)
     if (dress?.surround != null && plan.kind === 'house') {
@@ -516,95 +668,165 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
         }
       }
     }
-    const village = dress?.field.landscape?.scenery?.features.village && dress.deck === undefined &&
-      (plan.kind === 'house' || plan.kind === 'large')
-    const mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2
-    const frontage = village && len > 4 && dress.field.distanceToEdge(mx + 2 * nx, mz + 2 * nz, 24) <
-      dress.field.distanceToEdge(mx, mz, 24) - 0.9
-    if (frontage && plan.levels > 1 && len < 25 && !dress.balconies.has(i) &&
-      (plan.upper || Math.sin(mx * 43 + mz) > 0) && [0, 0.5, 1].every(t =>
-        dress.field.distanceToEdge(p.x + ex * len * t + nx * 1.3, p.z + ez * len * t + nz * 1.3, 10) > 0.95)) {
-      dress.balconies.add(i)
-    }
-    if (dress?.balconies.has(i)) balconies(b, p, ex, ez, out, len, floor, levelM, plan, shade, dress)
+    if (dress?.balconies.has(i)) balconies(b, fine, p, ex, ez, out, len, floor, levelM, plan, shade, dress)
     if (b.mapped && plan.roof !== 'flat') {
       const at = (point: XZ, y: number) => v(point.x + nx * 0.025, y, point.z + nz * 0.025)
       if (dress && i % 2 === 0 && len > 4) {
         const pipe = (t: number, y: number, depth: number) => v(p.x + ex * t + nx * depth, y, p.z + ez * t + nz * depth)
-        const elbow = eave - 0.48
+        const gutter = home ? eave - overhang * Math.tan(plan.pitch) - 0.08 : eave - 0.12
+        const reach = home ? overhang + 0.025 : 0.35
+        const elbow = home ? gutter - 0.4 : eave - 0.48
         for (const side of [-1, 1]) {
           const t = 0.33 + side * 0.062
           fine.quad(pipe(t, base, 0.075), pipe(0.33, base, 0.15), pipe(0.33, elbow, 0.15), pipe(t, elbow, 0.075),
             0x564f45, shade * (side < 0 ? 0.72 : 1.28), out)
         }
-        fine.quad(pipe(0.27, elbow, 0.14), pipe(0.39, elbow, 0.14), pipe(0.39, eave - 0.12, 0.35), pipe(0.27, eave - 0.12, 0.35), 0x564f45, shade, out)
+        fine.quad(pipe(0.27, elbow, 0.14), pipe(0.39, elbow, 0.14), pipe(0.39, gutter, reach), pipe(0.27, gutter, reach), 0x564f45, shade, out)
       }
       b.quad(at(p, eave - 0.22), at(q, eave - 0.22), at(q, eave), at(p, eave), 0x564236, shade, out)
     }
     if (!plan.windows || len < 2.2) continue
     // Rows of windows, one per level (a church: one row of tall ones).
-    const n = Math.max(1, Math.floor((len - 1.2) / WINDOW_GAP))
     const tall = plan.kind === 'church'
     const rows = tall ? 1 : plan.levels
     for (let k = 0; k < rows; k++) {
-      const y0 = tall ? floor + 2 : floor + 0.9 + k * levelM
+      const y0 = tall ? floor + 2 : sill(k)
       const y1 = y0 + (tall ? Math.min(4, plan.wallM - 3) : WINDOW_H)
       if (y1 > eave - 0.25) break
       for (let w = 0; w < n; w++) {
-        const t = (len * (w + 0.5)) / n
+        const t = centre(w)
         const ex = (q.x - p.x) / len
         const ez = (q.z - p.z) / len
         const cx = p.x + ex * t + nx * WINDOW_OUT
         const cz = p.z + ez * t + nz * WINDOW_OUT
-        const hw = (tall ? 0.6 : WINDOW_W) / 2
+        const hw = (tall ? 0.6 : widthM) / 2
         if (b.mapped && !tall) {
           const door = k === 0 && w === Math.floor(n / 2) && (i % 2 === 0 || frontage || dress?.siteAccess)
           const at = (dx: number, y: number, depth = 0) => v(cx + dx * ex + nx * depth, y, cz + dx * ez + nz * depth)
-          if (door && village) {
-            if (frontage || dress?.siteAccess) fine.entrances.push({ x: cx, z: cz, nx, nz, floor,
-              draw: level => doorway(fine, fine, at, out, v(ex, 0, ez), floor, plan, shade, dress, level) })
-          } else if (door) {
+          // A door can be narrower or higher than the window cutout. Seal
+          // behind it for both ordinary steps and fitted village landings.
+          const doorBacking = () => {
+            if (recessed) b.quad(at(-hw, y0, -WINDOW_OUT), at(hw, y0, -WINDOW_OUT),
+              at(hw, y1, -WINDOW_OUT), at(-hw, y1, -WINDOW_OUT), plan.wall, shade, out,
+              wallSurface(p, ex, ez, floor, masonry))
+          }
+          if (door && !village) {
+            doorBacking()
             doorway(b, fine, at, out, v(ex, 0, ez), floor, plan, shade, dress)
             if (dress && (plan.kind === 'house' || plan.kind === 'large')) fine.doors.push({ x: cx, z: cz, nx, nz })
             continue
           }
-          const bottom = y0
-          const width = hw
-          if (dress?.surround != null) {
-            // Painted surround, a shade lighter or darker than the plaster.
-            const m = 0.13
-            fine.quad(at(-width - m, bottom - 0.12, -0.02), at(width + m, bottom - 0.12, -0.02),
-              at(width + m, y1 + 0.16, -0.02), at(-width - m, y1 + 0.16, -0.02), dress.surround, shade, out)
-            fine.facadeLayer(1)
+          const variant = Math.floor(windowStyle() * 3)
+          // Painted casements belong together. Timber windows vary their curtains.
+          const tile = frame(variant)
+          const swing = 0.06 + windowStyle() ** 5 * 0.22
+          if (bay && k === 1 && w === Math.floor((n - 1) / 2)) {
+            oriel(b, at, y0, y1, tile, plan, shade, masonry)
+            continue
           }
-          if (dress) {
-            // A stone sill under each window, sloping off the wall.
-            fine.quad(at(-width - 0.08, bottom, -0.04), at(width + 0.08, bottom, -0.04), at(width + 0.08, bottom - 0.06, 0.12), at(-width - 0.08, bottom - 0.06, 0.12),
-              0xbbb4a4, shade * 0.95, v(out.x, 1, out.z))
+          if (k > 0 && dress?.balconies.has(i) && w === Math.floor(n / 2)) {
+            // A full-height glazed opening gives each balcony an access point.
+            const threshold = floor + k * levelM + 0.025
+            if (recessed) {
+              // Close the edges of the projecting glazed door at grazing angles.
+              for (const side of [-1, 1]) {
+                const x = side * hw
+                b.quad(at(x, threshold, -WINDOW_OUT), at(x, threshold, 0.08), at(x, y1, 0.08),
+                  at(x, y1, -WINDOW_OUT), 0x594534, shade, v(side * ex, 0, side * ez))
+              }
+              b.quad(at(-hw, y1, -WINDOW_OUT), at(hw, y1, -WINDOW_OUT), at(hw, y1, 0.08), at(-hw, y1, 0.08), 0x594534, shade, UP)
+            }
+            b.opening([at(-hw, threshold, 0.08), at(hw, threshold, 0.08), at(hw, y1, 0.08), at(-hw, y1, 0.08)], out, tile, frameTint)
+            continue
           }
-          if (dress && bottom > ground.min + 0.6 && ((dress.flowers && k === 0 && plan.kind === 'house' && (i + w) % 3 === 0) ||
-            (frontage && !dress.balconies.has(i) && (k + w) % 2 === 0))) {
-            // Small timber planter on the sill, using the existing geranium layer.
-            const lip = bottom + 0.04
-            fine.quad(at(-hw, lip - 0.17, 0.20), at(hw, lip - 0.17, 0.20), at(hw, lip, 0.24), at(-hw, lip, 0.24),
-              0x805034, shade, out, undefined, [0.55, 0.55, 1, 1])
-            const flowers = { id: Pattern.Flowers, o: at(0, lip), u: v(ex, 0, ez), v: UP }
-            fine.quad(at(-hw, lip, 0.23), at(hw, lip, 0.23), at(hw, lip + 0.16, 0.08), at(-hw, lip + 0.16, 0.08),
-              0xffffff, shade, out, flowers)
-            for (const side of [-1, 1]) {
-              const u = hw * side
-              fine.quad(at(u, lip - 0.17), at(u, lip - 0.17, 0.2), at(u, lip, 0.24), at(u, lip), 0x805034, shade, v(ex * side, 0, ez * side))
+          const drawWindow = () => {
+            const bottom = y0
+            const width = hw
+            if (recessed) {
+              // Splayed reveals return from the outer plaster to the recessed sash.
+              const front = -WINDOW_OUT, back = front - 0.16
+              const trim = k >= timberFloor && plan.upper ? plan.upper : dress.surround ?? plan.wall
+              const inset = width - 0.035
+              for (const side of [-1, 1]) {
+                const x = width * side, inner = inset * side
+                b.quad(at(x, bottom, front), at(x, y1, front), at(inner, y1, back), at(inner, bottom, back),
+                  trim, shade, v(-ex * side, 0, -ez * side), undefined, [0.85, 0.66, 0.28, 0.44])
+              }
+              for (const y of [bottom, y1]) {
+                b.quad(at(-width, y, front), at(width, y, front), at(inset, y, back), at(-inset, y, back),
+                  trim, shade * (y === y1 ? 0.42 : 0.95), v(0, y === y1 ? -1 : 1, 0))
+              }
+              b.opening([at(-inset, bottom, back), at(inset, bottom, back), at(inset, y1, back), at(-inset, y1, back)], out, tile, frameTint)
+            } else if (dress?.surround != null) {
+              // Painted surround, a shade lighter or darker than the plaster.
+              const m = 0.13
+              fine.quad(at(-width - m, bottom - 0.12, -0.02), at(width + m, bottom - 0.12, -0.02),
+                at(width + m, y1 + 0.16, -0.02), at(-width - m, y1 + 0.16, -0.02), dress.surround, shade, out)
+              fine.facadeLayer(1)
+            }
+            if (dress) {
+              // Keep stone and painted dressings around the recess, without
+              // drawing a solid rectangle across the glass.
+              if (recessed && !village && dress.surround != null) {
+                for (const side of [-1, 1]) {
+                  const x = width * side, edge = (width + 0.095) * side
+                  fine.quad(at(x, bottom, -0.024), at(edge, bottom, -0.024), at(edge, y1, -0.024),
+                    at(x, y1, -0.024), dress.surround, shade, out)
+                  fine.facadeLayer(1)
+                }
+              }
+              // Shadowed sides of the timber casing, and a projecting head.
+              if (!recessed) for (const side of [-1, 1]) {
+                const x = side * width
+                fine.quad(at(x, bottom), at(x, y1), at(x, y1, 0.085), at(x, bottom, 0.085),
+                  0x594534, shade, v(-ex * side, 0, -ez * side))
+              }
+              const lintel = home && !village ? dress.surround ?? (dress.brick ? plan.wall : 0x938777) : 0x715744
+              const span = width + (northern ? 0.12 : 0.05), head = y1 + (northern ? 0.15 : 0.075)
+              fine.quad(at(-span, y1, 0.06), at(span, y1, 0.06), at(span, head, 0.06), at(-span, head, 0.06), lintel, shade, out)
+              // A stone sill under each window, sloping off the wall.
+              fine.quad(at(-width - 0.08, bottom, -0.04), at(width + 0.08, bottom, -0.04), at(width + 0.08, bottom - 0.06, 0.12), at(-width - 0.08, bottom - 0.06, 0.12),
+                0xbbb4a4, shade * 0.95, v(out.x, 1, out.z))
+              fine.quad(at(-width - 0.08, bottom - 0.12, 0.12), at(width + 0.08, bottom - 0.12, 0.12),
+                at(width + 0.08, bottom - 0.06, 0.12), at(-width - 0.08, bottom - 0.06, 0.12), 0xb5ab98, shade, out)
+            }
+            if (dress && bottom > ground.min + 0.6 && ((dress.flowers && k === 0 && plan.kind === 'house' && (i + w) % 3 === 0) ||
+              (frontage && !dress.balconies.has(i) && (k + w) % 2 === 0))) {
+              // Small timber planter on the sill, using the existing geranium layer.
+              const lip = bottom + 0.04
+              fine.quad(at(-hw, lip - 0.17, 0.20), at(hw, lip - 0.17, 0.20), at(hw, lip, 0.24), at(-hw, lip, 0.24),
+                0x805034, shade, out, undefined, [0.55, 0.55, 1, 1])
+              geraniums(fine, (x, h, d) => at(x, lip + h, d), -hw, hw, out, v(ex, 0, ez), shade)
+              for (const side of [-1, 1]) {
+                const u = hw * side
+                fine.quad(at(u, lip - 0.17), at(u, lip - 0.17, 0.2), at(u, lip, 0.24), at(u, lip), 0x805034, shade, v(ex * side, 0, ez * side))
+              }
+            }
+            if (!recessed) b.opening([at(-width, bottom), at(width, bottom), at(width, y1), at(-width, y1)], out, tile, frameTint)
+            if (dress?.shutters !== false && (plan.kind === 'house' || frontage) && n >= 2 && len / n > 2.3) {
+              for (const side of [-1, 1]) {
+                const u = side * (hw + 0.045)
+                const t = u + side * Math.sqrt(0.45 ** 2 - (swing - 0.025) ** 2)
+                const hinge = at(u, bottom, 0.025), tip = at(t, bottom, swing)
+                const shutter = dress?.shutter ?? 0x445848
+                b.quad(hinge, tip, at(t, y1, swing), at(u, y1, 0.025), shutter, shade, out,
+                  { id: Pattern.Shutter, o: hinge, u: tip.clone().sub(hinge).normalize(), v: UP }, [0.7, 1, 1.15, 0.85])
+                b.facadeLayer(2)
+                fine.quad(tip, at(t, bottom, swing - 0.04), at(t, y1, swing - 0.04), at(t, y1, swing),
+                  shutter, shade * 0.66, v(ex * side, 0, ez * side))
+              }
             }
           }
-          b.opening([at(-width, bottom), at(width, bottom), at(width, y1), at(-width, y1)], out, (i + k + w) % 3)
-          if (dress?.shutters !== false && (plan.kind === 'house' || frontage) && n >= 2 && len / n > 2.3) {
-            for (const side of [-1, 1]) {
-              const u = side * (hw + 0.04), t = side * (hw + 0.36)
-              b.quad(at(u, bottom, 0.025), at(t, bottom, 0.06), at(t, y1, 0.06), at(u, y1, 0.025),
-                dress?.shutter ?? 0x445848, shade, out, wallSurface(p, ex, ez, floor, Pattern.Boards), [0.55, 0.94, 1.2, 0.8])
-              b.facadeLayer(2)
-            }
-          }
+          // Decide after the walk is fitted, so a door never inherits a sill or planter.
+          if (door && village && (frontage || dress.siteAccess)) {
+            fine.entrances.push({ x: cx, z: cz, nx, nz, floor, draw: level => {
+              if (level === undefined) drawWindow()
+              else {
+                doorBacking()
+                doorway(b, fine, at, out, v(ex, 0, ez), floor, plan, shade, dress, level)
+              }
+            } })
+          } else drawWindow()
           continue
         }
         b.quad(v(cx - ex * hw, y0, cz - ez * hw), v(cx + ex * hw, y0, cz + ez * hw), v(cx + ex * hw, y1, cz + ez * hw), v(cx - ex * hw, y1, cz - ez * hw),
@@ -637,28 +859,59 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
   const { centre: c, axis: u } = shape
   const w = { x: -u.z, z: u.x }
   const tan = Math.tan(plan.pitch)
-  const L = shape.halfLong + OVERHANG_M
-  const W = shape.halfShort + OVERHANG_M
-  const low = eave - OVERHANG_M * tan // the eaves drop over the overhang
+  const L = shape.halfLong + overhang
+  const W = shape.halfShort + overhang
+  const low = eave - overhang * tan // the eaves drop over the overhang
   const ridgeY = eave + shape.halfShort * tan
   const at = (i: number, j: number, y: number) => v(c.x + u.x * i + w.x * j, y, c.z + u.z * i + w.z * j)
   // A hip roof's ridge stops short of the ends by the slope's run.
   const R = plan.roof === 'hip' ? Math.max(0, L - W) : L
   const ridgeA = at(R, 0, ridgeY)
   const ridgeB = at(-R, 0, ridgeY)
-  const cover = new THREE.Color(plan.roofColor).getHSL({ h: 0, s: 0, l: 0 }).s < 0.12 ? Pattern.Slate : Pattern.Shingles
+  const slate = plan.roofMaterial ? plan.roofMaterial === 'slate'
+    : new THREE.Color(plan.roofColor).getHSL({ h: 0, s: 0, l: 0 }).s < 0.12
+  const cover = finishes && (village || !slate) ? Pattern.Tile : slate ? Pattern.Slate : Pattern.Shingles
   const downSlope = (from: THREE.Vector3, to: THREE.Vector3) => to.clone().sub(from).normalize()
   const THICK = 0.17
+  const dormers = home && region !== 'mediterranean' && plan.roof === 'gable' && shape.halfShort * tan > 2.25 && L > 5 &&
+    (L > 8 || Math.sin(c.x * 17 + c.z) > 0.2)
   for (const j of [1, -1]) {
     const facing = v(w.x * j, 1, w.z * j)
     const roofing = dress && { id: cover, o: ridgeA, u: v(u.x, 0, u.z), v: downSlope(at(0, 0, ridgeY), at(0, W * j, low)) }
     b.quad(at(L, W * j, low), at(-L, W * j, low), ridgeB, ridgeA, plan.roofColor, shade, facing, roofing || undefined)
     if (!dress) continue
+    if (home && roofing) {
+      // Projecting rafter ends and a folded zinc gutter along the eaves.
+      const outward = v(w.x * j, 0, w.z * j)
+      const count = close && !northern ? Math.ceil(2 * L / 0.96) : 0
+      for (let k = 1; k < count; k++) {
+        const x = L * (2 * k / count - 1)
+        const tail = (dx: number, d: number, h: number) => at(x + dx, j * (W - d), low - THICK + d * tan + h)
+        fine.quad(tail(-0.07, 0.08, -0.16), tail(0.07, 0.08, -0.16), tail(0.07, 0.08, 0), tail(-0.07, 0.08, 0),
+          0x795133, shade, outward)
+        fine.quad(tail(-0.07, 0.08, -0.16), tail(0.07, 0.08, -0.16),
+          tail(0.07, overhang, -0.16), tail(-0.07, overhang, -0.16), 0x473224, shade, UP)
+        for (const side of [-0.07, 0.07]) fine.quad(tail(side, 0.08, -0.16), tail(side, overhang, -0.16),
+          tail(side, overhang, 0), tail(side, 0.08, 0), 0x66442d, shade, v(u.x * side, 0, u.z * side))
+      }
+      const lip = (x: number, d: number, h: number) => at(x, (W + d) * j, low + h)
+      fine.quad(lip(-L, 0, -0.13), lip(L, 0, -0.13), lip(L, 0.12, -0.08), lip(-L, 0.12, -0.08),
+        0x595954, shade, outward)
+      fine.quad(lip(-L, 0.12, -0.08), lip(L, 0.12, -0.08), lip(L, 0.13, 0.015), lip(-L, 0.13, 0.015),
+        0x858580, shade, outward, undefined, [0.48, 0.48, 1.3, 1.3])
+      if (dormers) {
+        const offsets = L > 7 ? [-0.53 * L, 0.53 * L] : [0]
+        for (const x of offsets) dormer(b, (dx, d, h) => at(x + dx, j * (shape.halfShort - 0.42 - d), eave + 0.42 * tan + h),
+          outward, v(u.x, 0, u.z), tan, roofing, plan, shade, chalet ? boards : masonry, painted)
+      }
+    }
     // A narrow weathered metal drip edge along the projecting fascia.
-    const edge = (i: number, y: number) => at(L * i, (W + 0.025) * j, low + y)
-    fine.quad(edge(1, -0.08), edge(-1, -0.08), edge(-1, 0.025), edge(1, 0.025),
-      dress.field.landscape?.scenery?.features.village ? (plan.upper ? 0x5e4937 : 0x69716f) : 0x766c60,
-      shade, v(w.x * j, 0, w.z * j), undefined, [0.56, 0.56, 1.3, 1.3])
+    if (!home) {
+      const edge = (i: number, y: number) => at(L * i, (W + 0.025) * j, low + y)
+      fine.quad(edge(1, -0.08), edge(-1, -0.08), edge(-1, 0.025), edge(1, 0.025),
+        dress.field.landscape?.scenery?.features.village ? (plan.upper ? 0x5e4937 : 0x69716f) : 0x766c60,
+        shade, v(w.x * j, 0, w.z * j), undefined, [0.56, 0.56, 1.3, 1.3])
+    }
     // The roof has thickness: a fascia along the eave and a boarded soffit under the overhang.
     const drop = (p: THREE.Vector3) => p.clone().setY(p.y - THICK)
     b.quad(drop(at(L, W * j, low)), drop(at(-L, W * j, low)), at(-L, W * j, low), at(L, W * j, low), 0x5b4130, shade, v(w.x * j, 0, w.z * j))
@@ -672,7 +925,8 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
   }
   if (dress && (plan.kind === 'house' || plan.kind === 'large') && dress.rand() < 0.8) {
     // A plastered chimney through the roof, with a dark cap.
-    const along = (dress.rand() - 0.5) * Math.max(0.6, R * 1.2), side = dress.rand() < 0.5 ? 1 : -1
+    const offset = dress.rand() - 0.5, side = dress.rand() < 0.5 ? 1 : -1
+    const along = dormers ? (L > 7 ? offset * 2 : 0.55 * L) : offset * Math.max(0.6, R * 1.2)
     const across = shape.halfShort * 0.35 * side
     const foot = eave + (shape.halfShort - Math.abs(across)) * tan - 0.4
     const top = ridgeY + 0.75
@@ -680,8 +934,19 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
       const p = at(along + r * i, across + r * k, 0)
       return { x: p.x, z: p.z }
     })
-    b.box(corners(0.3), foot, top, plan.wall, shade, out => ({ id: Pattern.Plaster, o: at(along, across, top), u: v(-out.z, 0, out.x), v: UP }))
+    b.box(corners(0.3), foot, top, plan.wall, shade, out => ({ id: home ? masonry : Pattern.Plaster, o: at(along, across, top), u: v(-out.z, 0, out.x), v: UP }))
     b.box(corners(0.38), top, top + 0.1, 0x45423f, shade)
+    if (home && region === 'english') {
+      // Paired terracotta pots above the coping of a brick chimney stack.
+      for (const dx of [-0.16, 0.16]) {
+        const pot = (r: number) => corners(r).map(p => ({ x: p.x + u.x * dx, z: p.z + u.z * dx }))
+        b.box(pot(0.105), top + 0.1, top + 0.52, 0x9b5136, shade)
+        b.box(pot(0.13), top + 0.52, top + 0.59, 0x7d402a, shade)
+      }
+    } else if (home) {
+      b.box(corners(0.24), top + 0.1, top + 0.34, 0x2d2926, shade)
+      b.box(corners(0.4), top + 0.34, top + 0.41, 0x736b61, shade)
+    }
   }
   if (plan.roof === 'hip') {
     for (const i of [1, -1]) b.tri(at(L * i, W, low), at(L * i, -W, low), i > 0 ? ridgeA : ridgeB, plan.roofColor, shade, v(u.x * i, 1, u.z * i),
@@ -692,7 +957,14 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
     const Ww = shape.halfShort
     for (const i of [1, -1]) {
       b.tri(at(Lw * i, Ww, eave), at(Lw * i, -Ww, eave), at(Lw * i, 0, ridgeY), plan.upper ?? plan.wall, shade, v(u.x * i, 0, u.z * i),
-        dress && { id: plan.upper !== null || plan.kind === 'barn' ? Pattern.Boards : dress.brick ? Pattern.Brick : Pattern.Plaster, o: at(Lw * i, -Ww, floor), u: v(w.x, 0, w.z), v: UP })
+        dress && { id: plan.upper !== null || plan.kind === 'barn' ? boards : masonry, o: at(Lw * i, -Ww, floor), u: v(w.x, 0, w.z), v: UP })
+      if (dress && plan.kind === 'house' && ridgeY - eave > 1.65 && Ww > 2.4) {
+        const out = v(u.x * i, 0, u.z * i)
+        const loft = (x: number, y: number) => at((Lw + 0.04) * i, x, eave + y)
+        for (const x of Ww > 5 ? [-0.86, 0.86] : [0]) {
+          b.opening([loft(x - 0.32, 0.15), loft(x + 0.32, 0.15), loft(x + 0.32, 0.99), loft(x - 0.32, 0.99)], out, northern ? frame(0) : 0, frameTint)
+        }
+      }
     }
   }
 }
@@ -707,7 +979,9 @@ function pier(b: Builder, shape: ReturnType<typeof footprintShape>, water: numbe
 function dressing(seed: number, plan: Plan, walls: XZ[], field: TerrainField): Dress {
   const rand = rng(seed ^ 0x5bd1e995)
   const balconies = new Set<number>()
-  if (field.landscape?.style.architecture !== 'lowlands' && plan.kind === 'house' && plan.levels >= 2 && plan.roof !== 'flat' && walls.length === 4 && rand() < (plan.upper !== null ? 0.85 : 0.35)) {
+  const region = field.landscape?.architecture
+  const balconiesAllowed = region === 'alpine' || region === 'french-alpine'
+  if (balconiesAllowed && plan.kind === 'house' && plan.levels >= 2 && plan.roof !== 'flat' && walls.length === 4 && rand() < (plan.upper !== null ? 0.85 : 0.35)) {
     // Box rings alternate long and short walls; the short ones are the gables.
     balconies.add(1)
     if (rand() < 0.5) balconies.add(3)
@@ -717,7 +991,7 @@ function dressing(seed: number, plan: Plan, walls: XZ[], field: TerrainField): D
     ? light ? [0xd8c8a2, 0xc8c2b4, 0xd9cfb6][Math.floor(rand() * 3)] : 0xf3efe6
     : null
   const shutter = [0x385548, 0x794638, 0x4e605c, 0x634637, 0x55624b][Math.abs(seed) % 5]
-  const lowlands = field.landscape?.style.architecture === 'lowlands'
+  const lowlands = region === 'lowlands' || region === 'english'
   const flowers = rand() < 0.75
   if (plan.plain) return { shutter, rand, field, surround: null, balconies: new Set(), flowers: false, brick: false, shutters: false }
   const f = plan.facade
@@ -728,7 +1002,7 @@ function dressing(seed: number, plan: Plan, walls: XZ[], field: TerrainField): D
 
 /** Surface detail for the mapped-route buildings: one lookup in the
  * buildingSurfaces array texture, which repeats in hardware, plus damp at the foot of
- * plastered walls. Pattern ids 1–10 map to layers 0–9; vSurface.xy is in tiles. Flowers and beds are colour. */
+ * plastered walls. Pattern ids map to zero-based layers; vSurface.xy is in tiles. Flowers and beds are colour. */
 const SURFACE_GLSL = /* glsl */ `
 uniform highp sampler2DArray surfaceAtlas;
 varying vec3 vSurface;
@@ -738,7 +1012,7 @@ vec3 surfaceDetail(vec3 colour) {
   vec3 tex = texture(surfaceAtlas, vec3(vSurface.xy, id - 1.0)).rgb;
   vec3 detail = colour * tex * 1.6;
   // Splash and damp at the foot of plastered walls (a 3 m tile: back to metres).
-  if (id < 1.5) {
+  if (id < 1.5 || id == 12.0) {
     vec2 m = vSurface.xy * 3.0;
     detail *= mix(0.66, 1.0, smoothstep(-0.3, 1.2, m.y + 0.15 * sin(m.x * 2.7) + 0.1 * sin(m.x * 7.1)));
   }
@@ -867,6 +1141,8 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
     let chunk = chunks.get(key)
     if (!chunk) chunks.set(key, (chunk = { builder: new Builder(detailed), fine: new Builder(detailed), x: 0, y: 0, z: 0, n: 0 }))
     const dress = detailed ? dressing(fp.seed, plan, walls, field) : undefined
+    if (dress) dress.residential = !paddock && !plan.plain && plan.windows &&
+      (plan.kind === 'house' || plan.kind === 'large') && residentialTag(fp.tag)
     if (dress && paddock) Object.assign(dress, { surround: null, flowers: false, shutters: false, brick: false, balconies: new Set() })
     if (dress && mappedWalks.some(walk => walk.points.some(p => Math.hypot(p.x - shape.centre.x, p.z - shape.centre.z) < 22))) {
       dress.siteAccess = true
@@ -903,7 +1179,7 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
       const blocked = (x: number, z: number) => index.blocked(x, z, 0.07) ||
         !!reserved?.blocked(x, z, 0.15) || walks!.blocked(x, z, 0.12) || field.landscape!.water(x, z) > 0.2
       const access = planEntrance(door, field, blocked, site?.distance)
-      if (!access) continue
+      if (!access) { door.draw(); continue }
       const { x, z, nx, nz } = door
       const gravel = { id: Pattern.Gravel, o: v(x, 0, z), u: v(-nz, 0, nx), v: v(nx, 0, nz) }
       const vertex = (p: { x: number; y: number; z: number }) => v(p.x, p.y, p.z)
@@ -945,9 +1221,12 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
   const group = new THREE.Group()
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })
   if (detailed && (chunks.size || mappedMesh.pos.length)) {
-    material.map = openings()
-    material.customProgramCacheKey = () => 'alpine-buildings'
-    const atlas = buildingSurfaces(village)
+    const map = field.landscape!
+    const northern = map.architecture === 'english' || map.architecture === 'lowlands'
+    material.map = openings(map.houseWindows, map.joinery, northern ? map.brickSlate : undefined)
+    const glazing = !!map.houseWindows || (northern && !!map.brickSlate)
+    material.customProgramCacheKey = () => glazing ? 'alpine-buildings-glass' : 'alpine-buildings'
+    const atlas = buildingSurfaces(village, map.houseSurfaces, map.joinery, map.brickSlate)
     material.addEventListener('dispose', () => atlas.dispose())
     material.onBeforeCompile = (shader) => {
       shader.uniforms.surfaceAtlas = { value: atlas }
@@ -967,6 +1246,20 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
           if (vMapUv.y < .95) diffuseColor *= opening;
         `)
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = surfaceDetail(diffuseColor.rgb);')
+      if (glazing) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `
+        #include <normal_fragment_begin>
+        // Approximate reflected skylight on cool glass without a cubemap.
+        // Leave the warm wood, curtains, white frames and entrance doors alone.
+        if (vMapUv.y < .95 && vMapUv.x < .75) {
+          float glass = smoothstep(.001, .012, opening.b - opening.r);
+          vec3 view = normalize(vViewPosition);
+          vec3 ray = inverseTransformDirection(reflect(-view, normal), viewMatrix);
+          float angle = 1.0 - abs(dot(view, normal));
+          float sky = smoothstep(.02, .38, ray.y);
+          vec3 light = mix(vec3(.028, .046, .054), vec3(.24, .33, .45), sky);
+          diffuseColor.rgb = mix(diffuseColor.rgb, light, glass * (.48 + .45 * angle * angle));
+        }
+      `)
     }
     filterShadows(material)
   }

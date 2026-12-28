@@ -56,3 +56,9 @@ for masonry. Both files are bundled unmodified. Local shading adds wear,
 paint, stone colour and scale. The textures are representative materials.
 [Rock Face 03](https://polyhaven.com/a/rock_face_03) supplies the CC0 1k
 diffuse JPEG for exposed cuts, scree and mountain faces (`pass-rock.jpg`).
+
+# Alpine houses
+
+The material sheets in `alpine-house.jpg`, `alpine-windows.jpg` and `alpine-joinery.jpg` were generated with OpenAI image generation for this project. They illustrate regional finishes and window styles. They are not photographs of individual properties.
+
+The regional sheet `brick-slate.jpg` was generated with OpenAI image generation for this project. It contains running-bond brick, overlapping slate, a painted sash window and a transom casement.

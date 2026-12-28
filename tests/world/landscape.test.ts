@@ -63,6 +63,39 @@ describe.each(['sa-calobra', 'alpe-dhuez', 'stelvio', 'zoncolan', 'mont-ventoux'
   }, 20000)
 })
 
+describe('Regional houses', () => {
+  it.each(PRESETS)('recesses residential glazing and retains regional finishes on $id', async route => {
+    const { id } = route
+    const landscape = (await loadLandscape(id, route.points))!
+    // Use real route profiles on the same flat lot, with the texture layers enabled.
+    const flat = Object.assign(Object.create(field) as TerrainField, {
+      surfaceAt: () => 0, distanceToRoad: () => 30, distanceToEdge: () => 25,
+      landscape: Object.assign(Object.create(landscape), { water: () => 0, houseSurfaces: {} }),
+    })
+    const ring = [{ x: -9, z: -6 }, { x: 9, z: -6 }, { x: 9, z: 6 }, { x: -9, z: 6 }]
+    const built = buildBuildings([{ ring, tag: 'house', levels: 2, roof: 'gabled', heightM: 0, seed: 952, lat: 0, lon: 0 }], flat, landscape.architecture)
+    const mesh = built.group.children[0] as THREE.Mesh
+    const { position, uv, surface } = mesh.geometry.attributes
+    const patterns = new Set<number>()
+    let panes = 0
+    for (let i = 0; i < position.count; i++) {
+      patterns.add(surface.getZ(i))
+      if (uv.getY(i) >= 0.95 || uv.getX(i) >= 0.75 || position.getY(i) > 2.2 || position.getZ(i) < 5.8) continue
+      expect(position.getZ(i)).toBeCloseTo(5.84, 2)
+      if (id === 'richmond-park') expect(uv.getX(i)).toBeLessThan(0.25)
+      panes++
+    }
+    expect(panes).toBeGreaterThan(0)
+    if (['flanders', 'paris-roubaix'].includes(id)) expect(patterns.has(10)).toBe(true) // brick
+    if (['tourmalet', 'alpe-dhuez', 'mosel'].includes(id)) expect(patterns.has(5)).toBe(true) // slate
+    if (['chianti', 'sa-calobra', 'mont-ventoux'].includes(id)) expect(patterns.has(15)).toBe(true) // clay
+    if (['chianti', 'tourmalet', 'sa-calobra'].includes(id)) expect(patterns.has(11)).toBe(true)
+    if (id === 'richmond-park') expect(patterns.has(11)).toBe(false)
+    disposeBuildings(built.group)
+    landscape.disposeRelief()
+  })
+})
+
 describe('Stelvio corridor', () => {
   it('retains the flower petal mask when wind and distance fading are both active', () => {
     const ground = new GroundDetail(points, field, new Wind())
@@ -378,6 +411,33 @@ describe('Stelvio corridor', () => {
     terrain.dispose()
   })
 
+  it('sets the glass behind the wall and keeps the dormers above the roof plane', () => {
+    const flat = Object.assign(Object.create(field) as TerrainField, {
+      surfaceAt: () => 0, distanceToRoad: () => 30, distanceToEdge: () => 25,
+      landscape: Object.assign(Object.create(map), { water: () => 0 }),
+    })
+    const ring = [{ x: -9, z: -6 }, { x: 9, z: -6 }, { x: 9, z: 6 }, { x: -9, z: 6 }]
+    const built = buildBuildings([{ ring, tag: 'house', levels: 2, roof: 'gabled', heightM: 0, seed: 952, lat: 0, lon: 0 }], flat, 'alpine')
+    const mesh = built.group.children[0] as THREE.Mesh
+    const { position, uv } = mesh.geometry.attributes
+    let panes = 0, dormers = 0
+    for (let i = 0; i < position.count; i += 3) {
+      if (uv.getY(i) >= 0.95) continue
+      const y = position.getY(i), z = position.getZ(i)
+      if (y > 6.1 && Math.abs(z) > 5) dormers++
+      if (y > 2.2 || z < 5.8) continue
+      // A ray to each pane must reach the glass without hitting a solid facade first.
+      const x = (position.getX(i) + position.getX(i + 1) + position.getX(i + 2)) / 3
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, 1.5, 8), new THREE.Vector3(0, 0, -1))
+      const [hit] = ray.intersectObject(mesh)
+      expect(hit.point.z).toBeCloseTo(5.84, 2)
+      panes++
+    }
+    expect(panes).toBeGreaterThan(0)
+    expect(dormers).toBe(4 * 2)
+    disposeBuildings(built.group)
+  })
+
   it('retains the mapped settlement after checking road and slope clearance', () => {
     const mid = raw[Math.floor(raw.length / 2)]
     const footprints = decodeBuildings(buildings, raw)
@@ -391,7 +451,7 @@ describe('Stelvio corridor', () => {
       expect(surface).toBeDefined()
       for (let i = 0; i < surface.count; i++) patterns.add(surface.getZ(i))
     }
-    for (const pattern of [1, 2, 3, 6, 8]) expect(patterns).toContain(pattern)
+    for (const pattern of [1, 2, 3, 6, 7, 8, 11]) expect(patterns).toContain(pattern)
     expect(patterns.has(4) || patterns.has(5)).toBe(true)
     disposeBuildings(built.group)
   }, 20000)

@@ -195,7 +195,7 @@ const FLAT_ROOF = 0x7d7d80
 /** A wall treatment of a regional family: colour and finish, optional timber upper floor and stone
  * base, painted surrounds (`trim`) and shutters, null where the tradition has none. */
 export interface Facade { wall: number; finish: 'plaster' | 'brick' | 'stone'; upper?: number; plinth?: number; trim: number | null; shutter: number | null }
-export interface RoofFinish { color: number; pitchDeg: number; hip: number }
+export interface RoofFinish { material: 'slate' | 'tile'; color: number; pitchDeg: number; hip: number }
 export interface Family { facades: [Facade, Facade, Facade]; roofs: [RoofFinish, RoofFinish] }
 
 // Step 14: small building families per route, illustrative of each tradition. Each house takes
@@ -208,7 +208,7 @@ export const FAMILIES: Record<string, Family> = {
       { wall: 0x7f4a3c, finish: 'brick', plinth: 0x4d4a47, trim: null, shutter: null },
       { wall: 0xe9e4d8, finish: 'brick', plinth: 0x3f3d3b, trim: null, shutter: 0x2f4a3a },
     ],
-    roofs: [{ color: 0x8e4430, pitchDeg: 45, hip: 0.1 }, { color: 0x34363b, pitchDeg: 42, hip: 0.1 }],
+    roofs: [{ material: 'tile', color: 0x8e4430, pitchDeg: 45, hip: 0.1 }, { material: 'tile', color: 0x34363b, pitchDeg: 42, hip: 0.1 }],
   },
   // Northern French brick terraces, some with stone dressings.
   'paris-roubaix': {
@@ -217,7 +217,7 @@ export const FAMILIES: Record<string, Family> = {
       { wall: 0xb8684a, finish: 'brick', plinth: 0x5f5a55, trim: null, shutter: null },
       { wall: 0x8f4a38, finish: 'brick', plinth: 0x4f4b47, trim: 0xe6e0d4, shutter: null },
     ],
-    roofs: [{ color: 0x3a3c42, pitchDeg: 40, hip: 0.05 }, { color: 0x9a4f35, pitchDeg: 38, hip: 0.1 }],
+    roofs: [{ material: 'slate', color: 0x3a3c42, pitchDeg: 40, hip: 0.05 }, { material: 'tile', color: 0x9a4f35, pitchDeg: 38, hip: 0.1 }],
   },
   // Mosel riverside: render with red sandstone dressings, timber-framed upper floors, slate.
   mosel: {
@@ -226,7 +226,7 @@ export const FAMILIES: Record<string, Family> = {
       { wall: 0xead9b0, finish: 'plaster', plinth: 0x8a7f72, trim: 0xe0d8c8, shutter: 0x5a6a50 },
       { wall: 0xefe8d8, finish: 'plaster', upper: 0x5a3a2a, plinth: 0x8c8378, trim: null, shutter: null },
     ],
-    roofs: [{ color: 0x3b3d44, pitchDeg: 48, hip: 0.1 }, { color: 0x45474e, pitchDeg: 42, hip: 0.35 }],
+    roofs: [{ material: 'slate', color: 0x3b3d44, pitchDeg: 48, hip: 0.1 }, { material: 'slate', color: 0x45474e, pitchDeg: 42, hip: 0.35 }],
   },
   // Tuscan farmhouses: rubble stone, ochre and pale render, louvred shutters, coppi roofs.
   chianti: {
@@ -235,7 +235,7 @@ export const FAMILIES: Record<string, Family> = {
       { wall: 0xd9b07a, finish: 'plaster', plinth: 0xa2957f, trim: 0xece2cc, shutter: 0x4f6248 },
       { wall: 0xe8dcc2, finish: 'plaster', plinth: 0xa89a84, trim: null, shutter: 0x6a4b35 },
     ],
-    roofs: [{ color: 0xb2603e, pitchDeg: 18, hip: 0.55 }, { color: 0x9f5338, pitchDeg: 20, hip: 0.3 }],
+    roofs: [{ material: 'tile', color: 0xb2603e, pitchDeg: 18, hip: 0.55 }, { material: 'tile', color: 0x9f5338, pitchDeg: 20, hip: 0.3 }],
   },
   // Mallorcan render and marès stone with green shutters.
   'sa-calobra': {
@@ -244,7 +244,7 @@ export const FAMILIES: Record<string, Family> = {
       { wall: 0xf1ece0, finish: 'plaster', plinth: 0xb0a690, trim: 0xd9c9a4, shutter: 0x4c6b45 },
       { wall: 0xdcbb88, finish: 'plaster', plinth: 0xa69a84, trim: null, shutter: 0x7a4b32 },
     ],
-    roofs: [{ color: 0xb7653f, pitchDeg: 17, hip: 0.2 }, { color: 0xa85a3a, pitchDeg: 20, hip: 0.1 }],
+    roofs: [{ material: 'tile', color: 0xb7653f, pitchDeg: 17, hip: 0.2 }, { material: 'tile', color: 0xa85a3a, pitchDeg: 20, hip: 0.1 }],
   },
   // Pyrenean villages such as Barèges: granite rubble and render under slate.
   tourmalet: {
@@ -253,7 +253,7 @@ export const FAMILIES: Record<string, Family> = {
       { wall: 0xe6e2d8, finish: 'plaster', plinth: 0x8a867d, trim: null, shutter: 0x7b5236 },
       { wall: 0xdcd2bc, finish: 'plaster', plinth: 0x8a867d, trim: 0xb8b2a6, shutter: 0x48607a },
     ],
-    roofs: [{ color: 0x4a4c52, pitchDeg: 45, hip: 0.25 }, { color: 0x55575c, pitchDeg: 40, hip: 0.1 }],
+    roofs: [{ material: 'slate', color: 0x4a4c52, pitchDeg: 45, hip: 0.25 }, { material: 'slate', color: 0x55575c, pitchDeg: 40, hip: 0.1 }],
   },
   // English park lodges and stables: red and yellow stock brick, white stucco, slate or clay tile.
   'richmond-park': {
@@ -262,11 +262,17 @@ export const FAMILIES: Record<string, Family> = {
       { wall: 0xbfa074, finish: 'brick', plinth: 0x6a645c, trim: 0xeeeae0, shutter: null },
       { wall: 0xeeeae0, finish: 'plaster', plinth: 0x8c877e, trim: null, shutter: null },
     ],
-    roofs: [{ color: 0x4b4e56, pitchDeg: 35, hip: 0.45 }, { color: 0x8c4d3a, pitchDeg: 42, hip: 0.2 }],
+    roofs: [{ material: 'slate', color: 0x4b4e56, pitchDeg: 35, hip: 0.45 }, { material: 'tile', color: 0x8c4d3a, pitchDeg: 42, hip: 0.2 }],
   },
 }
 /** Confirmed industrial and sporting tags: plain cladding, no house dressing. */
 const PLAIN = new Set(['industrial', 'warehouse', 'manufacture', 'factory', 'sports_hall', 'sports_centre', 'stadium', 'grandstand', 'hangar', 'riding_hall'])
+// Untagged footprints can be homes, but confirmed public, commercial and
+// industrial sites should never acquire domestic bays and roof details.
+export function residentialTag(tag: string) {
+  return !PLAIN.has(tag) && (!LARGE.has(tag) || tag === 'apartments' || tag === 'hotel' || tag === 'dormitory')
+}
+
 const CLADDING = [0xb7b3a9, 0xa6a39a, 0xc9c4b6]
 
 export interface Plan {
@@ -279,6 +285,7 @@ export interface Plan {
   upper: number | null // colour above the ground floor (chalet wood), null: same as `wall`
   plinth: number | null
   roofColor: number
+  roofMaterial?: RoofFinish['material']
   windows: boolean
   /** The family facade (step 14), for the near-rider dressing. */
   facade?: Facade
@@ -350,6 +357,7 @@ export function planBuilding(fp: Footprint, shape: Shape, style: Region, village
       upper: facade?.upper !== undefined && levels > 1 && kind !== 'small' ? facade.upper : null,
       plinth: kind === 'small' ? null : facade?.plinth ?? null,
       roofColor: roof === 'flat' ? FLAT_ROOF : roofing?.color ?? 0x6d6f72,
+      roofMaterial: roofing?.material,
       windows: kind === 'house' || kind === 'large',
     }
   }
