@@ -19,7 +19,9 @@ PRESETS = ROOT.parent / 'src/route/presets'
 from world_inputs import arguments, CONFIG, route_hash, tile_name
 ARGS = arguments()
 POINTS = json.loads((PRESETS / f'{ARGS.route}.json').read_text())['points']
-STYLE = CONFIG['styles'][CONFIG['routes'][ARGS.route]['style']]
+PROFILE = CONFIG['routes'][ARGS.route]
+# Match styleOf() in Environment.ts without changing the shared regional defaults.
+STYLE = {**CONFIG['styles'][PROFILE['style']], **PROFILE.get('styleOverrides', {})}
 ORIGIN = POINTS[len(POINTS) // 2]
 DEG = math.pi * 6371008.8 / 180
 STEP = 24

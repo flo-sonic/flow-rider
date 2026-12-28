@@ -3,7 +3,7 @@
 // (scripts/gen-relief.py, field_tint) reproduces it exactly beyond the near tiles.
 import { hash2 } from './noise'
 
-const ANGLE = 0.47 // rad: the prevailing strip direction
+export const FIELD_ANGLE = 0.47 // rad: the prevailing strip direction
 const ROW_M = 150
 /** Colour factors over the hay-tinted meadow, from green row crops to ploughed soil. */
 const CROPS: [number, number, number][] = [
@@ -18,8 +18,8 @@ const MARGIN: [number, number, number] = [0.74, 0.84, 0.66]
 
 /** Colour factor of the parcel at (x, z), written into `out`. */
 export function fieldTint(x: number, z: number, out: [number, number, number]): [number, number, number] {
-  const c = Math.cos(ANGLE)
-  const s = Math.sin(ANGLE)
+  const c = Math.cos(FIELD_ANGLE)
+  const s = Math.sin(FIELD_ANGLE)
   const u = x * c + z * s
   const w = z * c - x * s
   const row = Math.floor(w / ROW_M)

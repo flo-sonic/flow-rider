@@ -61,19 +61,19 @@ export function transferRoute(id: string): id is TransferRoute {
   return transferRoutes.some(route => route === id)
 }
 
-// Steps 13 and 14: the only extra switches each remaining preset may turn on. Shared groups
-// listed here (geology) reuse the Stelvio model with the route's own style thresholds.
+// Regional feature permissions are independent of shared rendering quality.
+const pass = ['road', 'verge', 'lighting', 'streaming']
 const regional: Record<string, readonly string[]> = {
   mosel: ['parcels', 'families'],
   flanders: ['parcels', 'families'],
   'paris-roubaix': ['families'],
   chianti: ['parcels', 'families'],
   'richmond-park': ['parkland', 'families'],
-  'mont-ventoux': ['geology'],
-  tourmalet: ['geology', 'families'],
-  'sa-calobra': ['geology', 'families'],
-  'alpe-dhuez': ['walls'],
-  zoncolan: ['walls'],
+  'mont-ventoux': ['geology', ...pass],
+  tourmalet: ['geology', 'families', ...pass],
+  'sa-calobra': ['geology', 'families', ...pass],
+  'alpe-dhuez': ['walls', ...pass],
+  zoncolan: ['walls', ...pass],
 }
 const extras = ['parcels', 'parkland', 'families', 'walls'] as const
 
@@ -118,8 +118,11 @@ export function sceneryFor(id: string, hash: string, length: number,
     if (extras.some(f => s.features[f] !== undefined && (typeof s.features[f] !== 'boolean' || (s.features[f] && !allowed.includes(f)))))
       throw Error('invalid regional switch')
     if (!flagship(id) && !transferRoute(id) && id !== 'oosterschelde') {
-      if (groups.some(g => s.features[g] && !allowed.includes(g)) || s.roads.length || s.lines.length || s.landmarks.length ||
-          s.accessWalks || s.marshalPosts || [s.features.lighting, s.features.setts, s.features.water, s.features.crossing,
+      if (groups.some(g => s.features[g] && !allowed.includes(g)) ||
+          (s.features.road ? s.roads.length !== 1 || s.roads[0].kind !== 'pass' ||
+            s.roads[0].from !== 0 || s.roads[0].to !== 'end' : s.roads.length > 0) ||
+          (s.features.lighting !== undefined && !allowed.includes('lighting')) ||
+          s.lines.length || s.landmarks.length || s.accessWalks || s.marshalPosts || [s.features.setts, s.features.water, s.features.crossing,
             s.features.turbines, s.features.velodrome].some(v => v !== undefined)) throw Error('invalid regional settings')
     } else if (transferRoute(id)) {
       if (typeof s.features.setts !== 'boolean' || groups.some(g => s.features[g] && !(g === 'road' && id === 'mosel')) ||

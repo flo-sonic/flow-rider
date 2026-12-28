@@ -24,7 +24,7 @@ done
 node scripts/flagship/report.mjs "$out"
 ```
 
-- `shots` saves exact station JPEGs without a timed run. The default queue in `src/world/environment/previews.json` covers the two flagships. Explicit `ROUTE` values also allow the [step 10 presets](#step-10-road-transfer) and Oosterschelde in shots, motion and bench modes. Use `ROUTE` and `STATIONS` to select a subset. Without `ROUTE`, 180 m selects a station on both routes.
+- `shots` saves exact station JPEGs without a timed run. The default queue in `src/world/environment/previews.json` covers the two flagships. An explicit `ROUTE` selects any of the 13 presets in shots, motion and bench modes. Use `ROUTE` and `STATIONS` to select a subset. Without `ROUTE`, 180 m selects a station on both routes.
 - `pairs` alternates three original and three candidate runs at each station. Default replay uses seed 30125, fixed daylight, 85 rpm, a 16 m approach, a stationary 10 s warm-up and 30 s at 8 m/s. The full queue takes roughly 45 minutes on the reference laptop. Set `BUILD=base` for individual baseline checks. Set `WARM`, `SPEED` and `SECONDS_TEST` only for exploratory runs.
 - `bench` runs one build at fixed resolution. The 1× result comes from the paired runs. The 1.25× buffer rounds down to 1800 × 1058 and the 2× buffer is 2880 × 1694. These use the fixed-size renderer so scaling never changes during the timed run.
 - `hud` measures live rendering from the app's preview shortcut. Use `AUTO=1` for the actual resolution policy or `SCALES=1` for a controlled run. Check actual start and end metres and pixel dimensions in the JSON. Scripted sensor speed and start distance differ from the fixed replay. HUD load duration includes UI navigation. Compare it only to other HUD runs.

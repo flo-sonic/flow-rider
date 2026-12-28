@@ -45,11 +45,13 @@ export function vineCell(i: number, j: number, parcels: Parcels, field: TerrainF
         // Vines stand upright on the slope: shear the piece instead of tilting it.
         const shear = new THREE.Matrix4().makeShear((yb - ya) / PIECE_M, 0, 0, 0, 0, 0)
         const matrix = new THREE.Matrix4().makeRotationY(yaw).multiply(shear)
-          .multiply(new THREE.Matrix4().makeScale(PIECE_M * 1.02, 0.9 + 0.2 * hash2(k, m, p.seed), 1))
+          .multiply(new THREE.Matrix4().makeScale(PIECE_M * 1.02, 0.87 + 0.23 * hash2(k, m, p.seed), .82 + .48 * hash2(k, m, p.seed + 8)))
         matrix.setPosition(x, (ya + yb) / 2 - 0.05, z)
         cell.canopy.push(matrix)
         const shade = 0.82 + 0.3 * hash2(k, m, p.seed + 1) + 0.08 * Math.sin(k * 0.7 + p.seed)
-        cell.tints.push(new THREE.Color(shade, shade, shade * 0.92))
+        const warm = field.landscape?.region === 'chianti'
+        const leaf = warm ? new THREE.Color(1.03, .86, .64) : new THREE.Color(.76, .86, .91)
+        cell.tints.push(leaf.multiplyScalar(shade))
         if (m % 2 === 0) {
           cell.posts.push(new THREE.Matrix4().makeRotationY(yaw + 0.3 * hash2(k, m, 7)).setPosition(ax, ya - 0.1, az))
         }
@@ -75,7 +77,11 @@ function canopyGeometry() {
   const top = new THREE.PlaneGeometry(1, 0.4).rotateX(-Math.PI / 2).translate(0, 1.42, 0)
   const uv = top.attributes.uv
   for (let i = 0; i < uv.count; i++) uv.setY(i, 0.35 + 0.2 * uv.getY(i))
-  return mergeGeometries([side, back, top])!
+  // Scattered shoots break the clipped upper silhouette. Keep them on
+  // the same sloped, instanced trellis as the main foliage.
+  const shoots = [-.34, .05, .29].map((x, i) => new THREE.PlaneGeometry(.35, .57)
+    .rotateZ(.37 * (i - 1)).rotateY(.7 * i).translate(x, 1.39 + .08 * i, .06))
+  return mergeGeometries([side, back, top, ...shoots])!
 }
 
 export class Vineyards {

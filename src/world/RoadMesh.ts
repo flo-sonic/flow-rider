@@ -1,10 +1,12 @@
+import { racingLine, tyreWear } from './trackWear'
+import { RockCut } from './RockCut'
 import { onDeck } from './venues/layout'
 import * as THREE from 'three'
 import type { TerrainField } from './TerrainMesh'
 import { groundGrain, passAsphalt, shoulder } from './surfaceTextures'
 import { roadSection, transferRoute } from './environment/Scenery'
 import { filterSetts, settTextures } from './setts'
-import { valueNoise } from './noise'
+import { rng, valueNoise } from './noise'
 import type { RoutePoint } from '../route/RouteBuilder'
 import type { Surface, SurfaceRun } from '../route/RouteStore'
 
@@ -90,23 +92,34 @@ function cobbleTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture
 }
 
 /** Concrete slabs: pale grey, a joint across every 4 m and one down the middle, no markings. */
-function concreteTexture(): THREE.CanvasTexture {
+function concreteTexture(regional: boolean): THREE.CanvasTexture {
   const c = document.createElement('canvas')
   c.width = 256
   c.height = 512
   const g = c.getContext('2d')!
   g.fillStyle = '#9a9890'
   g.fillRect(0, 0, 256, 512)
+  const random = regional ? rng(919) : Math.random
   for (let i = 0; i < 7000; i++) {
-    const v = 135 + Math.floor(Math.random() * 35)
+    const v = 135 + Math.floor(random() * 35)
     g.fillStyle = `rgb(${v},${v},${v - 6})`
-    g.fillRect(Math.random() * 256, Math.random() * 512, 1.5, 1.5)
+    g.fillRect(random() * 256, random() * 512, 1.5, 1.5)
   }
   g.fillStyle = '#5c5a55'
   g.fillRect(0, 0, 256, 2) // joints: half of the 8 m texture cycle apart
   g.fillRect(0, 256, 256, 2)
   g.fillStyle = '#7d7b75' // the joint down the middle is a fainter saw cut
   g.fillRect(127.5, 0, 1, 512)
+  if (!regional) return roadTexture(c)
+  // Dust accumulates at slab boundaries and abrasion exposes aggregate.
+  const pixels = g.getImageData(0,0,256,512)
+  for (let y = 0; y < 512; y++) for (let x = 0; x < 256; x++) {
+    const stain = valueNoise(x/34, y/48, 37) * 11 + valueNoise(x/6, y/9, 73) * 8
+    const joint = Math.min(y % 256, 256 - y % 256)
+    const tone = stain + (random() - .5) * 24 - 18 * Math.max(0, 1 - joint / 11)
+    for (let i = 0; i < 3; i++) pixels.data[(256*y+x)*4+i] += tone
+  }
+  g.putImageData(pixels,0,0)
   return roadTexture(c)
 }
 
@@ -141,7 +154,7 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
     ? settTextures(scenery.id) : undefined
   const cobbles = regional ?? (used.has('cobbles') ? cobbleTextures() : null)
   // The pass asphalt tile spans 32 m; the cobble and concrete tiles keep TEXTURE_LENGTH_M.
-  const custom = !!scenery?.features.road
+  const custom = !!field?.landscape?.metricRoad
   const asphalt = field ? passAsphalt(custom) : null
   asphalt?.repeat.set(1, TEXTURE_LENGTH_M / 32)
   const roadMat = [
@@ -149,15 +162,17 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
       ? new THREE.MeshLambertMaterial({ map: asphalt, vertexColors: true, side: THREE.DoubleSide })
       : surfaceMat({ map: tarmacTexture(), roughness: 0.92 }),
     surfaceMat(cobbles ? { map: cobbles.map, bumpMap: cobbles.bump, bumpScale: regional?.bumpScale ?? 3, roughness: 0.8 } : {}),
-    surfaceMat(used.has('concrete') ? { map: concreteTexture(), roughness: 0.95 } : {}),
+    surfaceMat(used.has('concrete') ? { map: concreteTexture(!!field?.landscape?.region), roughness: 0.95 } : {}),
   ]
-  if (custom) metricPaint(roadMat[0])
-  if (regional) filterSetts(roadMat[1])
+  if (custom) metricPaint(roadMat[0], field?.landscape?.asphalt, field?.landscape?.karst)
+  if (regional) filterSetts(roadMat[1], regional.weathering)
   const vergeMat = new THREE.MeshLambertMaterial({
     color: custom ? 0xb9ac94 : field ? 0xffffff : 0x8b8a6a, map: field ? shoulder() : null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   })
   if (field?.landscape?.scenery?.features.verge) alpineShoulder(vergeMat)
   if (field?.landscape?.scenery?.features.circuit) {
+    tyreWear(roadMat[0])
+    if (used.has('concrete')) tyreWear(roadMat[2])
     vergeMat.customProgramCacheKey = () => 'circuit-turf'
     vergeMat.onBeforeCompile = shader => {
       shader.vertexShader = 'attribute float turf; varying float vTurf;\n' +
@@ -167,7 +182,8 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
           #include <color_fragment>
           float cut = 0.97 + 0.055 * sin(vMapUv.y * 3.14159);
           cut *= 1.0 - 0.29 * smoothstep(.73, .93, vMapUv.x);
-          vec3 grass = vec3(.125, .195, .048) * (0.66 + 2.3 * diffuseColor.g) * cut;
+          cut *= .94 + .06 * sin(1.7 * vMapUv.y + .24 * sin(vMapUv.y * 3.9));
+          vec3 grass = vec3(.126, .175, .058) * (0.66 + 2.3 * diffuseColor.g) * cut;
           diffuseColor.rgb = mix(diffuseColor.rgb, grass, vTurf * smoothstep(0., .1, vMapUv.x));`)
     }
   }
@@ -177,9 +193,13 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
     map: groundGrain(), side: THREE.DoubleSide,
     color: map?.style.architecture === 'lowlands' ? map.meadowColour.clone().multiplyScalar(0.92) : map?.rockColour.clone().multiplyScalar(1.12) ?? 0x8a8378,
   })
+  const cliff = map?.cliff
+  const cutMat = cliff && new THREE.MeshLambertMaterial({
+    map: cliff.clone(), side: THREE.DoubleSide, vertexColors: true, flatShading: true,
+  })
   const group = new THREE.Group()
   for (let start = 0; start < pts.length - 1; start += CHUNK_POINTS) {
-    const chunk = buildChunk(pts, start, Math.min(pts.length - 1, start + CHUNK_POINTS), surfaces, roadMat, vergeMat, field, bankMat)
+    const chunk = buildChunk(pts, start, Math.min(pts.length - 1, start + CHUNK_POINTS), surfaces, roadMat, vergeMat, field, bankMat, cutMat)
     const mid = pts[Math.min(pts.length - 1, start + CHUNK_POINTS / 2)]
     chunk.userData.center = new THREE.Vector3(mid.x, mid.elevationM, -mid.z)
     group.add(chunk)
@@ -193,10 +213,11 @@ export function buildRoadMesh(points: RoutePoint[], surfaces: SurfaceRun[] = [],
 
 function buildChunk(
   all: RoutePoint[], from: number, to: number, surfaces: SurfaceRun[], roadMat: THREE.Material[], vergeMat: THREE.Material, field?: TerrainField,
-  bankMat?: THREE.Material,
+  bankMat?: THREE.Material, cutMat?: THREE.Material,
 ): THREE.Group {
   const pts = all.slice(from, to + 1)
   const n = pts.length
+  const cutFace = field && cutMat && new RockCut(field, cutMat)
   const style = field?.landscape?.scenery
   // Split the ribbon at the preset metres, even for a run shorter than one
   // mesh step. Interpolate the existing cross-sections below so a cut can't
@@ -208,10 +229,11 @@ function buildChunk(
   const columns = field ? 3 : 2
   const vertices = (n + cuts.length) * columns
   const road = new Float32Array(vertices * 3)
-  const paint = style?.features.road && new Float32Array(vertices * 4)
+  const paint = field?.landscape?.metricRoad && new Float32Array(vertices * 4)
   const roadUv = new Float32Array(vertices * 2)
   const verge = new Float32Array(n * 4 * 3)
   const turf = style?.features.circuit && new Float32Array(n * 4)
+  const wheels = turf && new Float32Array(vertices * 3)
   const vergeMix = style?.features.verge && new Float32Array(n * 4 * 2)
   const tint = field && new Float32Array(vertices * 3)
   const gravel = field && new Float32Array(n * 8)
@@ -222,7 +244,7 @@ function buildChunk(
   const surfaceRow = (i: number, distanceM: number, half: number) => {
     const v = distanceM / TEXTURE_LENGTH_M
     // Narrow lanes keep the texture scale: they show the middle of the 7 m tile.
-    const section = paint && style ? roadSection(style, Math.max(0, distanceM)) : undefined
+    const section = style?.features.road ? roadSection(style, Math.max(0, distanceM)) : undefined
     // Finish the paint inside the wider road before reaching an unmarked lane.
     const strength = section?.kind === 'public' ? THREE.MathUtils.smoothstep(half, 2.65, 3) : 1
     for (let j = 0; j < columns; j++) {
@@ -230,8 +252,11 @@ function buildChunk(
       const u = j / (columns - 1)
       roadUv.set([0.5 + (u - 0.5) * half / ROAD_HALF_WIDTH, v], k * 2)
       if (paint) {
+        // Presets without surveyed sections keep the original centred dash.
+        // Narrow lanes only show edge lines where the full width permits them.
         const lines = section?.paint ?? 'dashed'
-        paint.set([(2 * u - 1) * half, half, lines === 'none' ? 0 : strength, lines === 'dashed' ? strength : 0], 4 * k)
+        const edge = section ? strength : THREE.MathUtils.smoothstep(half, 3.1, 3.4)
+        paint.set([(2 * u - 1) * half, half, lines === 'none' ? 0 : edge, lines === 'dashed' ? strength : 0], 4 * k)
       }
       if (tint) {
         const tone = (section?.kind === 'circuit' ? 0.72 : 1) + (paint ? 0.2 : 0.13) * valueNoise(distanceM / 14, u, 7)
@@ -265,6 +290,12 @@ function buildChunk(
     }
     const half = field?.landscape?.roadHalfWidth(p.distanceFromStartM) ?? ROAD_HALF_WIDTH
     const section = surfaceRow(i, p.distanceFromStartM, half)
+    if (wheels && section?.kind === 'circuit') {
+      const centre = racingLine(all, p.distanceFromStartM, nx, nz, half)
+      for (let j = 0; j < columns; j++) {
+        wheels.set([(2 * j / (columns - 1) - 1) * half - centre, p.distanceFromStartM, 1], (i * columns + j) * 3)
+      }
+    }
     for (let j = 0; j < columns; j++) {
       set(road, i * columns + j, (2 * j / (columns - 1) - 1) * half, y)
     }
@@ -275,6 +306,7 @@ function buildChunk(
     // Extend into the rendered triangles. Sample the identical path and field on
     // both sides of each chunk boundary to avoid cracks in the gravel ribbon.
     const edge = (side: number) => {
+      cutFace?.section(p.distanceFromStartM, px, pz, y, nx, nz, side, half)
       let offset = side * (outer + (field ? 0.16 + 0.11 * valueNoise(p.distanceFromStartM / 7, side) : 0))
       if (runoff) {
         const wide = side * (half + 3.55)
@@ -285,7 +317,9 @@ function buildChunk(
         const u = px + nx * side * 8, w = pz + nz * side * 8
         const built = field!.landscape!.built(u, w)
         const paved = THREE.MathUtils.smoothstep(built, 0.18, 0.6) * (1 - THREE.MathUtils.smoothstep(y, 1400, 1700))
-        const rock = THREE.MathUtils.smoothstep(y, 1930, 2380)
+        const map = field!.landscape!
+        const rock = map.karst ? .63 : map.limestone ? THREE.MathUtils.smoothstep(y, map.style.bareStart, map.style.bareFull)
+          : THREE.MathUtils.smoothstep(y, 1930, 2380)
         vergeMix.set([paved, rock, paved, rock], i * 8 + (side < 0 ? 0 : 4))
       }
       // The shoulder stays near road level; a bank (or a wall) drops to the ground.
@@ -367,6 +401,7 @@ function buildChunk(
   const roadGeo = new THREE.BufferGeometry()
   roadGeo.setAttribute('position', new THREE.BufferAttribute(road, 3))
   roadGeo.setAttribute('uv', new THREE.BufferAttribute(roadUv, 2))
+  if (wheels) roadGeo.setAttribute('wheelPath', new THREE.BufferAttribute(wheels, 3))
   if (paint) roadGeo.setAttribute('marking', new THREE.BufferAttribute(paint, 4))
   if (tint) roadGeo.setAttribute('color', new THREE.BufferAttribute(tint, 3))
   roadGeo.setIndex(roadIdx.flat())
@@ -390,6 +425,7 @@ function buildChunk(
   const vergeMesh = new THREE.Mesh(vergeGeo, vergeMat)
   roadMesh.receiveShadow = vergeMesh.receiveShadow = true
   group.add(roadMesh, vergeMesh)
+  cutFace?.addTo(group)
   if (bank && bankUv && bankMat) {
     const bankIdx: number[] = []
     for (let i = 0; i < n - 1; i++)
@@ -422,9 +458,9 @@ function alpineShoulder(material: THREE.Material) {
       float across = vMapUv.x;
       float along = vMapUv.y * 6.;
       float grain = dot(diffuseColor.rgb, vec3(.32, .53, .15));
-      float tuft = smoothstep(.5, .99, across + grain * .52 + .08 * sin(along * 2.3));
-      vec3 soil = mix(vec3(1.12,1.,.83),vec3(.69,.85,.39),tuft);
-      vec3 loose = diffuseColor.rgb * mix(soil, vec3(1.21,1.39,1.63),vVerge.y);
+      float tuft = smoothstep(.31, .87, across + grain * .85 + .08 * sin(along * 2.3));
+      vec3 soil = mix(vec3(.91,.97,1.06),vec3(.57,.84,.48),tuft);
+      vec3 loose = diffuseColor.rgb * mix(soil, vec3(1.05,1.22,1.52),vVerge.y);
       float joint = abs(fract(along / 1.15) - .5);
       float line = 1. - smoothstep(.014,.028 + fwidth(along),joint);
       float kerb = smoothstep(.15,.19,across) - smoothstep(.33,.37,across);
@@ -437,9 +473,14 @@ function alpineShoulder(material: THREE.Material) {
 
 // Signed offset and half-width interpolate independently of the repeating aggregate UVs.
 // Keep fragment widths in metres. fwidth attenuates subpixel paint at grazing angles.
-function metricPaint(material: THREE.Material) {
-  material.customProgramCacheKey = () => 'metric-asphalt-v1'
+function metricPaint(material: THREE.Material, asphalt?: THREE.Texture, coastal = false) {
+  material.customProgramCacheKey = () => asphalt ? 'pass-asphalt' : 'metric-asphalt-v1'
   material.onBeforeCompile = shader => {
+    if (asphalt) {
+      shader.uniforms.aggregate = { value: asphalt }
+      shader.uniforms.dust = { value: coastal ? 1 : 0 }
+      shader.fragmentShader = 'uniform sampler2D aggregate; uniform float dust;\n' + shader.fragmentShader
+    }
     shader.vertexShader = 'attribute vec4 marking; varying vec4 vMark;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMark = marking;')
     shader.fragmentShader = 'varying vec4 vMark;\n' +
@@ -449,12 +490,33 @@ function metricPaint(material: THREE.Material) {
         float edge = vMark.y - centre;
         float px = max(.002, fwidth(vMark.x));
         float longitudinal = fwidth(vMapUv.y * 32.);
+        ${asphalt ? `
+        // The large tile carries repairs. Offset the scan in metres so its
+        // longitudinal cracks drift independently of the wheel tracks.
+        float metres = vMapUv.y * 32.;
+        float drift = .12 * sin(metres * .13) + .043 * sin(metres * .47);
+        vec2 uvRoad = vec2(vMark.x + drift, metres) / vec2(3.9, 4.7);
+        float stone = texture2D(aggregate, uvRoad).g;
+        float grit = texture2D(aggregate, uvRoad.yx * vec2(.37, -.68)).r;
+        float wearBand = abs(abs(centre - vMark.y * .50) - .74 + drift * .55);
+        float polish = 1. - smoothstep(.04, .42, wearBand);
+        float repairs = smoothstep(.054, .112, grit);
+        // Only expose open fissures in worn patches of pavement.
+        float openSeam = smoothstep(.34, .82, repairs * .55 + .26 + .24 * sin(metres * .39 + centre));
+        float chips = clamp(1. + (stone - .087) * mix(2.4, 5.6, openSeam), .69, 1.52);
+        vec3 base = mix(diffuseColor.rgb, vec3(.115, .112, .108), .42);
+        base *= mix(vec3(1.), vec3(1.42,1.33,1.18), dust);
+        base *= (.93 + .14 * repairs - .13 * polish) * chips;
+        float margin = 1. - smoothstep(.02, .38, edge + .075 * repairs);
+        diffuseColor.rgb = mix(base, vec3(.18,.16,.13) * chips, margin * .62);
+        ` : ''}
         float blur = clamp(longitudinal * .5, .05, 2.);
         float dash = 1. - smoothstep(2. - blur, 2. + blur, abs(mod(vMapUv.y * 32. + 2., 8.) - 4.));
         dash = mix(dash, .5, smoothstep(1., 5., longitudinal));
         float stripe = (1. - smoothstep(.045, .066 + px, abs(edge - .19))) * vMark.z;
         stripe = max(stripe, (1. - smoothstep(.045, .066 + px, centre)) * vMark.w * dash);
         float wear = clamp(.64 + diffuseColor.r * 1.8, .6, .94);
+        ${asphalt ? 'wear *= clamp(.52 + 2.4 * stone + .16 * repairs, .45, 1.);' : ''}
         diffuseColor.rgb *= mix(vec3(1.24,1.14,1.04),vec3(1.),smoothstep(0.,.45,edge));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76,.735,.66), stripe * wear * min(1., .11 / px));
       `)

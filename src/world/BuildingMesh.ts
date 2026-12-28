@@ -30,7 +30,7 @@ const OVERHANG_M = 0.4
 const WINDOW_W = 0.9
 const WINDOW_H = 1.25
 const WINDOW_GAP = 2.8 // centre to centre
-const WINDOW_OUT = 0.04 // off the wall, so it never flickers into it
+const WINDOW_OUT = 0.04 // physical stand-off from the plaster
 const APRON_M = 0.9 // packed ground around houses on mapped routes
 const DETAIL_M = 300 // fine dressing (quoins, surrounds, sills, aprons) is drawn within this of a chunk's centre
 const WINDOW = 0x2f353c
@@ -47,6 +47,7 @@ class Builder {
   readonly entrances: (XZ & { nx: number; nz: number; floor: number; draw: (level: number) => void })[] = []
   private uv: number[] = []
   private surf: number[] = []
+  private layer: number[] = []
   constructor(readonly mapped: boolean) {}
   pos: number[] = []
   col: number[] = []
@@ -72,7 +73,8 @@ class Builder {
       this.c.copy(base).multiplyScalar(shade * tones[k])
       this.col.push(this.c.r, this.c.g, this.c.b)
       if (!this.mapped) continue
-      this.uv.push(0.5, 0.96)
+      this.uv.push(0, 1) // outside the openings, which stop at 232/256
+      this.layer.push(0)
       if (surface) {
         this.d.subVectors(p, surface.o)
         const [tu, tv] = TILE_M[surface.id]
@@ -85,6 +87,12 @@ class Builder {
     surface?: Surface, shades?: [number, number, number, number]) {
     this.tri(a, b, c, color, shade, facing, surface, shades && [shades[0], shades[1], shades[2]])
     this.tri(a, c, d, color, shade, facing, surface, shades && [shades[0], shades[2], shades[3]])
+  }
+
+  // Flag the preceding six vertices only. Keep the actual facade and its
+  // shadow fixed while separating the thin layers in camera depth.
+  facadeLayer(layer: 1 | 2 | 3) {
+    if (this.mapped) this.layer.fill(layer, this.layer.length - 6)
   }
 
   /** A closed box: `base` corners (4, any order around) from y0 to y1, all faces. */
@@ -103,6 +111,7 @@ class Builder {
   opening(corners: THREE.Vector3[], out: THREE.Vector3, tile: number, tint = 0xffffff) {
     const [a, b, c, d] = corners
     this.quad(a, b, c, d, tint, 1, out)
+    this.facadeLayer(tile === 3 ? 3 : 2)
     for (let i = this.pos.length / 3 - 6; i < this.pos.length / 3; i++) {
       const x = this.pos[3 * i], z = this.pos[3 * i + 2]
       this.uv[i * 2] = (tile * 128 + (x === a.x && z === a.z ? 8 : 120)) / 512
@@ -116,6 +125,7 @@ class Builder {
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3))
     if (this.mapped) {
       g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2))
+      g.setAttribute('facadeLayer', new THREE.Uint8BufferAttribute(this.layer, 1))
       g.setAttribute('surface', new THREE.Float32BufferAttribute(this.surf, 3))
     }
     g.computeVertexNormals()
@@ -422,6 +432,7 @@ function doorway(b: Builder, fine: Builder, at: (dx: number, y: number, depth?: 
     const m = dress.surround != null ? 0.15 : 0.08
     fine.quad(at(-DOOR_HALF_M - m, bottom, front - 0.015), at(DOOR_HALF_M + m, bottom, front - 0.015),
       at(DOOR_HALF_M + m, top + m, front - 0.015), at(-DOOR_HALF_M - m, top + m, front - 0.015), dress.surround ?? 0x4a3828, shade, out)
+    fine.facadeLayer(1)
     if (dress.field.landscape?.scenery?.features.village) {
       const lintel = top + m
       fine.quad(at(-0.8, lintel, 0.09), at(0.8, lintel, 0.09), at(0.8, lintel + 0.13, 0.09),
@@ -564,6 +575,7 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
             const m = 0.13
             fine.quad(at(-width - m, bottom - 0.12, -0.02), at(width + m, bottom - 0.12, -0.02),
               at(width + m, y1 + 0.16, -0.02), at(-width - m, y1 + 0.16, -0.02), dress.surround, shade, out)
+            fine.facadeLayer(1)
           }
           if (dress) {
             // A stone sill under each window, sloping off the wall.
@@ -590,12 +602,14 @@ function addBuilding(b: Builder, ring: XZ[], shape: ReturnType<typeof footprintS
               const u = side * (hw + 0.04), t = side * (hw + 0.36)
               b.quad(at(u, bottom, 0.025), at(t, bottom, 0.06), at(t, y1, 0.06), at(u, y1, 0.025),
                 dress?.shutter ?? 0x445848, shade, out, wallSurface(p, ex, ez, floor, Pattern.Boards), [0.55, 0.94, 1.2, 0.8])
+              b.facadeLayer(2)
             }
           }
           continue
         }
         b.quad(v(cx - ex * hw, y0, cz - ez * hw), v(cx + ex * hw, y0, cz + ez * hw), v(cx + ex * hw, y1, cz + ez * hw), v(cx - ex * hw, y1, cz - ez * hw),
           tall ? CHURCH_WINDOW : WINDOW, 1, out)
+        b.facadeLayer(2)
       }
     }
   }
@@ -937,9 +951,21 @@ export function buildBuildings(footprints: Footprint[], field: TerrainField, reg
     material.addEventListener('dispose', () => atlas.dispose())
     material.onBeforeCompile = (shader) => {
       shader.uniforms.surfaceAtlas = { value: atlas }
-      shader.vertexShader = 'attribute vec3 surface;\nvarying vec3 vSurface;\n' + shader.vertexShader
+      shader.vertexShader = 'attribute float facadeLayer; attribute vec3 surface;\nvarying vec3 vSurface;\n' + shader.vertexShader
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = surface;')
+        .replace('#include <project_vertex>', `
+          #include <project_vertex>
+          // At 200 m one 24-bit depth step already spans 2.4 cm. Keep a
+          // few representable steps between wall, surround, pane and door.
+          gl_Position.z -= facadeLayer * gl_Position.w * (6.0 / 16777216.0);
+        `)
       shader.fragmentShader = SURFACE_GLSL + shader.fragmentShader
+        .replace('#include <map_fragment>', `
+          // Only openings sample the window atlas. All other faces use
+          // their own surface patterns and have a constant UV at y=1.
+          vec4 opening = texture2D(map, vMapUv);
+          if (vMapUv.y < .95) diffuseColor *= opening;
+        `)
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = surfaceDetail(diffuseColor.rgb);')
     }
     filterShadows(material)

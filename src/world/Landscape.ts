@@ -1,7 +1,11 @@
+import { regionFor } from './regional'
 import { routeFingerprint } from '../route/fingerprint'
 import { bakeGeology } from './geology'
 import { sceneryFor, type Scenery } from './environment/Scenery'
 import { loadParcels, type Parcels } from './parcels'
+import asphaltUrl from './assets/pass-asphalt.jpg?url'
+import cliffUrl from './assets/pass-rock.jpg?url'
+import stoneUrl from './assets/pass-stone.jpg?url'
 import twigUrl from './assets/fir-twig.png?url'
 import firModelUrl from './assets/fir-near.glb?url'
 import type { FirModel } from './firModel'
@@ -76,6 +80,12 @@ export async function loadLandscape(id: string | undefined, route: RoutePoint[],
         .map(r => [r.from, r.to === 'end' ? Infinity : r.to, r.widthM!]),
     } : environment)
     landscape.scenery = scenery
+    // Procedural branch trees provide their own wood, foliage and distant
+    // silhouettes. Only edit this ride's resolved plan, never the region.
+    if (landscape.detailed) {
+      landscape.assets.coniferViews = landscape.assets.broadleafViews = false
+      landscape.assets.closeConiferM = 0
+    }
     // Parcels bring their own relief so switching them off restores the original image too.
     const staged = scenery?.features.parcels ? await loadParcels(id!, hash, route) : undefined
     landscape.parcels = staged?.parcels
@@ -169,6 +179,10 @@ export async function loadLandscapeAssets(landscape: Landscape, loaders = landsc
       catch (error) { warn(`Optional landscape asset ${key} unavailable; keeping existing appearance`, error) }
     })())
   }
+  const pass = landscape.mountainPass && a.groundDetail
+  optional(landscape.detailed && a.groundDetail, 'asphalt', value => { landscape.asphalt = value })
+  optional(pass, 'cliff', value => { landscape.cliff = value })
+  optional(pass, 'masonry', value => { landscape.masonry = value })
   optional(a.groundDetail, 'groundDetail', value => { landscape.surfaceMap = value })
   optional(a.groundColour, 'groundColour', value => { landscape.surfaceColour = value })
   optional(a.coniferViews, 'coniferViews', value => { landscape.firViews = value })
@@ -191,6 +205,9 @@ async function groundTexture(url: string, colour = false) {
   return texture
 }
 const landscapeAssetLoaders = {
+  asphalt: () => groundTexture(asphaltUrl, true),
+  cliff: () => groundTexture(cliffUrl, true),
+  masonry: () => groundTexture(stoneUrl, true),
   groundDetail: () => groundTexture(groundUrl),
   groundColour: () => groundTexture(chromaUrl, true),
   coniferViews: () => assetImage(firUrl),
@@ -202,7 +219,27 @@ const landscapeAssetLoaders = {
 
 /** World space metres, positive z south. Encoded by scripts/gen-landscape.py. */
 export class Landscape {
+  readonly waveTime = { value: 0 }
   scenery?: Scenery
+  // Shared rendering for every validated preset. Imports and missing or stale
+  // manifests retain their independent asset plan.
+  get detailed() { return !!this.scenery }
+  get region() { return regionFor(this.scenery?.id) }
+  get mountainPass() { return this.detailed && this.style.mountainPass }
+  // A preset with no section data uses the generic markings. On routes
+  // with sections the road switch controls the complete custom surface.
+  get metricRoad() { return !!this.scenery && (this.scenery.features.road || !this.scenery.roads.length) }
+  get enhancedLighting() { return this.scenery?.features.lighting ?? this.detailed }
+  get rockBand() {
+    if (this.karst) return new THREE.Vector2(150, 660)
+    if (this.limestone) return new THREE.Vector2(this.style.bareStart, this.style.bareFull)
+    return new THREE.Vector2(1980, 2420)
+  }
+  get karst() { return this.detailed && this.environment.style === 'gorge' }
+  get limestone() { return this.detailed && this.environment.style === 'limestone' }
+  asphalt?: THREE.Texture
+  cliff?: THREE.Texture
+  masonry?: THREE.Texture
   /** Staged agricultural parcels (step 13), when the route's manifest enables them. */
   parcels?: Parcels
   readonly environment
@@ -261,6 +298,9 @@ export class Landscape {
   disposeRelief() {
     this.firModel?.dispose()
     this.rock?.dispose()
+    this.asphalt?.dispose()
+    this.cliff?.dispose()
+    this.masonry?.dispose()
     this.surfaceColour?.dispose()
     this.surfaceMap?.dispose()
     this.geology?.dispose()

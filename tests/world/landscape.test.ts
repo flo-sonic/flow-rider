@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { buildRoute, routeProjection } from '../../src/route/RouteBuilder'
+import { PRESETS } from '../../src/route/presets'
 import file from '../../src/route/presets/stelvio.json'
 import buildings from '../../src/route/presets/buildings/stelvio.json'
 import { buildBuildings, disposeBuildings } from '../../src/world/BuildingMesh'
@@ -34,7 +35,48 @@ const path = new RoutePath(points)
 const map = (await loadLandscape('stelvio', raw))!
 const field = new TerrainField(path.densify(5, 100), map)
 
+describe.each(['sa-calobra', 'alpe-dhuez', 'stelvio', 'zoncolan', 'mont-ventoux', 'tourmalet'])('mountain pass %s', id => {
+  it('keeps exposed cuts outside all road legs, including stacked switchbacks', async () => {
+    const route = PRESETS.find(p => p.id === id)!
+    const landscape = (await loadLandscape(id, route.points))!
+    expect(landscape.mountainPass).toBe(true)
+    expect(landscape.east[49] - landscape.east[48]).toBe(60)
+    landscape.cliff = new THREE.Texture()
+    const ride = new RoutePath(roundRoadBends(new RoutePath(smoothRoutePoints(route.points))))
+    const terrain = new TerrainField(ride.densify(5, 100), landscape)
+    const road = buildRoadMesh(ride.densify(ROAD_STEP_M, 100), [], 1, terrain)
+    const paint = (road.children[0].children[0] as THREE.Mesh).geometry.attributes.marking
+    expect(paint.getZ(0)).toBe(id === 'zoncolan' ? 0 : 1)
+    expect(paint.getW(0)).toBe(['sa-calobra', 'zoncolan'].includes(id) ? 0 : 1)
+    let closest = Infinity
+    road.traverse(mesh => {
+      if (!(mesh instanceof THREE.Mesh) || mesh.name !== 'rock-cut') return
+      const { position, uv } = mesh.geometry.attributes
+      expect(uv.array.every(Number.isFinite)).toBe(true)
+      for (const i of new Set<number>(mesh.geometry.index.array)) {
+        const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+        if (y >= terrain.surfaceAt(x, z)) closest = Math.min(closest, terrain.distanceToEdge(x, z, 25))
+      }
+    })
+    expect(closest).toBeGreaterThan(.8)
+    expect(closest).toBeLessThan(12)
+  }, 20000)
+})
+
 describe('Stelvio corridor', () => {
+  it('retains the flower petal mask when wind and distance fading are both active', () => {
+    const ground = new GroundDetail(points, field, new Wind())
+    const flowers = ground.group.getObjectByName('flower') as THREE.InstancedMesh
+    const material = flowers.material as THREE.MeshLambertMaterial
+    const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms
+    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+    expect(shader.vertexShader).toContain('uSwayHeight')
+    expect(shader.vertexShader).toContain('instanceColor, petalMask')
+    expect(shader.fragmentShader).toContain('vGroundOpacity')
+    expect(material.side).toBe(THREE.DoubleSide)
+    ground.dispose()
+  })
+
   it('keeps every Stelvio asphalt and gravel triangle facing up, including the tightest hairpins', () => {
     const road = buildRoadMesh(path.densify(ROAD_STEP_M, 100), [], 1, field)
     let minimum = Infinity
@@ -279,6 +321,40 @@ describe('Stelvio corridor', () => {
     expect(worst, 'height over road at ' + where).toBeLessThan(0)
   }, 20000)
 
+  it('blends distant terrain over the drawn skyline without exposing the page behind the canvas', () => {
+    const terrain = new TerrainMesh(field)
+    terrain.update(0, 0, Infinity)
+    const tiles = terrain.group.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>[]
+    const material = tiles[0].material
+    expect(material.alphaToCoverage).toBe(false)
+    expect(material.transparent).toBe(false)
+    expect(material.blending).toBe(THREE.CustomBlending)
+    expect(material.blendSrcAlpha).toBe(THREE.OneFactor)
+    expect(material.blendDstAlpha).toBe(THREE.OneMinusSrcAlphaFactor)
+    const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms
+    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+    expect(shader.fragmentShader).toContain('gl_FragColor.a = coverage')
+    expect(shader.fragmentShader).not.toContain('float dither')
+    for (const x of [0, 310]) {
+      terrain.update(x, 0, 0)
+      let early = 0, late = 0
+      for (const tile of tiles) {
+        tile.geometry.computeBoundingBox()
+        const { min, max } = tile.geometry.boundingBox!
+        const end = Math.hypot(Math.max(Math.abs(min.x - x), Math.abs(max.x - x)), Math.max(Math.abs(min.z), Math.abs(max.z)))
+        if (end > 650) {
+          expect(tile.renderOrder).toBeGreaterThan(20)
+          late++
+        } else if (end < 400) {
+          expect(tile.renderOrder).toBeLessThan(10)
+          early++
+        }
+      }
+      expect(early * late).toBeGreaterThan(0)
+    }
+    terrain.dispose()
+  })
+
   it('joins terrain tiles with the same height, shading and texture coordinates', () => {
     const terrain = new TerrainMesh(field)
     terrain.update(0, 0, Infinity)
@@ -317,6 +393,30 @@ describe('Stelvio corridor', () => {
     }
     for (const pattern of [1, 2, 3, 6, 8]) expect(patterns).toContain(pattern)
     expect(patterns.has(4) || patterns.has(5)).toBe(true)
+    disposeBuildings(built.group)
+  }, 20000)
+
+  it('separates painted trim, panes and doors from the wall without moving their shadow geometry', () => {
+    const mid = raw[Math.floor(raw.length / 2)]
+    const built = buildBuildings(decodeBuildings(buildings, raw), field, regionAt(mid.lat, mid.lon))
+    const levels = new Set<number>()
+    for (const child of built.group.children) {
+      const { uv, facadeLayer, position } = (child as THREE.Mesh).geometry.attributes
+      expect(facadeLayer.count).toBe(position.count)
+      for (let i = 0; i < facadeLayer.count; i++) {
+        const layer = facadeLayer.getX(i)
+        levels.add(layer)
+        if (uv.getY(i) < .95 && layer !== (uv.getX(i) < .75 ? 2 : 3)) {
+          throw Error('Opening at wrong depth')
+        }
+        if (i % 3 && facadeLayer.getX(i - 1) !== layer) throw Error('Split depth within a triangle')
+      }
+    }
+    expect(levels).toEqual(new Set([0, 1, 2, 3]))
+    const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms
+    const mat = (built.group.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>).material
+    mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+    expect(shader.vertexShader).toContain('gl_Position.z -= facadeLayer * gl_Position.w')
     disposeBuildings(built.group)
   }, 20000)
 
@@ -393,6 +493,39 @@ describe('Stelvio corridor', () => {
     disposeBuildings(built.group)
   }, 20000)
 
+  it('keeps all branch and trunk batches registered with their shadow crowns while approaching', () => {
+    const forest = new Forest(points, field, map, new Wind())
+    const camera = new THREE.PerspectiveCamera()
+    const at = new THREE.Vector3(), tangent = new THREE.Vector3()
+    const batch = (name: string) => forest.group.getObjectByName(name) as THREE.InstancedMesh
+    const seen = new Set<string>()
+    for (const distance of [7650, 7700, 8000, 8050, 8100]) {
+      path.sample(distance, at, tangent)
+      camera.lookAt(tangent)
+      forest.update(distance, camera, 0)
+      for (const kind of ['spruce', 'larch', 'broadleaf']) {
+        const crown = batch(kind), wood = batch(kind + '-frame'), foliage = batch(kind + '-near')
+        const roots = new Set<string>()
+        const m = new THREE.Matrix4()
+        for (let i = 0; i < crown.count; i++) {
+          crown.getMatrixAt(i, m)
+          roots.add(m.elements.join(','))
+        }
+        expect(wood.count).toBe(foliage.count)
+        for (let i = 0; i < wood.count; i++) {
+          wood.getMatrixAt(i, m)
+          const key = m.elements.join(',')
+          foliage.getMatrixAt(i, m)
+          expect(m.elements.join(',')).toBe(key)
+          expect(roots.has(key)).toBe(true)
+          seen.add(kind)
+        }
+      }
+    }
+    expect(seen.size).toBe(3)
+    forest.dispose()
+  })
+
   it('keeps individual tree geometry and scale across the former 74–110 m switch', () => {
     const forest = new Forest(points, field, map, new Wind())
     const camera = new THREE.PerspectiveCamera()
@@ -404,7 +537,9 @@ describe('Stelvio corridor', () => {
       const visible = new Map<string, { geometry: THREE.BufferGeometry, matrix: THREE.Matrix4, range: number }>()
       for (const child of forest.group.children) {
         const mesh = child as THREE.InstancedMesh
-        if (!(mesh.material instanceof THREE.MeshBasicMaterial) || mesh.name === 'scrub') continue
+        // All three layers now use MeshBasicMaterial. Track the persistent
+        // crown by name so a nearby spray cannot overwrite the same root.
+        if (!['spruce', 'larch', 'broadleaf'].includes(mesh.name)) continue
         for (let i = 0; i < mesh.count; i++) {
           const matrix = new THREE.Matrix4()
           mesh.getMatrixAt(i, matrix)

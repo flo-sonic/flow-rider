@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { environmentStyle, roadHalfWidth, routeEnvironment } from '../../src/world/environment/Environment'
+import { environmentStyle, importedEnvironment, roadHalfWidth, routeEnvironment, styleOf } from '../../src/world/environment/Environment'
 import { PRESETS } from '../../src/route/presets'
 import { routeFingerprint, loadLandscape, hasLandscape } from '../../src/world/Landscape'
 import hashes from './route-hashes.json'
@@ -55,6 +55,16 @@ describe('regional environment migration', () => {
     }
     expect(environmentStyle('flanders').broadleafBelow).toBeGreaterThan(8000)
   })
+  it('keeps individual mountain palettes and tree limits out of neighbouring routes and imports', () => {
+    const imported = styleOf(importedEnvironment([{ lat: 44.17, lon: 5.28, elevationM: 1885 }]))
+    const ventoux = environmentStyle('mont-ventoux')
+    expect(ventoux.treeline).toBeLessThan(ventoux.bareFull)
+    expect(ventoux.bareFull).toBeLessThan(imported.bareFull)
+    expect(ventoux.stone).not.toEqual(imported.stone)
+    expect(environmentStyle('zoncolan').broadleafBelow).toBeLessThan(environmentStyle('stelvio').broadleafBelow)
+    expect(environmentStyle('tourmalet').treeline).toBeLessThan(2100)
+  })
+
   it('narrows the Flemish cobbled climbs and tapers smoothly, leaving other roads at 7 m', () => {
     const flanders = routeEnvironment('flanders')
     for (const id of ['stelvio', 'alpe-dhuez', 'tourmalet']) expect(roadHalfWidth(routeEnvironment(id), 5000)).toBe(3.5)

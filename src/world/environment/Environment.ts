@@ -3,7 +3,9 @@ import profiles from './profiles.json'
 import { regionAt, type Region } from '../buildings'
 
 export type EnvironmentStyle = typeof profiles.styles.alpine
-export type RouteEnvironment = Omit<typeof profiles.routes.stelvio, 'hairpinLabel' | 'ridgeStepM' | 'reliefSize'> & {
+export type RouteEnvironment = Omit<typeof profiles.routes.stelvio, 'hairpinLabel' | 'ridgeStepM' | 'reliefSize' | 'styleOverrides'> & {
+  /** Apply only on this route. Keep imported routes and their cached colours independent. */
+  styleOverrides?: Partial<EnvironmentStyle>
   ridgeStepM?: number
   reliefSize?: number
   hairpinLabel: string | null
@@ -21,7 +23,8 @@ export function environmentStyle(id?: string): EnvironmentStyle {
   return styleOf(routeEnvironment(id))
 }
 export function styleOf(env?: RouteEnvironment): EnvironmentStyle {
-  return (profiles.styles as Record<string, EnvironmentStyle>)[env?.style ?? 'alpine'] ?? profiles.styles.alpine
+  const style = (profiles.styles as Record<string, EnvironmentStyle>)[env?.style ?? 'alpine'] ?? profiles.styles.alpine
+  return env?.styleOverrides ? { ...style, ...env.styleOverrides } : style
 }
 
 /**

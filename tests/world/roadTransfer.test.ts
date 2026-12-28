@@ -85,8 +85,10 @@ describe.each(['mosel', 'flanders', 'paris-roubaix'] as const)('%s road ribbon',
     const map = (await loadLandscape(id, route.points))!
     const path = new RoutePath(roundRoadBends(new RoutePath(smoothRoutePoints(route.points))))
     const field = new TerrainField(path.densify(5, 100), map)
-    // Only the unchanged concrete tile needs a canvas. Exercise real sett data.
-    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) })
+    // Only the concrete tile needs a canvas. Exercise real sett data.
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({
+      fillRect() {}, getImageData: () => ({ data: new Uint8ClampedArray(256 * 512 * 4) }), putImageData() {},
+    }) }) })
     try {
       const road = buildRoadMesh(path.densify(ROAD_STEP_M, 100), route.surfaces, 1, field)
       expect(road.userData.settChunks).toBeGreaterThan(0)

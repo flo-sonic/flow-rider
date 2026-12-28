@@ -75,8 +75,43 @@ checksummed Poly Haven CC0 albedo JPEGs. Source URLs and licensing are recorded 
 
 Route configuration can set `ridgeStepM` to 60 or 90 and `reliefSize` to 2048 or 3072.
 The offline generator keeps its signed-height payload, route hash and projection contract.
-Only Stelvio currently opts into the denser ridge sampling and larger colour map.
+The six mountain routes, Chianti, Mosel and the Nürburgring use 60 m ridge spacing.
+Stelvio also uses the larger colour map. The other four presets use 90 m spacing.
 Regional `assets.groundDetail` and `surfaceReliefM` settings control the nearby material.
+
+Validated presets use procedural branch trees, ground detail, weather lighting and textured
+asphalt. The regional `mountainPass` flag adds relief shading, rock cuts and masonry.
+Use `styleOverrides` on a route in `profiles.json` for local variations such as the tree line
+and stone colour. The generator and renderer both apply these as a shallow overlay on the
+style. This leaves imported routes and other presets using that style unchanged.
+After changing bake inputs, regenerate only the affected landscape packages, for example
+`python3 scripts/gen-world.py --route zoncolan tourmalet mont-ventoux --publish`.
+For a visual check, run `ROUTE=tourmalet VIEWS=7500,13000,17500 node scripts/flagship/run.mjs reports/tourmalet shots`.
+Add `WEATHER=1` for seven lighting and weather conditions per location. The runner checks
+the canvas before JPEG encoding and reports any pixels that reveal the page behind the terrain.
+For all 13 presets, the same runner supports `bench` and `motion` at the distances in
+`previews.json` using `STATIONS`.
+
+### Regional scenery
+
+The three hilly regional routes use gentler relief shading without alpine rock cuts or snow.
+Changing ridge spacing requires rebuilding the landscape and its relief. Changing only
+the colour palette needs a relief bake, including the second image on parcel routes.
+
+The seven regional presets use `src/world/regional.ts` for illustrative roadside planting.
+Their manifests and route fingerprints are checked before planting. The renderer excludes
+buildings, water, mapped crops and the carriageway from new roadside rows. The direction
+and colour of the ripples on the Mosel and Oosterschelde are simulated. The river samples
+the baked terrain to approximate reflections of the banks.
+
+For a quick visual review of cypresses, vineyard slopes, the river bend and the storm barrier,
+run the following from the repository root.
+
+```sh
+ROUTE=chianti VIEWS=18730 node scripts/flagship/run.mjs reports/chianti shots
+ROUTE=mosel VIEWS=8200,23000 node scripts/flagship/run.mjs reports/mosel shots
+ROUTE=oosterschelde VIEWS=4200 node scripts/flagship/run.mjs reports/oosterschelde shots
+```
 
 ## Natural fir canopy
 

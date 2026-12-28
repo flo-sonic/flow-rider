@@ -114,9 +114,10 @@ describe('staged parcels (step 13)', () => {
 
 describe('regional switches (steps 13 and 14)', () => {
   it('load the staged manifests and refuse switches a route has no data for', async () => {
+    const pass = ['road', 'verge', 'lighting', 'streaming']
     const expected: Record<string, string[]> = {
-      chianti: ['parcels', 'families'], 'richmond-park': ['parkland', 'families'], 'mont-ventoux': ['geology'],
-      tourmalet: ['geology', 'families'], 'sa-calobra': ['geology', 'families'], 'alpe-dhuez': ['walls'], zoncolan: ['walls'],
+      chianti: ['parcels', 'families'], 'richmond-park': ['parkland', 'families'], 'mont-ventoux': ['geology', ...pass],
+      tourmalet: ['geology', 'families', ...pass], 'sa-calobra': ['geology', 'families', ...pass], 'alpe-dhuez': ['walls', ...pass], zoncolan: ['walls', ...pass],
       mosel: ['road', 'setts', 'parcels', 'water', 'families'], flanders: ['setts', 'parcels', 'families'],
     }
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -146,7 +147,8 @@ describe('regional treatments (step 14)', () => {
     expect(routeEnvironment('chianti')!.style).toBe('mediterranean')
     const { geology: g1, ...gorge } = profiles.styles.gorge
     const { geology: g2, ...mediterranean } = profiles.styles.mediterranean
-    expect(gorge).toEqual(mediterranean)
+    expect(mediterranean.mountainPass).toBe(false)
+    expect(gorge).toEqual({ ...mediterranean, mountainPass: true })
     expect(g1.exposedFull).toBeLessThan(700)
     expect(styleOf(routeEnvironment('mont-ventoux')).geology.exposedFull).toBeLessThan(1910)
     const heights = Int16Array.from({ length: 9 }, (_, i) => (i === 4 ? 1200 : 900) + i * 40)

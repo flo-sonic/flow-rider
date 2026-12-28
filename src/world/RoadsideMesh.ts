@@ -95,7 +95,7 @@ function wallGeometry(path: RoutePath, a: number, b: number, side: Side, mapped:
   const fit = !!(features?.geology || features?.walls)
   // With `walls`, tall drops keep 2.6–3.2 m of masonry under the coping and continue as rock
   // fill to the ground: two more vertices per step, the bank's top and toe.
-  const bank = !!features?.walls
+  const bank = !!features?.walls || !!field?.landscape?.mountainPass
   const V = bank ? 6 : 4
   const drains: number[] = []
   const pos: number[] = []
@@ -148,7 +148,7 @@ function wallGeometry(path: RoutePath, a: number, b: number, side: Side, mapped:
     const shade = 0.82 + hash(d) * 0.3
     c.setRGB(0.55 * shade, 0.53 * shade, 0.49 * shade)
     if (mapped) {
-      const u = ends ? d / 9 + 0.18 * Math.sin(d / 11) : d / 4
+      const u = field?.landscape?.masonry ? d / 2.45 : ends ? d / 9 + 0.18 * Math.sin(d / 11) : d / 4
       // Courses at the same scale on every face: half a unit per metre.
       uv.push(u, fit ? 0.475 - (cap - base) * 0.5 : 0, u, 0.475, u, 0.7, u, 0.7 + (cap - wallFootY) * 0.5)
       // Rock fill: the same stones at three times the size.
@@ -199,6 +199,13 @@ function wallGeometry(path: RoutePath, a: number, b: number, side: Side, mapped:
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   if (mapped) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  if (field?.landscape?.masonry) {
+    // Keep the end caps and drains on masonry and use a separate material
+    // weight on the two fill vertices of each section.
+    const weights = new Float32Array(pos.length / 3)
+    if (bank) for (let i = 0; i < ds.length; i++) weights.fill(1, i * V + 4, i * V + 6)
+    g.setAttribute('fillWeight', new THREE.BufferAttribute(weights, 1))
+  }
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
   g.setIndex(idx)
   g.computeVertexNormals()
@@ -360,12 +367,16 @@ function paintObject(path: RoutePath, paint: Paint, field?: TerrainField): THREE
     const a = i * 2
     if (i < 4) idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
   }
+  // Fit the painted word to a few metres of road and let the aggregate show through.
+  const pass = field?.landscape?.mountainPass
+  if (pass) for (let i = 1; i < uv.length; i += 2) uv[i] = 0.5 + (uv[i] - 0.5) * 2.1
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   geo.setIndex(idx)
   geo.computeVertexNormals()
   const mat = new THREE.MeshStandardMaterial({
+    opacity: pass ? 0.36 + hash(centre) * 0.26 : 1,
     map: paintTexture(paint.text), transparent: true, depthWrite: false, roughness: 0.85, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
   })
@@ -394,8 +405,55 @@ export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[
     return g
   }
   const railMat = new THREE.MeshStandardMaterial({ color: 0xb9bdc2, metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide })
+  // Pick up diffuse sky on upward-facing corrugations. The existing
+  // surface grain gives the metal a mottled zinc finish at riding range.
+  const grain = field?.landscape?.detailed && field.landscape.surfaceMap
+  if (grain) {
+    railMat.customProgramCacheKey = () => 'galvanized-rail'
+    railMat.onBeforeCompile = shader => {
+      shader.uniforms.zinc = { value: grain }
+      shader.vertexShader = 'varying vec3 vMetal;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\n vMetal = position;')
+      shader.fragmentShader = 'uniform sampler2D zinc; varying vec3 vMetal;\n' +
+        shader.fragmentShader.replace('#include <normal_fragment_maps>', `
+          #include <normal_fragment_maps>
+          float fleck = texture2D(zinc, vMetal.xz * .38 + vMetal.y * vec2(.15, .55)).g;
+          float sky = .5 + .5 * dot(normal, viewMatrix[1].xyz);
+          diffuseColor.rgb *= mix(vec3(.48,.43,.37), vec3(.90,1.,1.14), sky) * (.63 + .63 * fleck);
+        `)
+    }
+  }
   const fitWall = !!(field?.landscape?.scenery?.features.geology || field?.landscape?.scenery?.features.walls)
-  const wallMat = new THREE.MeshLambertMaterial({ map: mapped ? masonry(fitWall) : null, vertexColors: true, side: THREE.DoubleSide, flatShading: true })
+  const stone = field?.landscape?.masonry
+  const cliff = field?.landscape?.cliff
+  const wallMat = new THREE.MeshLambertMaterial({
+    map: stone?.clone() ?? (mapped ? masonry(fitWall) : null), vertexColors: true, side: THREE.DoubleSide, flatShading: true,
+  })
+  if (stone) {
+    // Mute the warm mortar and lighten the limestone on Mallorca.
+    wallMat.color.setHex(field?.landscape?.karst ? 0xfff9ef : 0xe7efff)
+    wallMat.bumpMap = wallMat.map
+    wallMat.bumpScale = 0.045
+    wallMat.customProgramCacheKey = () => cliff ? 'pass-masonry' : 'masonry'
+    wallMat.onBeforeCompile = shader => {
+      if (cliff) shader.uniforms.cliff = { value: cliff }
+      shader.vertexShader = 'attribute float fillWeight; varying float vFill;\n' +
+        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFill = fillWeight;')
+      shader.fragmentShader = 'varying float vFill;\n' + (cliff ? 'uniform sampler2D cliff;\n' : '') +
+        shader.fragmentShader.replace('#include <map_fragment>', `
+          #include <map_fragment>
+          diffuseColor.rgb = diffuseColor.rgb * .81 + vec3(.064, .067, .071);
+          ${cliff ? `
+          // The fill below the retaining wall is fractured rock. The top
+          // has a lighter coping.
+          vec3 mineral = texture2D(cliff, vMapUv).rgb * vec3(1.0, 1.39, 2.);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mineral * 1.65, vFill);
+          float cap = smoothstep(.91, .99, min(vColor.b, vColor.r));
+          diffuseColor.rgb = mix(diffuseColor.rgb, .18 + .55 * mineral, cap);
+          ` : ''}
+        `)
+    }
+  }
   const postMat = new THREE.MeshStandardMaterial({ color: 0x8e9297, metalness: 0.5, roughness: 0.5 })
 
   const scenery = field?.landscape?.scenery
@@ -414,7 +472,7 @@ export function buildRoadside(path: RoutePath, barriers: Barrier[], signs: Sign[
       const pieceEnd = a + PIECE_M
       const b = fitWall && bar.kind === 'wall' && bar.toM - pieceEnd < STEP_M ? bar.toM : Math.min(bar.toM, pieceEnd)
       if (b - a < STEP_M) continue
-      const mesh = bar.kind === 'rail'
+      const mesh = bar.kind === 'rail' && !field?.landscape?.karst
         ? new THREE.Mesh(railGeometry(path, a, b, bar.side, field), railMat)
         : new THREE.Mesh(wallGeometry(path, a, b, bar.side, mapped, field, fitWall ? bar : undefined), wallMat)
       mesh.castShadow = mesh.receiveShadow = true

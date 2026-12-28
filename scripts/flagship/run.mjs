@@ -21,11 +21,8 @@ const longRide = mode === 'endurance'
 if (mode === 'traverse' && !env.ROUTE) throw Error('Set ROUTE for traverse')
 if (longRide && !env.ROUTE) throw Error('Set ROUTE for endurance')
 const routes = env.ROUTE ? [env.ROUTE] : ['stelvio','nurburgring']
-// Allow road-transfer reviews without changing the joint qualification queue.
-const allowed = ['stelvio','nurburgring']
-if (['shots','motion','bench'].includes(mode)) allowed.push('mosel','flanders','paris-roubaix','oosterschelde')
-// Steps 13 and 14 review the remaining presets as still images only.
-if (mode === 'shots' && env.VIEWS) allowed.push(...Object.keys(plans).filter(id => !allowed.includes(id)))
+// Review any preset individually. Keep the paired qualification queue unchanged.
+const allowed = ['shots','motion','bench'].includes(mode) ? Object.keys(plans) : ['stelvio','nurburgring']
 if (routes.some(id => !allowed.includes(id))) throw Error('Unsupported route for ' + mode)
 const config = { mode, seconds: Number(env.SECONDS_TEST || 30), warm: Number(env.WARM || 10),
   speed: Number(env.SPEED || 8), step: Number(env.STEP || 4), sweep: mode === 'sweep' }
@@ -162,6 +159,9 @@ async function run(dir, name, id, point, scale, index) {
           record.weather ??= []
           const clip = []
           for (const { jpg, frames, ...view } of views) {
+            if (name === 'candidate' && view.translucentPixels) {
+              errors.push(`${view.translucentPixels} translucent pixels at ${m} m in ${view.label}`)
+            }
             await writeFile(join(out,`${name}-${id}-${m}-${view.label}.jpg`), Buffer.from(jpg, 'base64'))
             record.weather.push({ m, ...view })
             clip.push(...frames)
