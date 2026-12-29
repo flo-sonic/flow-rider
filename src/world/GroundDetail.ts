@@ -11,7 +11,7 @@ import { ROAD_HALF_WIDTH } from './RoadMesh'
 import { forestDensity } from './ScenerySpawner'
 import { edgeScale, slotCentres, slotsNear } from './slotWindow'
 import type { Wind } from './sway'
-import type { TerrainField } from './TerrainMesh'
+import { RIVER_VERGE_M, type TerrainField } from './TerrainMesh'
 
 // The ground within ~20 m of the road, where most of what the rider sees is: grass tufts,
 // flowers and boulders. Same streaming scheme as the trees, on a finer grid and a smaller
@@ -314,6 +314,12 @@ export class GroundDetail {
     return r < 0.1 ? 'boulder' : r < 0.1 + flowers ? 'flower' : 'tuft'
   }
 
+  // The riverbank leaves a dry verge even where a coarse cover cell spans the path.
+  private wet(x: number, z: number) {
+    const map = this.field.landscape
+    return map && map.water(x, z) > .3 && (!map.river || this.field.distanceToEdge(x, z, 16) > RIVER_VERGE_M)
+  }
+
   private placements(s: number): Placement[] {
     const cached = this.cache.get(s)
     if (cached) return cached
@@ -348,7 +354,7 @@ export class GroundDetail {
           const z = -(a.z + b.z) / 2 + (dx / len) * off * side
           const map = this.field.landscape
           const forest = map?.forest(x, z) ?? forestDensity(x, z)
-          if (map && (keep < map.built(x, z) * 0.9 || map.water(x, z) > 0.3)) continue
+          if (map && (keep < map.built(x, z) * 0.9 || this.wet(x, z))) continue
           // Crops grow in the fields; wild plants keep to the strip along the road.
           if (map && off > near + 2.5 && keep < (map.parcels?.at(x, z) ? 1 : map.cropland(x, z)) * 0.92) continue
           const features = map?.scenery?.features
@@ -455,7 +461,7 @@ export class GroundDetail {
             const count = kind === 'flower' ? 3 : 1
             for (let j = 0; j < count; j++) {
               const u = x + .42 * Math.cos(spin + j * 2.4), v = z + .42 * Math.sin(spin + j * 2.4)
-              if (this.field.distanceToEdge(u, v, 16) < minEdge || this.blocked?.(u, v, .3) || map!.water(u,v) > .3) continue
+              if (this.field.distanceToEdge(u, v, 16) < minEdge || this.blocked?.(u, v, .3) || this.wet(u, v)) continue
               const bud = kind === 'flower' && j > 0 && this.field.distanceToEdge(u, v, 12) >= 1.3
               const short = bud ? size.clone().multiplyScalar(.78) : new THREE.Vector3(.82, .64 + .32 * hue, .82)
               const tint = bud ? color : new THREE.Color(coast ? .92 : .53, .69, .43).multiplyScalar(shade)

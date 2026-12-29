@@ -16,6 +16,7 @@ import { forestDensity } from './ScenerySpawner'
 const CELL = 50 // spatial-hash cell size (m)
 const BLEND_RADIUS = 150 // road segments that shape the terrain around a point
 export const ROAD_CLEARANCE = 6 // within this distance the terrain sits just under the road
+export const RIVER_VERGE_M = 5 // dry ground beyond the road edge before the riverbank slopes down
 const ROAD_EDGE = 4.5 // road half-width plus verge (m)
 const SEA_LEVEL_WATER_M = 10 // mapped water below this is the sea
 
@@ -72,7 +73,8 @@ export class TerrainField {
   }
 
   /** Visits road segments within `radius` of (x, z) with distance and road elevation there. */
-  private forEachSegment(x: number, z: number, radius: number, fn: (dist: number, elev: number, along: number) => void) {
+  private forEachSegment(x: number, z: number, radius: number,
+    fn: (dist: number, elev: number, along: number, toRoadX: number, toRoadZ: number) => void) {
     const r = Math.ceil(radius / CELL)
     const cx = Math.floor(x / CELL)
     const cz = Math.floor(z / CELL)
@@ -101,7 +103,7 @@ export class TerrainField {
           const px = ax + dx * t - x
           const pz = az + dz * t - z
           const d2 = px * px + pz * pz
-          if (d2 <= r2) fn(Math.sqrt(d2), seg[o + 5] + seg[o + 6] * t, this.along[s] + t / Math.sqrt(seg[o + 4] || 1))
+          if (d2 <= r2) fn(Math.sqrt(d2), seg[o + 5] + seg[o + 6] * t, this.along[s] + t / Math.sqrt(seg[o + 4] || 1), px, pz)
         }
       }
   }
@@ -146,15 +148,15 @@ export class TerrainField {
 
   heightAt(x: number, z: number, sample?: { clearance: number; water?: number }): number {
     let nearDist = Infinity
-    let nearElev = 0, nearM = 0
+    let nearElev = 0, nearM = 0, toRoadX = 0, toRoadZ = 0
     let wSum = 0
     let hSum = 0
     // Never above any nearby road: 0.3 m under it up to the verge edge, then at most a 1:1
     // cutting. (The nearest segment alone is not enough on the inside of climbing hairpins,
     // where it can be the higher part of the road.)
     let cap = Infinity
-    this.forEachSegment(x, z, this.landscape ? 46 : BLEND_RADIUS, (d, e, m) => {
-      if (d < nearDist) { nearDist = d; nearElev = e; nearM = m }
+    this.forEachSegment(x, z, this.landscape ? 46 : BLEND_RADIUS, (d, e, m, px, pz) => {
+      if (d < nearDist) { nearDist = d; nearElev = e; nearM = m; toRoadX = px; toRoadZ = pz }
       const w = 1 / (d * d + 4) ** 2
       wSum += w
       hSum += w * e
@@ -168,8 +170,9 @@ export class TerrainField {
       if (sample) sample.clearance = nearDist
       let dem = this.landscape.elevation(x, z)
       // The tiles carry the sea floor, and a few metres of noise along the shore: the sea and
-      // the estuaries lie flat at 0 m. Lakes and rivers higher up keep the DEM's surface.
-      let mapped = sample || dem < SEA_LEVEL_WATER_M ? this.landscape.water(x, z) : 0
+      // the estuaries lie flat at 0 m. Inland water stays at local elevation.
+      const river = this.landscape.river
+      let mapped = sample || river || dem < SEA_LEVEL_WATER_M ? this.landscape.water(x, z) : 0
       if (this.landscape.scenery?.features.crossing && nearDist < 46 && nearElev > 1.2) {
         const c = channels.find(c => nearM >= c.from && nearM <= c.to)
         if (c) {
@@ -214,11 +217,33 @@ export class TerrainField {
         }
       }
       const ceiling = this.venueFloor?.(x,z) ?? Infinity
+      let height = dem
+      if (wSum) {
+        const bed = hSum / wSum - 0.42
+        const weight = smoothstep(8, 44, nearDist)
+        const cut = Math.min(cap - 0.12, bed + (dem - bed) * weight)
+        height = cut + (dem - cut) * smoothstep(32, 45, nearDist)
+      }
+      if (river && mapped > 0) {
+        // A 24 m cover cell can straddle the entire cycle path. Reserve a
+        // dry verge and give higher embankments more room to descend.
+        // Check the next half-cell away from the road. Where coverage
+        // falls away on the inland side, don't cut a second bank there.
+        if (nearDist > 0 && nearDist < 46) {
+          const reach = 12 * (1 - smoothstep(30, 46, nearDist)) / nearDist
+          mapped = Math.min(mapped, this.landscape.water(x - toRoadX * reach, z - toRoadZ * reach))
+        }
+        const level = this.landscape.riverLevel(x, z)
+        const edge = wSum ? nearDist - this.landscape.roadHalfWidth(nearM) : Infinity
+        const bank = RIVER_VERGE_M + 6 + Math.min(16, Math.max(0, nearElev - level) * .8)
+        // Match the approximate gradient of the cover raster at the cut.
+        if (sample) sample.water = Math.min(mapped, Math.max(0, .5 + (edge - bank) / 40))
+        // Finish the slope on dry ground so the 5 m triangles crossing the
+        // waterline are already level. Planting queries use this surface too.
+        const flatten = smoothstep(.12, .43, mapped) * smoothstep(RIVER_VERGE_M, bank - 3, edge)
+        return Math.min(ceiling, height + (level - height) * flatten)
+      }
       if (!wSum) return Math.min(ceiling, dem)
-      const bed = hSum / wSum - 0.42
-      const weight = smoothstep(8, 44, nearDist)
-      const cut = Math.min(cap - 0.12, bed + (dem - bed) * weight)
-      const height = cut + (dem - cut) * smoothstep(32, 45, nearDist)
       if (this.landscape.scenery?.features.verge && nearDist < 11 && nearElev < 2100 && water < 0.1) {
         // A broad drainage hollow in the first ground row, shared with every planting query.
         const ditch = smoothstep(4.5, 6, nearDist) * (1 - smoothstep(6, 11, nearDist))
@@ -304,8 +329,6 @@ const NEEDLES = new THREE.Color(0x5b4e35)
 const FOREST_FLOOR = new THREE.Color(0x2f4a24)
 const ROCK = new THREE.Color(0x8a8378)
 const SNOW = new THREE.Color(0xf1f4f7)
-// Same base colour as the far skyline.
-const WATER = new THREE.Color(0x3d6680)
 const BRACKEN = new THREE.Color(0x5d7330)
 const tint: [number, number, number] = [1, 1, 1]
 
@@ -363,8 +386,6 @@ export class TerrainMesh {
               // The grain is projected from above; on cut faces and cliffs that
               // stretches it into streaks. Project it from the side there instead.
               vec4 sampledDiffuseColor = vec4(1.0);
-              // Water: no ground grain, gravel shoulder or rock detail.
-              float waterMask = vWater.z;
               vec2 sideX = vSide.zy, sideZ = vSide.xy;
               vec2 gxX = dFdx(sideX), gyX = dFdy(sideX), gxZ = dFdx(sideZ), gyZ = dFdy(sideZ);
               vec2 gx = dFdx(vMapUv), gy = dFdy(vMapUv);
@@ -702,7 +723,7 @@ export class TerrainMesh {
         c.lerp(STREET, built * 0.82 * (1 - lawn))
         c.lerp(SNOW, smoothstep(map.style.snowStart, map.style.snowFull, y + band * 135))
         c.multiplyScalar(1.28 + v * 0.58 + band * 0.57)
-        const water = smoothstep(0.25, 0.75, sample.water)
+        const water = sample.water
         p.water[a*n+b] = water
         if (p.rows && hit) {
           // Row pattern for the fragment shader: strength, then the across-row normal per metre
@@ -719,7 +740,6 @@ export class TerrainMesh {
           p.rows[index + 1] = -Math.sin(FIELD_ANGLE) / .86
           p.rows[index + 2] = Math.cos(FIELD_ANGLE) / .86
         }
-        if (water > 0) c.lerp(WATER, water)
         c.toArray(p.col, k)
         continue
       }

@@ -100,21 +100,41 @@ it('keeps both wheel lines on the banked track through the first finish pass', a
   }
 })
 
-it('keeps inland mapped water at the river elevation and rejects stale or misplaced features', async () => {
+it('keeps the Mosel level between banks and leaves the cycle path dry', async () => {
   const { path,field } = await scene('mosel')
-  const { at } = frame(path,23000)
-  let wet = 0
-  for (let side = -250; side <= 250; side += 5) {
-    const q = at(0,side)
+  const map = field.landscape!
+  // Narrow riverside path, steep vineyards and the high bank downstream.
+  for (const [m, middle] of [[6480, 75], [7800, 75], [10400, 70], [23000, 120]]) {
+    const { at, p } = frame(path, m)
+    const centre = at(0, middle)
+    const level = field.heightAt(centre.x, centre.z)
+    expect(level).toBeGreaterThan(10)
+    // The source heights are rounded to whole metres. A reach can span
+    // two adjacent levels, but the river must never climb the valley side.
+    expect(Math.abs(level - map.elevation(centre.x, centre.z))).toBeLessThanOrEqual(1)
     const sample = { clearance: 0, water: 0 }
-    const y = field.heightAt(q.x,q.z,sample)
-    if (sample.water > 0.75 && Math.abs(side)>46) {
-      wet++
-      expect(y).toBeGreaterThan(10)
-      expect(y).toBeCloseTo(field.landscape!.elevation(q.x,q.z))
+    let crossings = 0, wet = false
+    for (let side = -20; side <= 250; side++) {
+      const q = at(0, side)
+      const y = field.heightAt(q.x, q.z, sample)
+      const inRiver = sample.water >= .5
+      if (inRiver !== wet) crossings++
+      wet = inRiver
+      if (side <= map.roadHalfWidth(m) + 5) {
+        expect(wet).toBe(false)
+        expect(y).toBeGreaterThan(p.y - 1)
+      }
+      if (side === middle) expect(wet).toBe(true)
+      if (wet) {
+        expect(Math.abs(y - level)).toBeLessThanOrEqual(1)
+        expect(field.surfaceAt(q.x, q.z)).toBeCloseTo(y, 0)
+      }
     }
+    expect(crossings).toBe(2)
   }
-  expect(wet).toBeGreaterThan(0)
+})
+
+it('rejects stale or misplaced features', () => {
   const warn = vi.spyOn(console,'warn').mockImplementation(() => {})
   try {
     expect(sceneryFor(crossing.id,'stale',16546)).toBeUndefined()

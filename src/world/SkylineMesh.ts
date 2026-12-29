@@ -73,7 +73,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
         h = 0
       } else if (detail && landscape) {
         const mapped = landscape.water(east, -north)
-        water[i] = smoothstep(0.25, 0.75, mapped)
+        water[i] = mapped
         if (h < 10) h *= 1 - smoothstep(0.2, 0.6, mapped)
       }
       let near = Infinity
@@ -107,7 +107,7 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
   const c = new THREE.Color()
   for (let i = 0; i < rows * cols; i++) {
     const y = landscape ? pos[i * 3 + 1] : heights[i]
-    if (water[i] === 1) {
+    if (!detail && water[i] === 1) {
       c.copy(WATER)
     } else {
       c.copy(LOW).lerp(FOREST, smoothstep(400, 900, y)).lerp(ALPINE, smoothstep(1800, 2150, y))
@@ -118,7 +118,6 @@ export function buildSkylineMesh(grid: SkylineGrid, route: RoutePoint[], haze: H
         c.lerp(RIDGE, 0.14)
       } else c.lerp(SNOW, smoothstep(2550, 2850, y) * smoothstep(0.55, 0.75, normals.getY(i)))
     }
-    if (water[i] > 0 && water[i] < 1) c.lerp(WATER, water[i])
     col.set([c.r, c.g, c.b], i * 3)
   }
   if (detail) geo.setAttribute('waterWeight', new THREE.BufferAttribute(water, 1))
