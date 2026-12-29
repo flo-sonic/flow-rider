@@ -1,4 +1,5 @@
 import type { Landscape } from './Landscape'
+import { Color } from 'three'
 import type { WebGLProgramParametersWithUniforms } from 'three'
 
 // Both meshes use absolute route coordinates. Filter each wave by the projected
@@ -9,9 +10,35 @@ export function waterShader(shader: WebGLProgramParametersWithUniforms, detail: 
       #include <begin_vertex>
       vWater = vec3(position.xz, waterWeight);
     `)
-  shader.fragmentShader = 'varying vec3 vWater;\n' + shader.fragmentShader
+  const regional = detail && (landscape?.region === 'mosel' || landscape?.region === 'oosterschelde')
+  // Interpolate coverage, never the land and water colours. Resolve the
+  // half-cover contour once per pixel for ground grain, lighting and waves.
+  shader.uniforms.waterColour = { value: new Color(0x3d6680) }
+  shader.fragmentShader = 'varying vec3 vWater; uniform vec3 waterColour;\n' + shader.fragmentShader
+    .replace('#include <clipping_planes_fragment>', `
+      #include <clipping_planes_fragment>
+      float shore = vWater.z - .5;
+      ${regional ? `
+      // Small, stationary irregularities in the river's edge. Keep them
+      // independent of wave time and fade them before they become subpixel.
+      float bankDetail = (1. - estuary) * (1. - smoothstep(60., 250., length(vViewPosition)));
+      if (bankDetail > 0. && abs(shore) < .12) {
+        shore += bankDetail * (.018 * waveNoise(vWater.xy * .67) + .006 * waveNoise(vWater.xy * 3.1));
+      }` : ''}
+      float aa = clamp(.65 * fwidth(shore), .0005, .25);
+      float waterMask = smoothstep(-aa, aa, shore);
+    `)
+    .replace('#include <alphamap_fragment>', `
+      ${regional ? `
+      // A strip of exposed earth darkens where it meets the river.
+      float soil = bankDetail * smoothstep(-.075, -.023, shore);
+      float damp = smoothstep(-.035, .0, shore);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.23,.175,.115) * (.52 + .48 * diffuseColor.g)
+                             * (1. - .58 * damp), soil);` : ''}
+      diffuseColor.rgb = mix(diffuseColor.rgb, waterColour, waterMask);
+      #include <alphamap_fragment>
+    `)
   if (!detail) return
-  const regional = landscape?.region === 'mosel' || landscape?.region === 'oosterschelde'
   if (regional) {
     shader.uniforms.waveTime = landscape.waveTime
     shader.uniforms.estuary = { value: Number(landscape.region === 'oosterschelde') }
@@ -52,7 +79,7 @@ export function waterShader(shader: WebGLProgramParametersWithUniforms, detail: 
     vec2 small = sin(chop) * (1. - smoothstep(vec2(.6), vec2(3.1), fwidth(chop)));
     ` : ''}
     vec2 filtered = 1.0 - smoothstep(vec2(0.7), vec2(3.14), fwidth(phase));
-    if (vWater.z > 0.0) {
+    if (waterMask > 0.0) {
       float nearWater = 1.0 - smoothstep(90.0, 580.0, length(vViewPosition));
       float ripple = dot(sin(phase) * filtered, vec2(0.016, 0.011));
       float grazing = pow(max(0.0, 1.0 - abs(dot(normalize(vViewPosition), viewMatrix[1].xyz))), 3.0);
@@ -79,7 +106,7 @@ export function waterShader(shader: WebGLProgramParametersWithUniforms, detail: 
       sea = mix(vec3(.13,.235,.305), surface + caps * .23, nearWater);
       ` : ''}
       float daylight = smoothstep(0.0, 0.16, max(outgoingLight.b, outgoingLight.g));
-      outgoingLight = mix(outgoingLight, sea * daylight, 0.78 * vWater.z);
+      outgoingLight = mix(outgoingLight, sea * daylight, 0.78 * waterMask);
     }
     #include <opaque_fragment>
   `)

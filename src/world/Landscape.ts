@@ -241,6 +241,7 @@ export class Landscape {
   // manifests retain their independent asset plan.
   get detailed() { return !!this.scenery }
   get region() { return regionFor(this.scenery?.id) }
+  get river() { return this.region === 'mosel' && !!this.scenery?.features.water }
   get mountainPass() { return this.detailed && this.style.mountainPass }
   // A preset with no section data uses the generic markings. On routes
   // with sections the road switch controls the complete custom surface.
@@ -380,20 +381,47 @@ export class Landscape {
       file.crestOffsets ? new Int8Array(buffer, offset + count * 2) : undefined, environment)
   }
 
-  private sample(x: number, z: number, channel = -1) {
+  private sample(x: number, z: number, channel = -1, heights = this.heights) {
     const { cols, rows, step, x: x0, z: z0 } = this.grid
     const u = Math.max(0, Math.min(cols - 1, (x - x0) / step))
     const v = Math.max(0, Math.min(rows - 1, (z - z0) / step))
     const i = Math.min(cols - 2, Math.floor(u))
     const j = Math.min(rows - 2, Math.floor(v))
     const k = j * cols + i + Math.max(0, channel) * rows * cols
-    const a = channel < 0 ? this.heights : this.cover
+    const a = channel < 0 ? heights : this.cover
     const top = a[k] + (a[k + 1] - a[k]) * (u - i)
     const bottom = a[k + cols] + (a[k + cols + 1] - a[k + cols]) * (u - i)
     return top + (bottom - top) * (v - j)
   }
 
   elevation(x: number, z: number) { return this.sample(x, z) }
+
+  // On the Mosel the DEM averages steep valley sides into the river, even
+  // several cells offshore. Extend the lowest nearby open-water samples to
+  // both banks, retaining the fall downstream. Build once on first use.
+  private riverLevels?: Int16Array
+  riverLevel(x: number, z: number) {
+    if (!this.riverLevels) {
+      const { cols, rows, step, coverCodes } = this.grid
+      const offset = (coverCodes?.indexOf(80) ?? -1) * cols * rows
+      const levels = new Int16Array(cols * rows).fill(32767)
+      const radius = Math.ceil(120 / step)
+      for (let i = 0; i < levels.length; i++) {
+        if (this.cover[offset + i] !== 9) continue
+        const col = i % cols, row = Math.floor(i / cols)
+        const left = Math.max(0, col - radius), right = Math.min(cols - 1, col + radius)
+        for (let r = Math.max(0, row - radius); r <= Math.min(rows - 1, row + radius); r++) {
+          for (let j = r * cols + left; j <= r * cols + right; j++) {
+            levels[j] = Math.min(levels[j], this.heights[i])
+          }
+        }
+      }
+      for (let i = 0; i < levels.length; i++) if (levels[i] === 32767) levels[i] = this.heights[i]
+      this.riverLevels = levels
+    }
+    return this.sample(x, z, -1, this.riverLevels)
+  }
+
   forest(x: number, z: number) { return this.sample(x, z, 0) / 9 }
   built(x: number, z: number) { return this.sample(x, z, 1) / 9 }
   cropland(x: number, z: number) {
